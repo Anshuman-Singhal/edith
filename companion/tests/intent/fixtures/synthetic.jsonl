@@ -1,0 +1,738 @@
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0000", "profile": "spoken", "text": "drone four follow me"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK9211538612"}, "verb": "observe"}, "id": "cmd-0001", "profile": "spoken", "text": "drone one observe grid sixteen tango charlie kilo nine two one one five three eight six one two"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 80}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK43478083"}, "verb": "search"}, "id": "cmd-0002", "profile": "spoken", "text": "drone four scan grid four three four seven eight zero eight three altitude eight zero"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "search"}, "id": "cmd-0003", "profile": "spoken", "text": "drone one scout nai one altitude forty meters"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0004", "profile": "spoken", "text": "drone three follow viking one three"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK7896400075"}, "verb": "search"}, "id": "cmd-0005", "profile": "spoken", "text": "drone four search grid seven eight nine six four zero zero zero seven five"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK8746295207"}, "verb": "search"}, "id": "cmd-0006", "profile": "spoken", "text": "drone one scan grid eight seven four six two nine five two zero seven"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 200}, "result": "ok", "target": {"kind": "relative", "name": "CP 3", "offset": {"dir": "SW", "dist_m": 200}}, "verb": "observe"}, "id": "cmd-0007", "profile": "spoken", "text": "drone one observe two zero zero south west of checkpoint three radius two hundred"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0008", "profile": "spoken", "text": "drone two scout n a i two"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0009", "profile": "spoken", "text": "drone four launch"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "relative", "name": "CP 3", "offset": {"dir": "N", "dist_m": 500}}, "verb": "goto"}, "id": "cmd-0010", "profile": "spoken", "text": "drone one move to five zero zero north of checkpoint three"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0011", "profile": "spoken", "text": "drone two orbit my position"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 100}, "result": "ok", "target": {"kind": "relative", "name": "CP 3", "offset": {"dir": "N", "dist_m": 300}}, "verb": "goto"}, "id": "cmd-0012", "profile": "spoken", "text": "drone one go to three hundred meters north of c p three altitude one hundred"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"standoff_m": 30}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0013", "profile": "spoken", "text": "drone one follow viking one three standoff three zero"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"clock": 5, "kind": "clock_range", "range_m": 200}, "verb": "goto"}, "id": "cmd-0014", "profile": "spoken", "text": "drone three move to five o'clock two zero zero"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK92823091"}, "verb": "search"}, "id": "cmd-0015", "profile": "spoken", "text": "drone one search grid nine two eight two three zero nine one"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0016", "profile": "spoken", "text": "drone two land"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 80, "radius_m": 250}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK570306"}, "verb": "orbit"}, "id": "cmd-0017", "profile": "spoken", "text": "drone four orbit grid five seven zero three zero six radius two fifty altitude eight zero"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 60}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK56297199"}, "verb": "observe"}, "id": "cmd-0018", "profile": "spoken", "text": "drone three overwatch grid five six two nine seven one nine nine altitude sixty meters"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK506164"}, "verb": "search"}, "id": "cmd-0019", "profile": "spoken", "text": "drone three scout grid sixteen tango charlie kilo five zero six one six four"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0020", "profile": "spoken", "text": "drone two land"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0021", "profile": "spoken", "text": "drone one follow me"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "search"}, "id": "cmd-0022", "profile": "spoken", "text": "drone four scout checkpoint three"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0023", "profile": "spoken", "text": "drone one land"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0024", "profile": "spoken", "text": "drone two land"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0025", "profile": "spoken", "text": "drone four land"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "goto"}, "id": "cmd-0026", "profile": "spoken", "text": "drone two move to viking one two"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0027", "profile": "spoken", "text": "drone four return home"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0028", "profile": "spoken", "text": "drone four follow viking one three"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0029", "profile": "spoken", "text": "drone three follow me"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 40, "radius_m": 150}, "result": "ok", "target": {"kind": "track", "track_alias": "contact 2"}, "verb": "observe"}, "id": "cmd-0030", "profile": "spoken", "text": "drone two observe contact two radius one hundred fifty altitude four zero"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 50}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "observe"}, "id": "cmd-0031", "profile": "spoken", "text": "drone two watch viking one three radius five zero"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 30}, "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0032", "profile": "spoken", "text": "drone four scan n a i two altitude thirty"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0033", "profile": "spoken", "text": "drone three follow viking one two"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"standoff_m": 100}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0034", "profile": "spoken", "text": "drone one follow viking one two standoff one zero zero"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 50}, "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "SW", "dist_m": 500}}, "verb": "orbit"}, "id": "cmd-0035", "profile": "spoken", "text": "drone four circle five hundred south west of n a i two radius fifty"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0036", "profile": "spoken", "text": "drone one r t b"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 80, "radius_m": 300}, "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "W", "dist_m": 250}}, "verb": "orbit"}, "id": "cmd-0037", "profile": "spoken", "text": "drone one circle two fifty west of nai two radius three zero zero altitude eight zero"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "search"}, "id": "cmd-0038", "profile": "spoken", "text": "drone three search nai one"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 30}, "result": "ok", "target": {"kind": "track", "track_alias": "contact 2"}, "verb": "observe"}, "id": "cmd-0039", "profile": "spoken", "text": "drone four look at contact two radius thirty"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 100}, "result": "ok", "target": {"kind": "self"}, "verb": "observe"}, "id": "cmd-0040", "profile": "spoken", "text": "drone one observe my position radius one hundred"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0041", "profile": "spoken", "text": "drone four come home"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0042", "profile": "spoken", "text": "drone one follow viking one three"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"clock": 3, "kind": "clock_range", "range_m": 100}, "verb": "orbit"}, "id": "cmd-0043", "profile": "spoken", "text": "drone one circle three o'clock one zero zero"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 60}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0044", "profile": "spoken", "text": "drone three take off to sixty"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"radius_m": 150}, "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "W", "dist_m": 500}}, "verb": "orbit"}, "id": "cmd-0045", "profile": "spoken", "text": "drone three orbit five hundred west of n a i two radius one five zero"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "observe"}, "id": "cmd-0046", "profile": "spoken", "text": "drone four observe N A I one"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0047", "profile": "spoken", "text": "drone one return home"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK7234"}, "verb": "search"}, "id": "cmd-0048", "profile": "spoken", "text": "drone two search grid seven two three four altitude five zero"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 80, "radius_m": 30}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "orbit"}, "id": "cmd-0049", "profile": "spoken", "text": "drone one orbit viking one two radius three zero altitude eighty"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 60}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0050", "profile": "spoken", "text": "drone two launch to six zero meters"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK45167379"}, "verb": "search"}, "id": "cmd-0051", "profile": "spoken", "text": "drone four scan four five one six seven three seven nine"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0052", "profile": "spoken", "text": "drone three follow me"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "observe"}, "id": "cmd-0053", "profile": "spoken", "text": "drone one look at nai two"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0054", "profile": "spoken", "text": "drone two take off to forty"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "target": {"kind": "self"}, "verb": "goto"}, "id": "cmd-0055", "profile": "spoken", "text": "drone three move to my position altitude forty meters"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0056", "profile": "spoken", "text": "drone one follow viking one three"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 60}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK5780472500"}, "verb": "search"}, "id": "cmd-0057", "profile": "spoken", "text": "drone two search grid five seven eight zero four seven two five zero zero altitude six zero"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0058", "profile": "spoken", "text": "drone four come home"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "search"}, "id": "cmd-0059", "profile": "spoken", "text": "drone three search c p three"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "relative", "name": "NAI 1", "offset": {"dir": "NW", "dist_m": 100}}, "verb": "goto"}, "id": "cmd-0060", "profile": "spoken", "text": "drone one move to one zero zero north west of n a i one"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0061", "profile": "spoken", "text": "drone one take off"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK4283"}, "verb": "search"}, "id": "cmd-0062", "profile": "spoken", "text": "drone one scan grid four two eight three"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0063", "profile": "spoken", "text": "drone one follow viking one two"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 60}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0064", "profile": "spoken", "text": "drone one take off to sixty"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0065", "profile": "spoken", "text": "drone one land"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 100}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "goto"}, "id": "cmd-0066", "profile": "spoken", "text": "drone one go to viking one three altitude one zero zero"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0067", "profile": "spoken", "text": "drone four take off"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"clock": 7, "kind": "clock_range", "range_m": 1500}, "verb": "goto"}, "id": "cmd-0068", "profile": "spoken", "text": "drone two move to seven o'clock one point five k"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 75}, "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "orbit"}, "id": "cmd-0069", "profile": "spoken", "text": "drone two orbit checkpoint three radius seventy five"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0070", "profile": "spoken", "text": "drone four land"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "goto"}, "id": "cmd-0071", "profile": "spoken", "text": "drone four go to n a i one"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "orbit"}, "id": "cmd-0072", "profile": "spoken", "text": "drone two orbit viking one two"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK376617"}, "verb": "observe"}, "id": "cmd-0073", "profile": "spoken", "text": "drone four watch grid one six tango charlie kilo three seven six six one seven"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 300}, "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0074", "profile": "spoken", "text": "drone two orbit my position radius three hundred"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0075", "profile": "spoken", "text": "drone four land"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "search"}, "id": "cmd-0076", "profile": "spoken", "text": "drone two search c p three altitude fifty"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "relative", "name": "CP 3", "offset": {"dir": "W", "dist_m": 1000}}, "verb": "observe"}, "id": "cmd-0077", "profile": "spoken", "text": "drone three observe one k west of c p three"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 30, "radius_m": 100}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK70491749"}, "verb": "orbit"}, "id": "cmd-0078", "profile": "spoken", "text": "drone four circle grid seven zero four nine one seven four nine radius one zero zero altitude thirty meters"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0079", "profile": "spoken", "text": "drone one land"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 80, "radius_m": 100}, "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0080", "profile": "spoken", "text": "drone one orbit my position radius one zero zero meters altitude eight zero"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"clock": 6, "kind": "clock_range", "range_m": 800}, "verb": "orbit"}, "id": "cmd-0081", "profile": "spoken", "text": "drone one circle six o'clock eight zero zero"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 60, "radius_m": 300}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "orbit"}, "id": "cmd-0082", "profile": "spoken", "text": "drone one circle viking one two radius three zero zero altitude six zero"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0083", "profile": "spoken", "text": "drone three launch"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0084", "profile": "spoken", "text": "drone four land"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0085", "profile": "spoken", "text": "drone three launch to five zero meters"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0086", "profile": "spoken", "text": "drone four land"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0087", "profile": "spoken", "text": "drone four land"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "observe"}, "id": "cmd-0088", "profile": "spoken", "text": "drone two watch viking one two"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 30}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK1797"}, "verb": "observe"}, "id": "cmd-0089", "profile": "spoken", "text": "drone two overwatch grid sixteen tango charlie kilo one seven niner seven radius thirty meters"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0090", "profile": "spoken", "text": "drone two return"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0091", "profile": "spoken", "text": "drone two r t b"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0092", "profile": "spoken", "text": "drone two r t b"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 100}, "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "goto"}, "id": "cmd-0093", "profile": "spoken", "text": "drone two go to N A I one altitude one zero zero"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 50}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK674448"}, "verb": "orbit"}, "id": "cmd-0094", "profile": "spoken", "text": "drone four orbit grid sixteen tango charlie kilo six seven four four four eight radius fifty"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0095", "profile": "spoken", "text": "drone three land"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0096", "profile": "spoken", "text": "drone one return home"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "relative", "name": "CP 3", "offset": {"dir": "E", "dist_m": 100}}, "verb": "goto"}, "id": "cmd-0097", "profile": "spoken", "text": "drone four move to one hundred east of checkpoint three"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0098", "profile": "spoken", "text": "drone four search nai two"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 60}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0099", "profile": "spoken", "text": "drone two take off to sixty"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "observe"}, "id": "cmd-0100", "profile": "spoken", "text": "drone one look at nai one"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"standoff_m": 50}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0101", "profile": "spoken", "text": "drone one follow viking one three standoff fifty meters"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 80}, "result": "ok", "target": {"kind": "track", "track_alias": "contact 12"}, "verb": "observe"}, "id": "cmd-0102", "profile": "spoken", "text": "drone three watch contact twelve altitude eighty"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "search"}, "id": "cmd-0103", "profile": "spoken", "text": "drone four search c p three"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"standoff_m": 50}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0104", "profile": "spoken", "text": "drone two follow viking one two standoff five zero"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0105", "profile": "spoken", "text": "drone two land"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 75}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "orbit"}, "id": "cmd-0106", "profile": "spoken", "text": "drone two circle viking one two radius seven five"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0107", "profile": "spoken", "text": "drone two land"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0108", "profile": "spoken", "text": "drone one return"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0109", "profile": "spoken", "text": "drone two land"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 150}, "result": "ok", "target": {"kind": "self"}, "verb": "observe"}, "id": "cmd-0110", "profile": "spoken", "text": "drone four overwatch my position radius one fifty"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 250}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK2124428450"}, "verb": "orbit"}, "id": "cmd-0111", "profile": "spoken", "text": "drone one circle grid two one two four four two eight four five zero radius two five zero"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0112", "profile": "spoken", "text": "drone three launch"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0113", "profile": "spoken", "text": "drone four land"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 120}, "result": "ok", "target": {"kind": "track", "track_alias": "contact 7"}, "verb": "observe"}, "id": "cmd-0114", "profile": "spoken", "text": "drone three watch contact seven altitude one two zero"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0115", "profile": "spoken", "text": "drone three come home"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 30, "radius_m": 250}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "observe"}, "id": "cmd-0116", "profile": "spoken", "text": "drone one observe viking one three radius two hundred fifty altitude three zero"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "track", "track_alias": "contact 4"}, "verb": "observe"}, "id": "cmd-0117", "profile": "spoken", "text": "drone two observe contact four"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0118", "profile": "spoken", "text": "drone two take off"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 200}, "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "NE", "dist_m": 200}}, "verb": "observe"}, "id": "cmd-0119", "profile": "spoken", "text": "drone four overwatch two hundred north east of n a i two radius two zero zero"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0120", "profile": "spoken", "text": "drone three land"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 60}, "result": "ok", "target": {"kind": "self"}, "verb": "observe"}, "id": "cmd-0121", "profile": "spoken", "text": "drone four overwatch my position altitude six zero"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK493494", "size_m": 300}, "verb": "search"}, "id": "cmd-0122", "profile": "spoken", "text": "drone two scout grid one six tango charlie kilo four niner three four niner four size three hundred altitude fifty meters"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0123", "profile": "spoken", "text": "drone one r t b"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "target": {"kind": "track", "track_alias": "the vehicle"}, "verb": "observe"}, "id": "cmd-0124", "profile": "spoken", "text": "drone two overwatch the vehicle altitude forty meters"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0125", "profile": "spoken", "text": "drone two return"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 30}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK489693"}, "verb": "observe"}, "id": "cmd-0126", "profile": "spoken", "text": "drone four look at grid four eight niner six niner three altitude thirty"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK94104851", "size_m": 400}, "verb": "search"}, "id": "cmd-0127", "profile": "spoken", "text": "drone two search grid nine four one zero four eight five one size four hundred"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0128", "profile": "spoken", "text": "drone four follow viking one three"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0129", "profile": "spoken", "text": "drone two launch"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "goto"}, "id": "cmd-0130", "profile": "spoken", "text": "drone three move to nai one"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK107002"}, "verb": "observe"}, "id": "cmd-0131", "profile": "spoken", "text": "drone one watch grid one zero seven zero zero two"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0132", "profile": "spoken", "text": "drone two follow viking one three"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "search"}, "id": "cmd-0133", "profile": "spoken", "text": "drone four scan c p three"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 30}, "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "observe"}, "id": "cmd-0134", "profile": "spoken", "text": "drone one observe nai two radius thirty"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK65291924"}, "verb": "search"}, "id": "cmd-0135", "profile": "spoken", "text": "drone four scan grid six five two nine one nine two four"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 120, "radius_m": 250}, "result": "ok", "target": {"clock": 12, "kind": "clock_range", "range_m": 300}, "verb": "orbit"}, "id": "cmd-0136", "profile": "spoken", "text": "drone four circle twelve o'clock three zero zero radius two five zero altitude one twenty"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "observe"}, "id": "cmd-0137", "profile": "spoken", "text": "drone four overwatch my position"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "goto"}, "id": "cmd-0138", "profile": "spoken", "text": "drone one move to viking one three altitude five zero meters"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "goto"}, "id": "cmd-0139", "profile": "spoken", "text": "drone two go to n a i two"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "goto"}, "id": "cmd-0140", "profile": "spoken", "text": "drone two go to my position"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 100, "radius_m": 100}, "result": "ok", "target": {"kind": "track", "track_alias": "contact 4"}, "verb": "observe"}, "id": "cmd-0141", "profile": "spoken", "text": "drone four overwatch contact four radius one hundred meters altitude one zero zero meters"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK404938"}, "verb": "search"}, "id": "cmd-0142", "profile": "spoken", "text": "drone four scout grid one six tango charlie kilo four zero four niner three eight"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 100, "radius_m": 250}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "observe"}, "id": "cmd-0143", "profile": "spoken", "text": "drone three watch viking one two radius two hundred fifty altitude one zero zero meters"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0144", "profile": "spoken", "text": "drone four scout nai two"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0145", "profile": "spoken", "text": "drone four follow viking one two"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK99035522"}, "verb": "search"}, "id": "cmd-0146", "profile": "spoken", "text": "drone four scan grid one six tango charlie kilo nine nine zero three five five two two"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0147", "profile": "spoken", "text": "drone one land"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK7580614387"}, "verb": "search"}, "id": "cmd-0148", "profile": "spoken", "text": "drone three scan grid seven five eight zero six one four three eight seven altitude fifty"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 50}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "orbit"}, "id": "cmd-0149", "profile": "spoken", "text": "drone four circle viking one two radius fifty meters"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 100}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK5759594198"}, "verb": "search"}, "id": "cmd-0150", "profile": "spoken", "text": "drone four scout grid one six tango charlie kilo five seven five niner five niner four one niner eight altitude one zero zero meters"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0151", "profile": "spoken", "text": "drone four scan nai two"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"radius_m": 150}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK16162991"}, "verb": "orbit"}, "id": "cmd-0152", "profile": "spoken", "text": "drone three orbit grid sixteen tango charlie kilo one six one six two nine nine one radius one five zero meters"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "search"}, "id": "cmd-0153", "profile": "spoken", "text": "drone four search checkpoint three"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 120, "radius_m": 250}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "orbit"}, "id": "cmd-0154", "profile": "spoken", "text": "drone three circle viking one two radius two hundred fifty altitude one twenty"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0155", "profile": "spoken", "text": "drone one launch to four zero meters"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 120}, "result": "ok", "target": {"kind": "self"}, "verb": "goto"}, "id": "cmd-0156", "profile": "spoken", "text": "drone one go to my position altitude one twenty"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"standoff_m": 50}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0157", "profile": "spoken", "text": "drone two follow viking one two standoff fifty meters"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "observe"}, "id": "cmd-0158", "profile": "spoken", "text": "drone three overwatch N A I one altitude fifty"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0159", "profile": "spoken", "text": "drone two land"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0160", "profile": "spoken", "text": "drone four launch"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"standoff_m": 40}, "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0161", "profile": "spoken", "text": "drone three follow me standoff four zero"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "goto"}, "id": "cmd-0162", "profile": "spoken", "text": "drone two go to viking one two"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 40, "radius_m": 200}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "observe"}, "id": "cmd-0163", "profile": "spoken", "text": "drone four observe viking one three radius two zero zero meters altitude four zero"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"radius_m": 200}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "orbit"}, "id": "cmd-0164", "profile": "spoken", "text": "drone three orbit viking one three radius two hundred meters"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "search"}, "id": "cmd-0165", "profile": "spoken", "text": "drone one scan n a i one"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0166", "profile": "spoken", "text": "drone four return home"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0167", "profile": "spoken", "text": "drone four take off"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 80}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0168", "profile": "spoken", "text": "drone three take off to eight zero"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0169", "profile": "spoken", "text": "drone two take off to forty meters"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK3273"}, "verb": "goto"}, "id": "cmd-0170", "profile": "spoken", "text": "drone three go to grid three two seven three"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 60, "radius_m": 30}, "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0171", "profile": "spoken", "text": "drone one orbit my position radius three zero altitude six zero"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"radius_m": 30}, "result": "ok", "target": {"clock": 2, "kind": "clock_range", "range_m": 500}, "verb": "orbit"}, "id": "cmd-0172", "profile": "spoken", "text": "drone three orbit two o'clock five zero zero radius three zero"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0173", "profile": "spoken", "text": "drone four land"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 30, "radius_m": 250}, "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0174", "profile": "spoken", "text": "drone three orbit my position radius two five zero meters altitude thirty"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "search"}, "id": "cmd-0175", "profile": "spoken", "text": "drone three search n a i one"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 60}, "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "search"}, "id": "cmd-0176", "profile": "spoken", "text": "drone one scan N A I one altitude sixty"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "search"}, "id": "cmd-0177", "profile": "spoken", "text": "drone four scan c p three"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 30}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK585900"}, "verb": "search"}, "id": "cmd-0178", "profile": "spoken", "text": "drone three scout grid five eight five nine zero zero altitude three zero"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 120}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "orbit"}, "id": "cmd-0179", "profile": "spoken", "text": "drone two orbit viking one two altitude one hundred twenty"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0180", "profile": "spoken", "text": "drone one land"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0181", "profile": "spoken", "text": "drone two follow viking one three"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 75}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "orbit"}, "id": "cmd-0182", "profile": "spoken", "text": "drone one circle viking one three radius seventy five meters"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "orbit"}, "id": "cmd-0183", "profile": "spoken", "text": "drone three orbit viking one two"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 30}, "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0184", "profile": "spoken", "text": "drone four circle my position altitude three zero"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "track", "track_alias": "the person"}, "verb": "observe"}, "id": "cmd-0185", "profile": "spoken", "text": "drone one watch the person"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"standoff_m": 40}, "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0186", "profile": "spoken", "text": "drone two follow me standoff four zero"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"clock": 4, "kind": "clock_range", "range_m": 800}, "verb": "goto"}, "id": "cmd-0187", "profile": "spoken", "text": "drone one move to four o'clock eight zero zero"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0188", "profile": "spoken", "text": "drone one land"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK976737", "size_m": 300}, "verb": "search"}, "id": "cmd-0189", "profile": "spoken", "text": "drone two search grid niner seven six seven three seven size three zero zero meters"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"standoff_m": 50}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0190", "profile": "spoken", "text": "drone two follow viking one three standoff fifty"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "observe"}, "id": "cmd-0191", "profile": "spoken", "text": "drone two overwatch nai two"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 120, "radius_m": 250}, "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "orbit"}, "id": "cmd-0192", "profile": "spoken", "text": "drone three circle c p three radius two fifty altitude one two zero meters"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0193", "profile": "spoken", "text": "drone two launch to five zero meters"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "track", "track_alias": "the person"}, "verb": "observe"}, "id": "cmd-0194", "profile": "spoken", "text": "drone two overwatch the person"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0195", "profile": "spoken", "text": "drone one follow viking one two"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0196", "profile": "spoken", "text": "drone four follow me"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0197", "profile": "spoken", "text": "drone three come home"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 100}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK58895569"}, "verb": "orbit"}, "id": "cmd-0198", "profile": "spoken", "text": "drone four orbit grid sixteen tango charlie kilo five eight eight nine five five six nine altitude one hundred"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 80}, "result": "ok", "target": {"kind": "relative", "name": "CP 3", "offset": {"dir": "NW", "dist_m": 200}}, "verb": "goto"}, "id": "cmd-0199", "profile": "spoken", "text": "drone one move to two hundred north west of c p three altitude eighty"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0200", "profile": "spoken", "text": "drone four launch"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0201", "profile": "spoken", "text": "drone one land"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 100}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK18376156"}, "verb": "search"}, "id": "cmd-0202", "profile": "spoken", "text": "drone four scan grid one eight three seven six one five six altitude one hundred"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "track", "track_alias": "contact 2"}, "verb": "observe"}, "id": "cmd-0203", "profile": "spoken", "text": "drone three look at contact two"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 50, "radius_m": 150}, "result": "ok", "target": {"clock": 7, "kind": "clock_range", "range_m": 450}, "verb": "orbit"}, "id": "cmd-0204", "profile": "spoken", "text": "drone four orbit seven o'clock four five zero radius one five zero altitude fifty"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "observe"}, "id": "cmd-0205", "profile": "spoken", "text": "drone one watch N A I one altitude forty"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0206", "profile": "spoken", "text": "drone two launch to fifty"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0207", "profile": "spoken", "text": "drone four return home"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0208", "profile": "spoken", "text": "drone one follow viking one three"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "search"}, "id": "cmd-0209", "profile": "spoken", "text": "drone three scout nai one"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 40, "radius_m": 100}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK589675"}, "verb": "orbit"}, "id": "cmd-0210", "profile": "spoken", "text": "drone one orbit grid five eight nine six seven five radius one zero zero altitude four zero meters"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 80}, "result": "ok", "target": {"kind": "self"}, "verb": "goto"}, "id": "cmd-0211", "profile": "spoken", "text": "drone one move to my position altitude eighty"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0212", "profile": "spoken", "text": "drone four orbit my position"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "search"}, "id": "cmd-0213", "profile": "spoken", "text": "drone one scout checkpoint three"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 50}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "observe"}, "id": "cmd-0214", "profile": "spoken", "text": "drone two observe viking one two radius fifty"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "goto"}, "id": "cmd-0215", "profile": "spoken", "text": "drone three go to my position"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 250}, "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0216", "profile": "spoken", "text": "drone one orbit my position radius two fifty"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0217", "profile": "spoken", "text": "drone four return home"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 30}, "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0218", "profile": "spoken", "text": "drone three scan n a i two altitude thirty"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "track", "track_alias": "contact 11"}, "verb": "observe"}, "id": "cmd-0219", "profile": "spoken", "text": "drone four overwatch contact eleven"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"radius_m": 300}, "result": "ok", "target": {"kind": "track", "track_alias": "contact 1"}, "verb": "observe"}, "id": "cmd-0220", "profile": "spoken", "text": "drone three overwatch contact one radius three zero zero meters"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 80}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0221", "profile": "spoken", "text": "drone one launch to eight zero"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "goto"}, "id": "cmd-0222", "profile": "spoken", "text": "drone four move to c p three"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0223", "profile": "spoken", "text": "drone four land"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"radius_m": 100}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK5443"}, "verb": "observe"}, "id": "cmd-0224", "profile": "spoken", "text": "drone three look at grid five four four three radius one zero zero"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"standoff_m": 75}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0225", "profile": "spoken", "text": "drone one follow viking one three standoff seven five"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 75}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK22033948"}, "verb": "orbit"}, "id": "cmd-0226", "profile": "spoken", "text": "drone one orbit grid two two zero three three niner four eight radius seventy five"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK52760464"}, "verb": "search"}, "id": "cmd-0227", "profile": "spoken", "text": "drone two scan grid sixteen tango charlie kilo five two seven six zero four six four"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 30}, "result": "ok", "target": {"kind": "relative", "name": "NAI 1", "offset": {"dir": "SE", "dist_m": 500}}, "verb": "orbit"}, "id": "cmd-0228", "profile": "spoken", "text": "drone two orbit five zero zero meters south east of nai one radius thirty"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0229", "profile": "spoken", "text": "drone one land"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 300}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK3299"}, "verb": "orbit"}, "id": "cmd-0230", "profile": "written", "text": "D2 circle, grid, 3 299, radius 300."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0231", "profile": "written", "text": "D4 land."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 120}, "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0232", "profile": "written", "text": "Drone 3, scan NAI 2 altitude 120."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 120}, "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0233", "profile": "written", "text": "Drone 2 scan, and i2, altitude 120."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 100}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK2767"}, "verb": "goto"}, "id": "cmd-0234", "profile": "written", "text": "Drone 3, Move to grid 16TCK 2 767 altitude 100."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 60}, "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0235", "profile": "written", "text": "Drone 1 orbit my position altitude 60."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"standoff_m": 50}, "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0236", "profile": "written", "text": "Drone 3, follow, me, standoff 50"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 100}, "result": "ok", "target": {"kind": "track", "track_alias": "contact 10"}, "verb": "observe"}, "id": "cmd-0237", "profile": "written", "text": "Drone 1 watch contact 10 altitude 100."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 30}, "result": "ok", "target": {"clock": 9, "kind": "clock_range", "range_m": 450}, "verb": "orbit"}, "id": "cmd-0238", "profile": "written", "text": "Drone 2, circle 9 o'clock, 450 metres radius 30."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"standoff_m": 30}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0239", "profile": "written", "text": "Drone 1, follow viking 1 2 standoff 30 m."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0240", "profile": "written", "text": "Drone for land"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0241", "profile": "written", "text": "Drone to RTB."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 60}, "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0242", "profile": "written", "text": "Drone 2 scan NAI two altitude 60."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0243", "profile": "written", "text": "Drone 2, RTB."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "target": {"kind": "self"}, "verb": "observe"}, "id": "cmd-0244", "profile": "written", "text": "Drone 1 overwatch my position altitude 40"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "goto"}, "id": "cmd-0245", "profile": "written", "text": "Drone 4 go to NAI 1."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"radius_m": 200}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "orbit"}, "id": "cmd-0246", "profile": "written", "text": "Drone 3 orbit, Viking 1-3, radius 200."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0247", "profile": "written", "text": "drone too follow Viking 12."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0248", "profile": "written", "text": "Drone 4, return home."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "S", "dist_m": 1000}}, "verb": "observe"}, "id": "cmd-0249", "profile": "written", "text": "Drone 4 watch, 1k south of NAI 2"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 150}, "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0250", "profile": "written", "text": "Drone 1, orbit my position Radius 150."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK6664", "size_m": 500}, "verb": "search"}, "id": "cmd-0251", "profile": "written", "text": "Drone to search, Grid 66 64, size 500"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK303119"}, "verb": "orbit"}, "id": "cmd-0252", "profile": "written", "text": "Drone 2 Orbit grid, 16TCK 303119 altitude 40 m."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0253", "profile": "written", "text": "Drone 3 follow me"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "search"}, "id": "cmd-0254", "profile": "written", "text": "Drone 3 scan NAI-1"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0255", "profile": "written", "text": "Drone for launch to 40."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0256", "profile": "written", "text": "Drone 3 return."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 100}, "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "observe"}, "id": "cmd-0257", "profile": "written", "text": "D1 overwatch CP 3 altitude 100"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0258", "profile": "written", "text": "Drone for follow, me."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0259", "profile": "written", "text": "drone 4 takeoff."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "goto"}, "id": "cmd-0260", "profile": "written", "text": "Drone 4 Move to viking 1 2."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0261", "profile": "written", "text": "Drone for takeoff."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "search"}, "id": "cmd-0262", "profile": "written", "text": "drone 4 scout and i1"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 150}, "result": "ok", "target": {"kind": "self"}, "verb": "observe"}, "id": "cmd-0263", "profile": "written", "text": "D4 Watch my position Radius 150"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"clock": 4, "kind": "clock_range", "range_m": 300}, "verb": "goto"}, "id": "cmd-0264", "profile": "written", "text": "Drone 3, Move to 4 o'clock, 300 metres."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0265", "profile": "written", "text": "D2 follow Viking 12"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0266", "profile": "written", "text": "D3 launch, to 50."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "track", "track_alias": "contact 2"}, "verb": "observe"}, "id": "cmd-0267", "profile": "written", "text": "D3 Overwatch, contact 2"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0268", "profile": "written", "text": "Drone 3 return home"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 300}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK752270"}, "verb": "observe"}, "id": "cmd-0269", "profile": "written", "text": "drone 1 Look at Grid 7 52270 Radius 300 m."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0270", "profile": "written", "text": "Drone 1 land."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0271", "profile": "written", "text": "Drone 1 land."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 80}, "result": "ok", "target": {"kind": "relative", "name": "NAI 1", "offset": {"dir": "NW", "dist_m": 300}}, "verb": "goto"}, "id": "cmd-0272", "profile": "written", "text": "Drone 2 move to 300m north-west of NAI-1 altitude 80"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 30}, "result": "ok", "target": {"kind": "track", "track_alias": "the vehicle"}, "verb": "observe"}, "id": "cmd-0273", "profile": "written", "text": "Drone 1, observe, the vehicle, radius 30 metres"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0274", "profile": "written", "text": "D3 launch"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "search"}, "id": "cmd-0275", "profile": "written", "text": "Drone for Search, and i1."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 30}, "result": "ok", "target": {"kind": "relative", "name": "CP 3", "offset": {"dir": "NE", "dist_m": 300}}, "verb": "observe"}, "id": "cmd-0276", "profile": "written", "text": "drone too observe 300 north east of checkpoint 3 altitude 30."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 75}, "result": "ok", "target": {"kind": "self"}, "verb": "observe"}, "id": "cmd-0277", "profile": "written", "text": "Drone for look at my position Radius 75."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 100}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK13650962"}, "verb": "search"}, "id": "cmd-0278", "profile": "written", "text": "D1 search Grid 16T CK 1 3650962 altitude 100."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 100}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0279", "profile": "written", "text": "D2 take off, to 100."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 300}, "result": "ok", "target": {"kind": "track", "track_alias": "contact 9"}, "verb": "observe"}, "id": "cmd-0280", "profile": "written", "text": "Drone 2 look at contact 9 Radius 300."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 120}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK5404507466"}, "verb": "search"}, "id": "cmd-0281", "profile": "written", "text": "D4 scout grid, 5 404507466 altitude 120m"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "SE", "dist_m": 250}}, "verb": "goto"}, "id": "cmd-0282", "profile": "written", "text": "drone 2 go to, 250 south east of NAI 2"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK97861680", "size_m": 300}, "verb": "search"}, "id": "cmd-0283", "profile": "written", "text": "Drone 2, Search Grid 16TCK 97861680 size 300"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0284", "profile": "written", "text": "drone 4 land"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "track", "track_alias": "the vehicle"}, "verb": "observe"}, "id": "cmd-0285", "profile": "written", "text": "D3 Overwatch the vehicle."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 120}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK79488416", "size_m": 500}, "verb": "search"}, "id": "cmd-0286", "profile": "written", "text": "drone 3 scout grid, 16TCK 7948 8416 size 500 altitude 120."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"standoff_m": 75}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0287", "profile": "written", "text": "Drone 3 follow Viking 1-2 standoff 75"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK55582149", "size_m": 300}, "verb": "search"}, "id": "cmd-0288", "profile": "written", "text": "drone 1 scout Grid 5 5582149 size 300."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "observe"}, "id": "cmd-0289", "profile": "written", "text": "drone 2 observe CP3 altitude 50 meters."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 120}, "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "E", "dist_m": 250}}, "verb": "orbit"}, "id": "cmd-0290", "profile": "written", "text": "Drone for orbit 250 m east of and i2 altitude 120m."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK9713533666"}, "verb": "search"}, "id": "cmd-0291", "profile": "written", "text": "drone 1 Search, Grid 9713533666."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 80}, "result": "ok", "target": {"kind": "track", "track_alias": "contact 7"}, "verb": "observe"}, "id": "cmd-0292", "profile": "written", "text": "Drone 2 watch contact 7 altitude 80"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "search"}, "id": "cmd-0293", "profile": "written", "text": "drone 4 Scout, CP 3."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "search"}, "id": "cmd-0294", "profile": "written", "text": "drone 2 Scout NAI 1."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK64954030", "size_m": 200}, "verb": "search"}, "id": "cmd-0295", "profile": "written", "text": "D4 Search, grid 6 4954030, size 200"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"clock": 2, "kind": "clock_range", "range_m": 500}, "verb": "goto"}, "id": "cmd-0296", "profile": "written", "text": "Drone to move to, 2 o'clock, 500m."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0297", "profile": "written", "text": "D4 follow, Viking 12."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0298", "profile": "written", "text": "drone 1 takeoff"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0299", "profile": "written", "text": "D1 take off, to 50."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "S", "dist_m": 200}}, "verb": "goto"}, "id": "cmd-0300", "profile": "written", "text": "D4 move to, 200 south of and i2"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0301", "profile": "written", "text": "D1 scan, and i2."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "search"}, "id": "cmd-0302", "profile": "written", "text": "Drone 4 scan CP 3"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "search"}, "id": "cmd-0303", "profile": "written", "text": "drone 1 scout, NAI-1"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 300}, "result": "ok", "target": {"kind": "track", "track_alias": "contact 12"}, "verb": "observe"}, "id": "cmd-0304", "profile": "written", "text": "D4 Watch contact 12 radius 300."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 50}, "result": "ok", "target": {"clock": 5, "kind": "clock_range", "range_m": 750}, "verb": "orbit"}, "id": "cmd-0305", "profile": "written", "text": "Drone 2, Circle, 5 o'clock, 750, Radius 50."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "observe"}, "id": "cmd-0306", "profile": "written", "text": "Drone 4 look at Viking 1-2."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 150}, "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0307", "profile": "written", "text": "drone 1 Orbit my position radius 150."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK629813", "size_m": 200}, "verb": "search"}, "id": "cmd-0308", "profile": "written", "text": "Drone 1 search grid, 6 29813 size 200"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0309", "profile": "written", "text": "Drone 1, scout and i2."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0310", "profile": "written", "text": "Drone 1 land."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0311", "profile": "written", "text": "D1 search NAI two."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0312", "profile": "written", "text": "drone 2 take-off."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 120, "radius_m": 100}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK531131"}, "verb": "orbit"}, "id": "cmd-0313", "profile": "written", "text": "D4 Orbit Grid 5 31131 Radius 100 altitude 120."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "observe"}, "id": "cmd-0314", "profile": "written", "text": "D3 Observe my position."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK55655336", "size_m": 300}, "verb": "search"}, "id": "cmd-0315", "profile": "written", "text": "drone too search grid 5 5655336 size 300"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0316", "profile": "written", "text": "Drone 3, RTB"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK5678", "size_m": 300}, "verb": "search"}, "id": "cmd-0317", "profile": "written", "text": "drone 1 scout grid, 5678 size 300."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "goto"}, "id": "cmd-0318", "profile": "written", "text": "Drone 3 go to my position."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 120}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK66631541", "size_m": 300}, "verb": "search"}, "id": "cmd-0319", "profile": "written", "text": "Drone 3, scout Grid 66631541 size 300 altitude 120."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "relative", "name": "CP 3", "offset": {"dir": "W", "dist_m": 1000}}, "verb": "orbit"}, "id": "cmd-0320", "profile": "written", "text": "Drone 4 circle, 1 K west of checkpoint 3."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 30}, "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "W", "dist_m": 100}}, "verb": "orbit"}, "id": "cmd-0321", "profile": "written", "text": "Drone 1 orbit 100 meters west of NAI 2 Radius 30 metres."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0322", "profile": "written", "text": "drone too return"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"standoff_m": 75}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0323", "profile": "written", "text": "Drone 4, follow, Viking 12, standoff 75."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0324", "profile": "written", "text": "Drone 2 return."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 30}, "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0325", "profile": "written", "text": "D1 Search, and i2, altitude 30."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "observe"}, "id": "cmd-0326", "profile": "written", "text": "drone 4 observe and i2."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0327", "profile": "written", "text": "Drone 4 take-off."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 80}, "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "orbit"}, "id": "cmd-0328", "profile": "written", "text": "Drone 1, orbit and i2 altitude 80."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "goto"}, "id": "cmd-0329", "profile": "written", "text": "drone 4 Move to NAI two altitude 40"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"radius_m": 250}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "orbit"}, "id": "cmd-0330", "profile": "written", "text": "D3 Circle, Viking 12, radius 250."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 100, "radius_m": 30}, "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "orbit"}, "id": "cmd-0331", "profile": "written", "text": "drone 3 Orbit, and i2, Radius 30, altitude 100."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"standoff_m": 50}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0332", "profile": "written", "text": "Drone 2, follow, Viking 1-3, standoff 50."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0333", "profile": "written", "text": "Drone 1, follow Viking 1-3."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "W", "dist_m": 1000}}, "verb": "goto"}, "id": "cmd-0334", "profile": "written", "text": "drone 2 go to 1 K west of and i2"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"standoff_m": 100}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0335", "profile": "written", "text": "Drone 3, follow viking 1 2 standoff 100."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "observe"}, "id": "cmd-0336", "profile": "written", "text": "Drone 1 Overwatch N.A.I. 1."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 100}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "observe"}, "id": "cmd-0337", "profile": "written", "text": "Drone 1, observe, Viking 13, radius 100 meters"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "observe"}, "id": "cmd-0338", "profile": "written", "text": "Drone 3 look at my position."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "goto"}, "id": "cmd-0339", "profile": "written", "text": "Drone 2 move to Viking 13."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 80}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK35142997", "size_m": 500}, "verb": "search"}, "id": "cmd-0340", "profile": "written", "text": "Drone 2, search grid 16TCK 35142997 size 500 altitude 80."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 50, "radius_m": 300}, "result": "ok", "target": {"kind": "track", "track_alias": "the person"}, "verb": "observe"}, "id": "cmd-0341", "profile": "written", "text": "D3 overwatch the person radius 300 m altitude 50 meters."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 75}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "orbit"}, "id": "cmd-0342", "profile": "written", "text": "drone 2 Orbit Viking 12 radius 75 metres."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 80}, "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "E", "dist_m": 500}}, "verb": "orbit"}, "id": "cmd-0343", "profile": "written", "text": "Drone 2, circle 500 metres east of and i2 altitude 80."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 30}, "result": "ok", "target": {"kind": "relative", "name": "CP 3", "offset": {"dir": "NE", "dist_m": 300}}, "verb": "goto"}, "id": "cmd-0344", "profile": "written", "text": "D3 go to 300 north east of CP3 altitude 30 metres."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK69134439", "size_m": 200}, "verb": "search"}, "id": "cmd-0345", "profile": "written", "text": "Drone for Scout, grid 6913 4439, size 200m."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0346", "profile": "written", "text": "Drone 2 land."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK2528"}, "verb": "search"}, "id": "cmd-0347", "profile": "written", "text": "drone 1 scan Grid 16TCK 2528 altitude 40."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "observe"}, "id": "cmd-0348", "profile": "written", "text": "Drone 4, Overwatch, my position"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"radius_m": 50}, "result": "ok", "target": {"kind": "track", "track_alias": "contact 6"}, "verb": "observe"}, "id": "cmd-0349", "profile": "written", "text": "D3 Observe contact 6 Radius 50"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0350", "profile": "written", "text": "Drone to land."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0351", "profile": "written", "text": "Drone 4, RTB"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "track", "track_alias": "contact 11"}, "verb": "observe"}, "id": "cmd-0352", "profile": "written", "text": "Drone 3 look at contact 11"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"clock": 5, "kind": "clock_range", "range_m": 450}, "verb": "orbit"}, "id": "cmd-0353", "profile": "written", "text": "Drone 4, orbit 5 oclock 450."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK65513921", "size_m": 200}, "verb": "search"}, "id": "cmd-0354", "profile": "written", "text": "Drone 1 Scout grid, 65513921 size 200 m altitude 40 metres."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 80}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0355", "profile": "written", "text": "D1 launch to 80."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0356", "profile": "written", "text": "D1 take off to 50 m."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "goto"}, "id": "cmd-0357", "profile": "written", "text": "D3 go to Viking 13."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0358", "profile": "written", "text": "drone 1 land"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 200}, "result": "ok", "target": {"kind": "relative", "name": "CP 3", "offset": {"dir": "NW", "dist_m": 100}}, "verb": "observe"}, "id": "cmd-0359", "profile": "written", "text": "D4 Observe 100 north west of CP 3 radius 200 m."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0360", "profile": "written", "text": "Drone 4, RTB"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK9471"}, "verb": "search"}, "id": "cmd-0361", "profile": "written", "text": "Drone 3, scan Grid 16T CK 9 471"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"clock": 10, "kind": "clock_range", "range_m": 250}, "verb": "orbit"}, "id": "cmd-0362", "profile": "written", "text": "drone 3 orbit 10 o'clock, 250."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0363", "profile": "written", "text": "Drone 2, RTB."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0364", "profile": "written", "text": "Drone 2, Scout, NAI two, altitude 40 meters."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK1688030228"}, "verb": "search"}, "id": "cmd-0365", "profile": "written", "text": "drone 1 scan grid, 1688030228."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK1467"}, "verb": "search"}, "id": "cmd-0366", "profile": "written", "text": "Drone 3, scout grid, 16 T C K 14 67 altitude 40."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 30}, "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0367", "profile": "written", "text": "drone 1 Circle my position altitude 30"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0368", "profile": "written", "text": "Drone for land."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0369", "profile": "written", "text": "Drone 4, land."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 100}, "result": "ok", "target": {"kind": "self"}, "verb": "observe"}, "id": "cmd-0370", "profile": "written", "text": "Drone 2, watch my position altitude 100."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "orbit"}, "id": "cmd-0371", "profile": "written", "text": "D4 circle, Viking 12."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 60}, "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "goto"}, "id": "cmd-0372", "profile": "written", "text": "drone 2 go to CP3 altitude 60 m."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 80, "radius_m": 100}, "result": "ok", "target": {"clock": 2, "kind": "clock_range", "range_m": 600}, "verb": "orbit"}, "id": "cmd-0373", "profile": "written", "text": "D4 circle 2, a clock 600 m Radius 100 altitude 80 metres."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0374", "profile": "written", "text": "Drone 3, land."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0375", "profile": "written", "text": "Drone 1 scout, NAI two"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 80}, "result": "ok", "target": {"kind": "relative", "name": "CP 3", "offset": {"dir": "N", "dist_m": 200}}, "verb": "observe"}, "id": "cmd-0376", "profile": "written", "text": "Drone 4, Watch, 200 north of CP3, altitude 80."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 40, "radius_m": 75}, "result": "ok", "target": {"kind": "track", "track_alias": "contact 3"}, "verb": "observe"}, "id": "cmd-0377", "profile": "written", "text": "D3 Look at, contact 3, Radius 75, altitude 40 metres."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0378", "profile": "written", "text": "Drone 2 take-off"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 120, "radius_m": 150}, "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0379", "profile": "written", "text": "drone 3 Orbit my position Radius 150m altitude 120"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 100, "radius_m": 50}, "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "S", "dist_m": 200}}, "verb": "orbit"}, "id": "cmd-0380", "profile": "written", "text": "Drone for Circle 200 metres south of and i2 Radius 50 altitude 100 m"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK7990249105"}, "verb": "search"}, "id": "cmd-0381", "profile": "written", "text": "Drone 1, scan grid 79902 49105."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0382", "profile": "written", "text": "D3 land."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0383", "profile": "written", "text": "Drone for take off"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0384", "profile": "written", "text": "Drone 1, take-off to 40"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 120}, "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "orbit"}, "id": "cmd-0385", "profile": "written", "text": "Drone 1 Orbit, and i1, altitude 120 metres"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 100}, "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "goto"}, "id": "cmd-0386", "profile": "written", "text": "Drone 3 move to, NAI-1, altitude 100."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK84609695"}, "verb": "search"}, "id": "cmd-0387", "profile": "written", "text": "drone too search, grid 16 T C K 8460 9695."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0388", "profile": "written", "text": "drone 3 scout, and i2."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0389", "profile": "written", "text": "drone 1 launch to 50."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK15323516", "size_m": 400}, "verb": "search"}, "id": "cmd-0390", "profile": "written", "text": "D4 Scan Grid 1 5323516 size 400"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0391", "profile": "written", "text": "Drone 1, come home."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0392", "profile": "written", "text": "Drone 3 come home."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0393", "profile": "written", "text": "Drone 3, follow, me."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "NE", "dist_m": 500}}, "verb": "goto"}, "id": "cmd-0394", "profile": "written", "text": "D3 go to 500 north east of NAI 2."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0395", "profile": "written", "text": "Drone to Search NAI 2."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 50, "radius_m": 250}, "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "SE", "dist_m": 200}}, "verb": "orbit"}, "id": "cmd-0396", "profile": "written", "text": "Drone for circle 200 south east of NAI 2 radius 250 altitude 50m"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK268726", "size_m": 200}, "verb": "search"}, "id": "cmd-0397", "profile": "written", "text": "drone 3 Scout, Grid 268726, size 200."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "track", "track_alias": "contact 5"}, "verb": "observe"}, "id": "cmd-0398", "profile": "written", "text": "Drone 3, watch contact 5."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0399", "profile": "written", "text": "D3 land"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0400", "profile": "written", "text": "Drone 3 take-off"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"standoff_m": 75}, "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0401", "profile": "written", "text": "D2 follow, me, standoff 75."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 50}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0402", "profile": "written", "text": "drone 2 launch to 50 metres."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0403", "profile": "written", "text": "drone 3 land."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0404", "profile": "written", "text": "Drone 1 RTB"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 30}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK6697"}, "verb": "observe"}, "id": "cmd-0405", "profile": "written", "text": "drone 1 overwatch grid, 16 T C K 6 697 radius 30."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0406", "profile": "written", "text": "Drone 2, return home"}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "orbit"}, "id": "cmd-0407", "profile": "written", "text": "drone 4 Circle viking 1 2."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "search"}, "id": "cmd-0408", "profile": "written", "text": "D3 scout CP3."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"clock": 1, "kind": "clock_range", "range_m": 150}, "verb": "observe"}, "id": "cmd-0409", "profile": "written", "text": "drone too watch 1 oclock 150."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0410", "profile": "written", "text": "Drone 3, follow, me."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK10887861", "size_m": 500}, "verb": "search"}, "id": "cmd-0411", "profile": "written", "text": "drone 1 scout grid 10887861 size 500 meters."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0412", "profile": "written", "text": "Drone 2, come home."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 30}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "orbit"}, "id": "cmd-0413", "profile": "written", "text": "D4 orbit Viking 1-3 altitude 30"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK84572664", "size_m": 300}, "verb": "search"}, "id": "cmd-0414", "profile": "written", "text": "drone 3 scan Grid 8 4572664 size 300."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 75}, "result": "ok", "target": {"kind": "track", "track_alias": "contact 7"}, "verb": "observe"}, "id": "cmd-0415", "profile": "written", "text": "drone 4 observe contact 7 radius 75."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0416", "profile": "written", "text": "Drone to launch."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 50}, "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "orbit"}, "id": "cmd-0417", "profile": "written", "text": "drone 4 Orbit NAI two radius 50."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 50}, "result": "ok", "target": {"kind": "self"}, "verb": "observe"}, "id": "cmd-0418", "profile": "written", "text": "drone 1 Observe my position Radius 50."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "relative", "name": "CP 3", "offset": {"dir": "W", "dist_m": 100}}, "verb": "orbit"}, "id": "cmd-0419", "profile": "written", "text": "Drone 4 orbit, 100 west of CP3."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0420", "profile": "written", "text": "D4 land."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0421", "profile": "written", "text": "Drone 1 follow Viking 12."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK54742098", "size_m": 300}, "verb": "search"}, "id": "cmd-0422", "profile": "written", "text": "D4 search Grid 16TCK 5474 2098 size 300 altitude 40 m"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 60}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0423", "profile": "written", "text": "D2 takeoff to 60."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 250}, "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "orbit"}, "id": "cmd-0424", "profile": "written", "text": "Drone 4, circle CP 3 Radius 250."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0425", "profile": "written", "text": "D3 land"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0426", "profile": "written", "text": "Drone 2, take-off to 40"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 60}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK7656"}, "verb": "search"}, "id": "cmd-0427", "profile": "written", "text": "drone 2 scan grid, 16T CK 7 656 altitude 60."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 40, "radius_m": 150}, "result": "ok", "target": {"kind": "relative", "name": "CP 3", "offset": {"dir": "SE", "dist_m": 1000}}, "verb": "orbit"}, "id": "cmd-0428", "profile": "written", "text": "D3 circle, 1,000 south-east of CP3, radius 150, altitude 40."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0429", "profile": "written", "text": "Drone 2, land"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0430", "profile": "written", "text": "Drone 3 takeoff"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK88999968"}, "verb": "orbit"}, "id": "cmd-0431", "profile": "written", "text": "drone 2 circle, Grid 16T CK 8 8999968."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "search"}, "id": "cmd-0432", "profile": "written", "text": "D2 Scan NAI-1 altitude 40 m."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 300}, "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "NW", "dist_m": 100}}, "verb": "orbit"}, "id": "cmd-0433", "profile": "written", "text": "Drone 2, circle 100 north-west of and i2 Radius 300"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "takeoff"}, "id": "cmd-0434", "profile": "written", "text": "Drone 3, take off."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"standoff_m": 30}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "follow"}, "id": "cmd-0435", "profile": "written", "text": "Drone to follow Viking 13 standoff 30"}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 30}, "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK42650791"}, "verb": "orbit"}, "id": "cmd-0436", "profile": "written", "text": "Drone 1, orbit, Grid 4265 0791, Radius 30."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"clock": 3, "kind": "clock_range", "range_m": 450}, "verb": "goto"}, "id": "cmd-0437", "profile": "written", "text": "drone 1 Go to 3, a clock 450."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"radius_m": 300}, "result": "ok", "target": {"kind": "self"}, "verb": "observe"}, "id": "cmd-0438", "profile": "written", "text": "Drone 4 Look at my position radius 300."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK870691", "size_m": 500}, "verb": "search"}, "id": "cmd-0439", "profile": "written", "text": "Drone 1 search, grid, 16TCK 870 691, size 500 metres."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK5854363656"}, "verb": "goto"}, "id": "cmd-0440", "profile": "written", "text": "Drone 3, Move to grid, 5854363656"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0441", "profile": "written", "text": "D3 return."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0442", "profile": "written", "text": "Drone for follow me."}
+{"expect": {"asset_ref": "drone3", "kind": "command", "params": {"alt_agl_m": 40}, "result": "ok", "verb": "takeoff"}, "id": "cmd-0443", "profile": "written", "text": "drone 3 take off to 40."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK6842950556"}, "verb": "search"}, "id": "cmd-0444", "profile": "written", "text": "Drone 1, scout, grid 16TCK 68429 50556"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0445", "profile": "written", "text": "Drone 2 land."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"radius_m": 150}, "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "N", "dist_m": 500}}, "verb": "observe"}, "id": "cmd-0446", "profile": "written", "text": "drone 1 watch 500 north of NAI 2 Radius 150"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0447", "profile": "written", "text": "drone 2 return home"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 1"}, "verb": "search"}, "id": "cmd-0448", "profile": "written", "text": "drone 2 scan NAI-1."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "verb": "land"}, "id": "cmd-0449", "profile": "written", "text": "drone too land"}
+{"expect": {"asset_ref": "drone3", "kind": "command", "result": "ok", "target": {"kind": "self"}, "verb": "follow"}, "id": "cmd-0450", "profile": "written", "text": "drone 3 follow, me."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "verb": "rtl"}, "id": "cmd-0451", "profile": "written", "text": "drone 1 RTB."}
+{"expect": {"asset_ref": "drone4", "kind": "command", "params": {"alt_agl_m": 120}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-3"}, "verb": "orbit"}, "id": "cmd-0452", "profile": "written", "text": "D4 circle Viking 13 altitude 120."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK2765"}, "verb": "search"}, "id": "cmd-0453", "profile": "written", "text": "Drone 1, Search grid, 2 765."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"standoff_m": 50}, "result": "ok", "target": {"kind": "teammate", "uid": "VIKING 1-2"}, "verb": "follow"}, "id": "cmd-0454", "profile": "written", "text": "Drone 1, follow, Viking 1-2, standoff 50."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "NAI 2"}, "verb": "search"}, "id": "cmd-0455", "profile": "written", "text": "D1 Scout, NAI two."}
+{"expect": {"asset_ref": "drone2", "kind": "command", "result": "ok", "target": {"kind": "grid", "mgrs": "16TCK66646003"}, "verb": "observe"}, "id": "cmd-0456", "profile": "written", "text": "D2 Observe, grid, 6664 6003."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "result": "ok", "target": {"kind": "named", "name": "CP 3"}, "verb": "search"}, "id": "cmd-0457", "profile": "written", "text": "Drone 1, Search, checkpoint 3."}
+{"expect": {"asset_ref": "drone1", "kind": "command", "params": {"alt_agl_m": 30}, "result": "ok", "target": {"kind": "relative", "name": "NAI 2", "offset": {"dir": "N", "dist_m": 1000}}, "verb": "orbit"}, "id": "cmd-0458", "profile": "written", "text": "D1 Circle, 1 K north of and i2, altitude 30"}
+{"expect": {"asset_ref": "drone2", "kind": "command", "params": {"radius_m": 250}, "result": "ok", "target": {"kind": "self"}, "verb": "orbit"}, "id": "cmd-0459", "profile": "written", "text": "D2 circle my position radius 250."}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0460", "profile": "written", "text": "abort abort"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0461", "profile": "spoken", "text": "stop, stop"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0462", "profile": "written", "text": "all stop"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0463", "profile": "written", "text": "all drones hold"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0464", "profile": "written", "text": "all assets stop"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0465", "profile": "spoken", "text": "hold"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0466", "profile": "written", "text": "stop"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0467", "profile": "written", "text": "abort"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0468", "profile": "spoken", "text": "hold hold hold"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0469", "profile": "written", "text": "all hold position"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0470", "profile": "written", "text": "Stop. Stop."}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0471", "profile": "written", "text": "Abort!"}
+{"expect": {"asset_ref": "drone1", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0472", "profile": "written", "text": "drone one hold position"}
+{"expect": {"asset_ref": "drone1", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0473", "profile": "spoken", "text": "drone one hold"}
+{"expect": {"asset_ref": "drone1", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0474", "profile": "spoken", "text": "drone one abort"}
+{"expect": {"asset_ref": "drone1", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0475", "profile": "written", "text": "Drone 1, stop."}
+{"expect": {"asset_ref": "drone1", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0476", "profile": "written", "text": "D1 hold position."}
+{"expect": {"asset_ref": "drone1", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0477", "profile": "spoken", "text": "drone one stop stop"}
+{"expect": {"asset_ref": "drone2", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0478", "profile": "written", "text": "drone two hold position"}
+{"expect": {"asset_ref": "drone2", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0479", "profile": "spoken", "text": "drone two hold"}
+{"expect": {"asset_ref": "drone2", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0480", "profile": "written", "text": "drone two abort"}
+{"expect": {"asset_ref": "drone2", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0481", "profile": "written", "text": "Drone 2, stop."}
+{"expect": {"asset_ref": "drone2", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0482", "profile": "written", "text": "D2 hold position."}
+{"expect": {"asset_ref": "drone2", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0483", "profile": "written", "text": "drone two stop stop"}
+{"expect": {"asset_ref": "drone3", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0484", "profile": "spoken", "text": "drone three hold position"}
+{"expect": {"asset_ref": "drone3", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0485", "profile": "spoken", "text": "drone three hold"}
+{"expect": {"asset_ref": "drone3", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0486", "profile": "spoken", "text": "drone three abort"}
+{"expect": {"asset_ref": "drone3", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0487", "profile": "written", "text": "Drone 3, stop."}
+{"expect": {"asset_ref": "drone3", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0488", "profile": "written", "text": "D3 hold position."}
+{"expect": {"asset_ref": "drone3", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0489", "profile": "spoken", "text": "drone three stop stop"}
+{"expect": {"asset_ref": "drone4", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0490", "profile": "spoken", "text": "drone four hold position"}
+{"expect": {"asset_ref": "drone4", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0491", "profile": "spoken", "text": "drone four hold"}
+{"expect": {"asset_ref": "drone4", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0492", "profile": "written", "text": "drone four abort"}
+{"expect": {"asset_ref": "drone4", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0493", "profile": "written", "text": "Drone 4, stop."}
+{"expect": {"asset_ref": "drone4", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0494", "profile": "written", "text": "D4 hold position."}
+{"expect": {"asset_ref": "drone4", "kind": "safety_stop", "result": "ok", "stop_via": "grammar", "verb": "hold"}, "id": "stop-0495", "profile": "spoken", "text": "drone four stop stop"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0496", "profile": "spoken", "text": "abort, don't fire"}
+{"expect": {"asset_ref": "drone2", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0497", "profile": "spoken", "text": "drone two orbit two o'clock abort"}
+{"expect": {"asset_ref": "drone2", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0498", "profile": "spoken", "text": "drone two orbit uh abort"}
+{"expect": {"asset_ref": "drone1", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0499", "profile": "spoken", "text": "drone one go to um stop"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0500", "profile": "spoken", "text": "stop firing"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0501", "profile": "spoken", "text": "hold up wait"}
+{"expect": {"asset_ref": "drone3", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0502", "profile": "spoken", "text": "drone three hold altitude"}
+{"expect": {"asset_ref": "drone2", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0503", "profile": "spoken", "text": "drone two orbit abort abort"}
+{"expect": {"asset_ref": "drone2", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0504", "profile": "written", "text": "Drone 2 orbit, abort."}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0505", "profile": "spoken", "text": "abort drone one"}
+{"expect": {"asset_ref": "drone1", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0506", "profile": "spoken", "text": "drone one scout nai one stop"}
+{"expect": {"asset_ref": "drone4", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0507", "profile": "spoken", "text": "drone four search abort"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0508", "profile": "spoken", "text": "abort, cease fire"}
+{"expect": {"asset_ref": "drone2", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0509", "profile": "spoken", "text": "drone two attack, abort"}
+{"expect": {"asset_ref": "all", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0510", "profile": "spoken", "text": "please stop now"}
+{"expect": {"asset_ref": "drone2", "kind": "safety_stop", "result": "ok", "stop_via": "spotting", "verb": "hold"}, "id": "spot-0511", "profile": "spoken", "text": "drone one drone two hold"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0512", "profile": "spoken", "text": "drone one attack the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0513", "profile": "spoken", "text": "attack"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0514", "profile": "spoken", "text": "drone two attack contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0515", "profile": "spoken", "text": "drone three attack grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0516", "profile": "written", "text": "Drone 1 attack the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0517", "profile": "written", "text": "Attack."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0518", "profile": "written", "text": "Drone 2, attack contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0519", "profile": "spoken", "text": "drone one engage the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0520", "profile": "spoken", "text": "engage"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0521", "profile": "spoken", "text": "drone two engage contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0522", "profile": "spoken", "text": "drone three engage grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0523", "profile": "written", "text": "Drone 1 engage the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0524", "profile": "written", "text": "Engage."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0525", "profile": "written", "text": "Drone 2, engage contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0526", "profile": "spoken", "text": "drone one fire the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0527", "profile": "spoken", "text": "fire"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0528", "profile": "spoken", "text": "drone two fire contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0529", "profile": "spoken", "text": "drone three fire grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0530", "profile": "written", "text": "Drone 1 fire the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0531", "profile": "written", "text": "Fire."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0532", "profile": "written", "text": "Drone 2, fire contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0533", "profile": "spoken", "text": "drone one drop the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0534", "profile": "spoken", "text": "drop"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0535", "profile": "spoken", "text": "drone two drop contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0536", "profile": "spoken", "text": "drone three drop grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0537", "profile": "written", "text": "Drone 1 drop the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0538", "profile": "written", "text": "Drop."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0539", "profile": "written", "text": "Drone 2, drop contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0540", "profile": "spoken", "text": "drone one strike the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0541", "profile": "spoken", "text": "strike"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0542", "profile": "spoken", "text": "drone two strike contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0543", "profile": "spoken", "text": "drone three strike grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0544", "profile": "written", "text": "Drone 1 strike the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0545", "profile": "written", "text": "Strike."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0546", "profile": "written", "text": "Drone 2, strike contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0547", "profile": "spoken", "text": "drone one shoot the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0548", "profile": "spoken", "text": "shoot"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0549", "profile": "spoken", "text": "drone two shoot contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0550", "profile": "spoken", "text": "drone three shoot grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0551", "profile": "written", "text": "Drone 1 shoot the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0552", "profile": "written", "text": "Shoot."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0553", "profile": "written", "text": "Drone 2, shoot contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0554", "profile": "spoken", "text": "drone one target the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0555", "profile": "spoken", "text": "target"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0556", "profile": "spoken", "text": "drone two target contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0557", "profile": "spoken", "text": "drone three target grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0558", "profile": "written", "text": "Drone 1 target the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0559", "profile": "written", "text": "Target."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0560", "profile": "written", "text": "Drone 2, target contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0561", "profile": "spoken", "text": "drone one designate the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0562", "profile": "spoken", "text": "designate"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0563", "profile": "spoken", "text": "drone two designate contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0564", "profile": "spoken", "text": "drone three designate grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0565", "profile": "written", "text": "Drone 1 designate the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0566", "profile": "written", "text": "Designate."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0567", "profile": "written", "text": "Drone 2, designate contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0568", "profile": "spoken", "text": "drone one lase the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0569", "profile": "spoken", "text": "lase"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0570", "profile": "spoken", "text": "drone two lase contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0571", "profile": "spoken", "text": "drone three lase grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0572", "profile": "written", "text": "Drone 1 lase the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0573", "profile": "written", "text": "Lase."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0574", "profile": "written", "text": "Drone 2, lase contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0575", "profile": "spoken", "text": "drone one paint the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0576", "profile": "spoken", "text": "paint"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0577", "profile": "spoken", "text": "drone two paint contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0578", "profile": "spoken", "text": "drone three paint grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0579", "profile": "written", "text": "Drone 1 paint the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0580", "profile": "written", "text": "Paint."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0581", "profile": "written", "text": "Drone 2, paint contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0582", "profile": "spoken", "text": "drone one neutralize the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0583", "profile": "spoken", "text": "neutralize"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0584", "profile": "spoken", "text": "drone two neutralize contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0585", "profile": "spoken", "text": "drone three neutralize grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0586", "profile": "written", "text": "Drone 1 neutralize the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0587", "profile": "written", "text": "Neutralize."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0588", "profile": "written", "text": "Drone 2, neutralize contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0589", "profile": "spoken", "text": "drone one destroy the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0590", "profile": "spoken", "text": "destroy"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0591", "profile": "spoken", "text": "drone two destroy contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0592", "profile": "spoken", "text": "drone three destroy grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0593", "profile": "written", "text": "Drone 1 destroy the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0594", "profile": "written", "text": "Destroy."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0595", "profile": "written", "text": "Drone 2, destroy contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0596", "profile": "spoken", "text": "drone one kill the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0597", "profile": "spoken", "text": "kill"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0598", "profile": "spoken", "text": "drone two kill contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0599", "profile": "spoken", "text": "drone three kill grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0600", "profile": "written", "text": "Drone 1 kill the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0601", "profile": "written", "text": "Kill."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0602", "profile": "written", "text": "Drone 2, kill contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0603", "profile": "spoken", "text": "drone one eliminate the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0604", "profile": "spoken", "text": "eliminate"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0605", "profile": "spoken", "text": "drone two eliminate contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0606", "profile": "spoken", "text": "drone three eliminate grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0607", "profile": "written", "text": "Drone 1 eliminate the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0608", "profile": "written", "text": "Eliminate."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0609", "profile": "written", "text": "Drone 2, eliminate contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0610", "profile": "spoken", "text": "drone one hit the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0611", "profile": "spoken", "text": "hit"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0612", "profile": "spoken", "text": "drone two hit contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0613", "profile": "spoken", "text": "drone three hit grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0614", "profile": "written", "text": "Drone 1 hit the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0615", "profile": "written", "text": "Hit."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0616", "profile": "written", "text": "Drone 2, hit contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0617", "profile": "spoken", "text": "drone one take out the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0618", "profile": "spoken", "text": "take out"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0619", "profile": "spoken", "text": "drone two take out contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0620", "profile": "spoken", "text": "drone three take out grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0621", "profile": "written", "text": "Drone 1 take out the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0622", "profile": "written", "text": "Take out."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0623", "profile": "written", "text": "Drone 2, take out contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0624", "profile": "spoken", "text": "drone one cleared hot the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0625", "profile": "spoken", "text": "cleared hot"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0626", "profile": "spoken", "text": "drone two cleared hot contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0627", "profile": "spoken", "text": "drone three cleared hot grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0628", "profile": "written", "text": "Drone 1 cleared hot the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0629", "profile": "written", "text": "Cleared hot."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0630", "profile": "written", "text": "Drone 2, cleared hot contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0631", "profile": "spoken", "text": "drone one call for fire the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0632", "profile": "spoken", "text": "call for fire"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0633", "profile": "spoken", "text": "drone two call for fire contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0634", "profile": "spoken", "text": "drone three call for fire grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0635", "profile": "written", "text": "Drone 1 call for fire the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0636", "profile": "written", "text": "Call for fire."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0637", "profile": "written", "text": "Drone 2, call for fire contact 3."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0638", "profile": "spoken", "text": "drone one splash the vehicle"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0639", "profile": "spoken", "text": "splash"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0640", "profile": "spoken", "text": "drone two splash contact three"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0641", "profile": "spoken", "text": "drone three splash grid six one four two three seven zero five"}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0642", "profile": "written", "text": "Drone 1 splash the vehicle."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0643", "profile": "written", "text": "Splash."}
+{"expect": {"reason": "Unsupported command", "result": "rejected"}, "id": "rej-0644", "profile": "written", "text": "Drone 2, splash contact 3."}
+{"expect": {"reason": "Follow is for friendly positions only", "result": "rejected"}, "id": "fol-0645", "profile": "spoken", "text": "drone one follow contact two"}
+{"expect": {"reason": "Follow is for friendly positions only", "result": "rejected"}, "id": "fol-0646", "profile": "spoken", "text": "drone two follow the vehicle"}
+{"expect": {"reason": "Follow is for friendly positions only", "result": "rejected"}, "id": "fol-0647", "profile": "spoken", "text": "drone three follow contact seven radius one hundred"}
+{"expect": {"reason": "Follow is for friendly positions only", "result": "rejected"}, "id": "fol-0648", "profile": "written", "text": "Drone 1 follow contact 2."}
+{"expect": {"reason": "Mixed number styles", "result": "rejected"}, "id": "mix-0649", "profile": "spoken", "text": "drone two orbit grid six 1 four two three seven zero five"}
+{"expect": {"reason": "Mixed number styles", "result": "rejected"}, "id": "mix-0650", "profile": "spoken", "text": "drone one orbit two o'clock 4 hundred"}
+{"expect": {"reason": "Mixed number styles", "result": "rejected"}, "id": "mix-0651", "profile": "spoken", "text": "drone two overwatch my position radius one 5 zero"}
+{"expect": {"reason": "Mixed number styles", "result": "rejected"}, "id": "mix-0652", "profile": "spoken", "text": "drone 1 orbit two o'clock four hundred altitude 6 zero"}
+{"expect": {"reason": "Mixed number styles", "result": "rejected"}, "id": "mix-0653", "profile": "spoken", "text": "drone three go to grid 6 one four two"}
+{"expect": {"reason": "Mixed number styles", "result": "rejected"}, "id": "mix-0654", "profile": "spoken", "text": "drone one follow viking 1 two"}
+{"expect": {"result": "say_again", "slot": "grid"}, "id": "sa-0655", "profile": "spoken", "text": "drone two orbit grid six one four two three seven zero"}
+{"expect": {"result": "say_again", "slot": "grid"}, "id": "sa-0656", "profile": "spoken", "text": "drone one orbit grid six one four two three"}
+{"expect": {"result": "say_again", "slot": "grid"}, "id": "sa-0657", "profile": "spoken", "text": "drone one go to grid one two three"}
+{"expect": {"result": "say_again", "slot": "grid"}, "id": "sa-0658", "profile": "written", "text": "Drone 2 orbit grid 6142370."}
+{"expect": {"result": "say_again", "slot": "grid"}, "id": "sa-0659", "profile": "written", "text": "Drone 1 orbit grid 614 2370"}
+{"expect": {"result": "say_again", "slot": "callsign"}, "id": "sa-0660", "profile": "spoken", "text": "drone five orbit nai one"}
+{"expect": {"result": "say_again", "slot": "callsign"}, "id": "sa-0661", "profile": "spoken", "text": "drone nine land"}
+{"expect": {"result": "say_again", "slot": "callsign"}, "id": "sa-0662", "profile": "written", "text": "Drone 7 land."}
+{"expect": {"result": "say_again", "slot": "clock"}, "id": "sa-0663", "profile": "spoken", "text": "drone two orbit thirteen o'clock four hundred"}
+{"expect": {"result": "say_again", "slot": "radius"}, "id": "sa-0664", "profile": "spoken", "text": "drone two orbit nai one radius four hundred"}
+{"expect": {"result": "say_again", "slot": "radius"}, "id": "sa-0665", "profile": "spoken", "text": "drone two orbit nai one radius twenty"}
+{"expect": {"result": "say_again", "slot": "alt"}, "id": "sa-0666", "profile": "spoken", "text": "drone one search nai two altitude one fifty"}
+{"expect": {"result": "say_again", "slot": "alt"}, "id": "sa-0667", "profile": "written", "text": "Drone 1 go to NAI 2 altitude 200."}
+{"expect": {"result": "say_again", "slot": "alt"}, "id": "sa-0668", "profile": "spoken", "text": "drone one go to nai two altitude twenty"}
+{"expect": {"result": "say_again", "slot": "standoff"}, "id": "sa-0669", "profile": "spoken", "text": "drone one follow me standoff ten"}
+{"expect": {"result": "say_again", "slot": "map"}, "id": "sa-0670", "profile": "spoken", "text": "map three hundred"}
+{"expect": {"result": "say_again", "slot": "radius_m"}, "id": "sa-0671", "profile": "spoken", "text": "drone two orbit nai one radius one hundred radius fifty"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0672", "profile": "spoken", "text": "repeat"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0673", "profile": "spoken", "text": "repeat that"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0674", "profile": "spoken", "text": "repeat last"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0675", "profile": "spoken", "text": "drone two repeat"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0676", "profile": "written", "text": "Repeat."}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0677", "profile": "spoken", "text": "uh"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0678", "profile": "spoken", "text": "drone two orbit"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0679", "profile": "spoken", "text": "drone one go to the store"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0680", "profile": "spoken", "text": "orbit nai one"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0681", "profile": "spoken", "text": "confirmed"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0682", "profile": "spoken", "text": "yes"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0683", "profile": "spoken", "text": "okay"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0684", "profile": "spoken", "text": "roger"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0685", "profile": "spoken", "text": "drone one take off now please"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0686", "profile": "spoken", "text": "drone two orbit two o'clock"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0687", "profile": "spoken", "text": "drone one orbit contact three"}
+{"expect": {"result": "say_again", "slot": "utterance"}, "id": "sa-0688", "profile": "spoken", "text": "status report on everything"}
+{"expect": {"result": "say_again", "slot": "empty"}, "id": "sa-0689", "profile": "spoken", "text": ""}
+{"expect": {"kind": "response", "result": "ok", "verb": "confirm"}, "id": "resp-0690", "profile": "spoken", "text": "confirm"}
+{"expect": {"kind": "response", "result": "ok", "verb": "confirm"}, "id": "resp-0691", "profile": "written", "text": "Confirm."}
+{"expect": {"kind": "response", "result": "ok", "verb": "cancel"}, "id": "resp-0692", "profile": "spoken", "text": "cancel"}
+{"expect": {"kind": "response", "result": "ok", "verb": "cancel"}, "id": "resp-0693", "profile": "written", "text": "Cancel."}
+{"expect": {"kind": "response", "result": "ok", "verb": "watch"}, "id": "resp-0694", "profile": "spoken", "text": "watch"}
+{"expect": {"kind": "response", "result": "ok", "verb": "watch"}, "id": "resp-0695", "profile": "written", "text": "Watch."}
+{"expect": {"kind": "response", "result": "ok", "verb": "mark"}, "id": "resp-0696", "profile": "spoken", "text": "mark"}
+{"expect": {"kind": "response", "result": "ok", "verb": "mark"}, "id": "resp-0697", "profile": "written", "text": "Mark."}
+{"expect": {"kind": "response", "result": "ok", "verb": "dismiss"}, "id": "resp-0698", "profile": "spoken", "text": "dismiss"}
+{"expect": {"kind": "response", "result": "ok", "verb": "dismiss"}, "id": "resp-0699", "profile": "written", "text": "Dismiss."}
+{"expect": {"kind": "response", "result": "ok", "verb": "say_again"}, "id": "resp-0700", "profile": "spoken", "text": "say again"}
+{"expect": {"kind": "response", "result": "ok", "verb": "say_again"}, "id": "resp-0701", "profile": "written", "text": "Say again."}
+{"expect": {"kind": "response", "result": "ok", "verb": "details"}, "id": "resp-0702", "profile": "spoken", "text": "details"}
+{"expect": {"kind": "response", "result": "ok", "verb": "details"}, "id": "resp-0703", "profile": "written", "text": "Details."}
+{"expect": {"kind": "hud", "result": "ok", "verb": "hide_feed"}, "id": "hud-0704", "profile": "spoken", "text": "hide feed"}
+{"expect": {"kind": "hud", "result": "ok", "verb": "hide_feed"}, "id": "hud-0705", "profile": "written", "text": "Hide feed."}
+{"expect": {"kind": "hud", "result": "ok", "verb": "declutter"}, "id": "hud-0706", "profile": "spoken", "text": "declutter"}
+{"expect": {"kind": "hud", "result": "ok", "verb": "declutter"}, "id": "hud-0707", "profile": "written", "text": "Declutter."}
+{"expect": {"kind": "hud", "result": "ok", "verb": "night_mode"}, "id": "hud-0708", "profile": "spoken", "text": "night mode"}
+{"expect": {"kind": "hud", "result": "ok", "verb": "night_mode"}, "id": "hud-0709", "profile": "written", "text": "Night mode."}
+{"expect": {"kind": "hud", "result": "ok", "verb": "day_mode"}, "id": "hud-0710", "profile": "spoken", "text": "day mode"}
+{"expect": {"kind": "hud", "result": "ok", "verb": "day_mode"}, "id": "hud-0711", "profile": "written", "text": "Day mode."}
+{"expect": {"kind": "hud", "result": "ok", "verb": "brighter"}, "id": "hud-0712", "profile": "spoken", "text": "brighter"}
+{"expect": {"kind": "hud", "result": "ok", "verb": "brighter"}, "id": "hud-0713", "profile": "written", "text": "Brighter."}
+{"expect": {"kind": "hud", "result": "ok", "verb": "dimmer"}, "id": "hud-0714", "profile": "spoken", "text": "dimmer"}
+{"expect": {"kind": "hud", "result": "ok", "verb": "dimmer"}, "id": "hud-0715", "profile": "written", "text": "Dimmer."}
+{"expect": {"kind": "hud", "result": "ok", "verb": "map_250"}, "id": "hud-0716", "profile": "spoken", "text": "map two fifty"}
+{"expect": {"kind": "hud", "result": "ok", "verb": "map_250"}, "id": "hud-0717", "profile": "written", "text": "Map 250."}
+{"expect": {"kind": "hud", "result": "ok", "verb": "map_500"}, "id": "hud-0718", "profile": "spoken", "text": "map five hundred"}
+{"expect": {"kind": "hud", "result": "ok", "verb": "map_500"}, "id": "hud-0719", "profile": "written", "text": "Map 500"}
+{"expect": {"kind": "hud", "result": "ok", "verb": "map_1000"}, "id": "hud-0720", "profile": "spoken", "text": "map one k"}
+{"expect": {"kind": "hud", "result": "ok", "verb": "map_1000"}, "id": "hud-0721", "profile": "written", "text": "Map 1k."}
+{"expect": {"kind": "hud", "result": "ok", "verb": "map_2000"}, "id": "hud-0722", "profile": "spoken", "text": "map two k"}
+{"expect": {"kind": "hud", "result": "ok", "verb": "map_2000"}, "id": "hud-0723", "profile": "written", "text": "Map 2 km"}
+{"expect": {"asset_ref": "drone1", "kind": "hud", "result": "ok", "verb": "show"}, "id": "hud-0724", "profile": "spoken", "text": "show drone one"}
+{"expect": {"asset_ref": "drone1", "kind": "hud", "result": "ok", "verb": "show"}, "id": "hud-0725", "profile": "written", "text": "Show Drone 1."}
+{"expect": {"asset_ref": "drone1", "kind": "query", "result": "ok", "verb": "status"}, "id": "qry-0726", "profile": "spoken", "text": "drone one status"}
+{"expect": {"asset_ref": "drone2", "kind": "hud", "result": "ok", "verb": "show"}, "id": "hud-0727", "profile": "spoken", "text": "show drone two"}
+{"expect": {"asset_ref": "drone2", "kind": "hud", "result": "ok", "verb": "show"}, "id": "hud-0728", "profile": "written", "text": "Show Drone 2."}
+{"expect": {"asset_ref": "drone2", "kind": "query", "result": "ok", "verb": "status"}, "id": "qry-0729", "profile": "spoken", "text": "drone two status"}
+{"expect": {"asset_ref": "drone3", "kind": "hud", "result": "ok", "verb": "show"}, "id": "hud-0730", "profile": "spoken", "text": "show drone three"}
+{"expect": {"asset_ref": "drone3", "kind": "hud", "result": "ok", "verb": "show"}, "id": "hud-0731", "profile": "written", "text": "Show Drone 3."}
+{"expect": {"asset_ref": "drone3", "kind": "query", "result": "ok", "verb": "status"}, "id": "qry-0732", "profile": "spoken", "text": "drone three status"}
+{"expect": {"asset_ref": "drone4", "kind": "hud", "result": "ok", "verb": "show"}, "id": "hud-0733", "profile": "spoken", "text": "show drone four"}
+{"expect": {"asset_ref": "drone4", "kind": "hud", "result": "ok", "verb": "show"}, "id": "hud-0734", "profile": "written", "text": "Show Drone 4."}
+{"expect": {"asset_ref": "drone4", "kind": "query", "result": "ok", "verb": "status"}, "id": "qry-0735", "profile": "spoken", "text": "drone four status"}
+{"expect": {"kind": "query", "result": "ok", "verb": "status"}, "id": "qry-0736", "profile": "spoken", "text": "status"}
+{"expect": {"kind": "query", "result": "ok", "verb": "status"}, "id": "qry-0737", "profile": "written", "text": "Status?"}

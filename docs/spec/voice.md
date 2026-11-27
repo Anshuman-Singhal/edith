@@ -76,6 +76,8 @@ Read-back rows are measured with the bundled B612-Bold at 20 px and must be ≤4
 | "drone two orbit grid six one four two three seven zero" | SAY_AGAIN on the grid slot (7 digits, odd count) |
 | "watch" with an alert displayed | Feedback watch; inset pinned; no motion |
 
+**Implementation notes (D4).** Canonical tokens: numbers are digit strings in metres (units folded in), grids one token `#<gzd?><digits>`, teammates `%viking_1_2`, gazetteer names and aliases `@<slug>`; the grammar file is `companion/edith_companion/intent/grammar.lark`. Relative targets read back as `<NAME> <DIR> <dist>` (`GO TO NAI 1 N 200 m`), because `200 m NW OF CP 3` exceeded 490 px. Grid read-backs echo the spoken digits (never a geo round trip). `ME` and contact targets have no MGRS on row B. Unparsed or empty → `say_again` (slot `utterance`/`empty`); `say_again` reasons are `say_again:<slot>`. The HUD `map` range is carried in the verb (`map_250`…`map_2000`). Lexicon matching also catches simple inflections (`firing`, `attacked`).
+
 D4 ships ≥400 synthetic fixtures plus ≥150 fixtures captured from real Moonshine output (moonshine-voice 0.1.6, `small-streaming-en`) on Kokoro TTS (`kokoro-onnx`, in the `voice` extra). The capture tool commits them as text. Captures are made clean; any capture the ASR garbles is labelled with its true outcome (e.g. SAY_AGAIN), and the relabelled count is reported (C109).
 
 ## 5. Confirmation (C48; single owner `companion/edith_companion/safety/confirm_rule.py`)

@@ -1,0 +1,71 @@
+// Grammar v2 (voice §2) over the canonical token stream produced by normalize.py.
+// Numbers are digit strings in metres; grids are `#...`, teammates `%...`, gazetteer names `@...`.
+
+start: safety_stop | command | response | query | hud_cmd
+
+// ---- stops (C49)
+safety_stop: stop_scope? STOP_WORD+ "position"?
+stop_scope: "all" ("drones" | "assets")?     -> scope_all
+          | callsign                         -> scope_asset
+STOP_WORD: "hold" | "abort" | "stop"
+
+callsign: "drone" NUMBER
+
+// ---- tasking
+command: callsign verb_phrase
+?verb_phrase: takeoff | goto | orbit | observe | search | follow | follow_contact | rtl | land
+takeoff: ("take" "off" | "launch") ("to" distance)?
+goto: ("go" "to" | "move" "to") location alt_mod?
+orbit: ("orbit" | "circle") location orbit_mods
+observe: ("watch" | "overwatch" | "observe" | "look" "at") (location | contact) orbit_mods
+search: ("search" | "scout" | "scan") area alt_mod?
+follow: "follow" (me | teammate) standoff_mod? alt_mod?
+follow_contact: "follow" contact orbit_mods
+rtl: "return" "home"? | "rtb" | "come" "home"
+land: "land"
+
+orbit_mods: (radius_mod | alt_mod)*
+radius_mod: "radius" distance
+alt_mod: "altitude" distance
+standoff_mod: "standoff" distance
+
+me: "me"
+?location: self | teammate | clock_range | grid | named | relative
+self: "my" "position"
+teammate: TEAMMATE
+clock_range: NUMBER "o'clock" distance
+grid: GRID | NUMBER                         // bare digit runs are grids; parity checked later
+named: NAMED
+relative: distance CARDINAL "of" NAMED
+area: named | grid size_mod?
+size_mod: "size" distance
+contact: "contact" NUMBER                     -> contact_alias
+       | "the" CLS                            -> contact_cls
+CLS: "vehicle" | "person"
+distance: NUMBER
+
+// ---- responses, query, HUD
+response: "confirm"        -> r_confirm
+        | "cancel"         -> r_cancel
+        | "watch"          -> r_watch
+        | "mark"           -> r_mark
+        | "dismiss"        -> r_dismiss
+        | "say" "again"    -> r_say_again
+        | "details"        -> r_details
+query: callsign? "status"
+hud_cmd: "show" callsign                   -> h_show
+       | "hide" "feed"                     -> h_hide_feed
+       | "map" NUMBER                      -> h_map
+       | "declutter"                       -> h_declutter
+       | "night" "mode"                    -> h_night
+       | "day" "mode"                      -> h_day
+       | "brighter"                        -> h_brighter
+       | "dimmer"                          -> h_dimmer
+
+CARDINAL: "northeast" | "northwest" | "southeast" | "southwest" | "north" | "south" | "east" | "west"
+NUMBER: /\d+(\.\d+)?/
+GRID: /#[0-9a-z?]+/
+TEAMMATE: /%[a-z0-9_]+/
+NAMED: /@[a-z0-9_]+/
+
+%ignore " "
