@@ -54,6 +54,7 @@ from edith_common.models import (
     Track,
 )
 
+from ..alerts import row2 as row2_t
 from ..alerts.engine import AlertView
 from . import textfit as tf
 from .world_view import FeedView, WorldView
@@ -306,9 +307,8 @@ class HudProjector:
             ce = track.geo.ce_m
             src = w.asset(track.source_assets[0]) if track.source_assets else None
             who = src.callsign if src else "SENSOR"
-            aff = "UNKNOWN" if track.affiliation_src != "human" else track.affiliation.upper()
-            age_s = max(0, (now - track.first_seen_ms) // 1000)
-            row2 = f"{who} · {aff} · {age_s} s"
+            row2 = row2_t.contact(who, track.affiliation_src, track.affiliation,
+                                  (now - track.first_seen_ms) / 1000)
         if a.kind in BEARINGLESS or av.is_flood:
             bearing = rng = ce = None
         actions = " · ".join(x.upper().replace("_", " ") for x in a.actions)

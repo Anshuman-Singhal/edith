@@ -6,11 +6,11 @@ from edith_common import geo
 from edith_common.models import Alert, HudEvent, Track
 
 T0 = 1_795_000_000_000
-O = geo.SCENARIO_ORIGIN
+ORIGIN = geo.SCENARIO_ORIGIN
 
 
 def track(tid: str, e: float = 0.0, n: float = 300.0, cls: str = "vehicle", **kw) -> Track:
-    lat, lon, _ = geo.enu_to_lla(e, n, 0.0, O)
+    lat, lon, _ = geo.enu_to_lla(e, n, 0.0, ORIGIN)
     d = dict(track_id=tid, alias=f"contact {tid}", cls=cls, conf=0.8, hits=4, window=5,
              geo={"lat": lat, "lon": lon, "ce_m": 12.0}, vel={"e_mps": 0.0, "n_mps": 0.0},
              geo_quality="metric", first_seen_ms=T0, last_seen_ms=T0, source_assets=["drone1"],

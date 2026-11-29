@@ -1,9 +1,10 @@
 """Measured text fit on the bundled B612-Bold (hud.md §3: width by measurement, never by count).
 
-Font lookup: env `EDITH_B612_TTF`, then the repo (`models/fonts/B612-Bold.ttf`, then any
-`glasses/**/B612-Bold.ttf`). Without a font (or without Pillow) widths fall back to a
-conservative per-glyph estimate (0.70 em, wider than every B612-Bold glyph used here), so the
-companion never crashes and never under-estimates. `has_font()` tells tests which path ran.
+Font lookup matches WS-C's `intent/textfit.py` (D4): env `EDITH_B612_TTF`, then
+`glasses/**/B612-Bold.ttf`, then `models/fonts/`, then `data/fonts/`. Without a font (or without Pillow) widths fall back to a
+per-glyph estimate of 0.62 em (B612-Bold averages ≈0.46–0.55 em on HUD strings; its widest caps
+reach ≈0.65 em), so the companion never crashes; the estimate is not a guarantee, which is why
+the width tests require the real font. `has_font()` tells tests which path ran.
 """
 
 from __future__ import annotations
@@ -14,11 +15,12 @@ from pathlib import Path
 
 ELLIPSIS = "…"
 _REPO = Path(__file__).resolve().parents[3]
-_FALLBACK_EM = 0.70
+_FALLBACK_EM = 0.62
 
 # hud.md §3 budgets (px) at the row's font size.
 ROW1_PX, ROW1_MAX = 28, 470
-ROW2_PX, ROW2_MAX = 20, 400
+QUEUE_RESERVE_PX = 80     # `+N ◆▲` at the right end of row 2 (hud.md §3)
+ROW2_PX, ROW2_MAX = 20, 400 - QUEUE_RESERVE_PX   # row-2 text + queue ≤ 400 px (as D4 tests)
 ROW3_PX, ROW3_MAX = 20, 490
 CARD_PX, CARD_MAX = 20, 490
 LABEL_PX, LABEL_MAX = 28, 160
@@ -29,13 +31,11 @@ def font_path() -> Path | None:
     env = os.environ.get("EDITH_B612_TTF")
     if env and Path(env).is_file():
         return Path(env)
-    cand = _REPO / "models" / "fonts" / "B612-Bold.ttf"
-    if cand.is_file():
-        return cand
-    glasses = _REPO / "glasses"
-    if glasses.is_dir():
-        for p in sorted(glasses.rglob("B612-Bold.ttf")):
-            return p
+    for base in (_REPO / "glasses", _REPO / "models" / "fonts", _REPO / "data" / "fonts"):
+        if base.is_dir():
+            hits = sorted(base.rglob("B612-Bold.ttf"))
+            if hits:
+                return hits[0]
     return None
 
 

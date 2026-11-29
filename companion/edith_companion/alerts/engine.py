@@ -52,6 +52,7 @@ from edith_common import geo
 from edith_common.models import Alert, AlertRef, Feedback, HudEvent, Track
 
 from . import ranker
+from . import row2 as row2_t
 from .ranker import TIER_RANK
 
 SUPPRESS_MS = 600_000
@@ -492,7 +493,7 @@ class AlertEngine:
             alert_id=fid, tier=tier, score=max(m.alert.score for m in members),
             kind=newest.alert.kind, label=f"{n} NEW", ref=newest.alert.ref,
             bearing_deg=None, range_m=None, ce_m=None,
-            row2="MULTIPLE CONTACTS" if contacts else "MULTIPLE ALERTS",
+            row2=row2_t.FLOOD_CONTACTS if contacts else row2_t.FLOOD_ALERTS,
             actions=["details", "dismiss"], gesture_dismiss=True,
             signals=newest.alert.signals, created_ms=min(m.alert.created_ms for m in members),
             expires_ms=max(m.alert.expires_ms for m in members))
