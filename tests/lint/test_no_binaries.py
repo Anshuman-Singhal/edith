@@ -53,3 +53,9 @@ def test_rayneo_sdk_never_tracked():
     hits = [f for f in tracked_files() if "mercury" in f.lower() and f.endswith((".aar", ".jar"))]
     hits += [f for f in tracked_files() if f.startswith("glasses/platform-rayneo/libs/")]
     assert not hits, hits
+
+
+def test_matcher():
+    assert match("glasses/hud-core/src/test/resources/goldens/a/b.png", "glasses/**/goldens/**/*.png")
+    assert match("sim/tests/simd/goldens/x.png", "sim/tests/simd/goldens/*.png")
+    assert not match("sim/tests/simd/goldens/sub/x.png", "sim/tests/simd/goldens/*.png")

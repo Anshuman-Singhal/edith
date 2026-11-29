@@ -1,4 +1,4 @@
-"""Repo hygiene: gitignored outputs, the CLI shim, per-WS command modules."""
+"""Repo hygiene: gitignored outputs, the CLI shim, the CLI routes."""
 
 import subprocess
 
