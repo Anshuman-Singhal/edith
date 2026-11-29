@@ -31,6 +31,12 @@ DEFAULT_RATES_HZ = {"HEARTBEAT": 1.0, "GLOBAL_POSITION_INT": 10.0, "ATTITUDE": 1
 _MSGID_NAME = {"HEARTBEAT": 0, "SYS_STATUS": 1, "ATTITUDE": 30, "GLOBAL_POSITION_INT": 33,
                "EXTENDED_SYS_STATE": 245}
 LANDED_ON_GROUND, LANDED_IN_AIR, LANDED_TAKEOFF, LANDED_LANDING = 1, 2, 3, 4
+# Command sanity bounds (R2-5). Beyond them a command is DENIED, a mission item refused and a
+# PARAM_SET ignored, so the state stays finite and telemetry encodable (int16 cm/s velocity).
+ORBIT_RAD_M = (1.0, 1000.0)   # PX4 MC_ORBIT_RAD_MAX default 1000 m (UNVERIFIED)
+MAX_ALT_M = 1000.0            # |commanded altitude| above/below home (Mock bound, not PX4)
+MAX_SPEED_MPS = 50.0          # any commanded speed (Mock bound, not PX4)
+POSITIVE_PARAMS = frozenset({"MPC_TKO_SPEED", "MPC_XY_CRUISE", "MPC_ACC_HOR", "MPC_LAND_SPEED"})
 log = logging.getLogger("edith.sim.mock")
 
 
@@ -221,6 +227,7 @@ class MockVehicle:
 
     def _step(self, dt: float) -> None:
         t = self.t
+        self._good = (self.e, self.n, self.u, self.heading, self.course)
         self._failsafe(t)
         mode = self.mode
         if self.armed and self.in_air:
@@ -264,8 +271,20 @@ class MockVehicle:
             self._next_pose = t + self._trace_dt
             self._log("pose", e=round(self.e, 2), n=round(self.n, 2), u=round(self.u, 2),
                       mode=self.mode_name)
+        if not all(map(math.isfinite, (self.e, self.n, self.u, self.v, self.vu, self.heading,
+                                       self.course))):
+            self._recover_nonfinite(t)  # last line of defence: never NaN, never frozen
         if self.telemetry_on:
             self._telemetry(t)
+
+    def _recover_nonfinite(self, t: float) -> None:
+        log.error("MockVehicle: non-finite state %s; holding at the last good position",
+                  (self.e, self.n, self.u, self.v))
+        self.e, self.n, self.u, self.heading, self.course = self._good
+        self.v = self.vu = 0.0
+        self._orbit = self._target = None
+        self._log("nonfinite_state")
+        self._set_mode(M.AUTO_LOITER, "nonfinite_state")
 
     def _start_climb_from_ground(self) -> None:
         self.landed = False
@@ -423,9 +442,21 @@ class MockVehicle:
         self.fs.on_mode_change()  # takeover: drops a pending/active DLL action
         self._set_mode(mode, "cmd")
 
+    def _sane(self, p, lat, lon, z) -> bool:
+        """No ±inf anywhere (NaN keeps its "default / unchanged" meaning) and a real lat/lon."""
+        if any(math.isinf(x) for x in (*p, 0.0 if z is None else z)):
+            return False
+        return lat is None or (-90 <= lat <= 90 and -180 <= (lon or 0.0) <= 180)
+
+    def _alt_ok(self, z) -> bool:
+        return abs(self._alt_u(z)) <= MAX_ALT_M
+
     def _command(self, msg, cmd: int, p, lat, lon, z) -> None:  # noqa: C901
         ok, rej = E.RESULT_ACCEPTED, E.RESULT_DENIED
         r = E.RESULT_UNSUPPORTED
+        if not self._sane(p, lat, lon, z):
+            self._ack(msg, cmd, rej)
+            return
         if cmd == E.CMD_COMPONENT_ARM_DISARM:
             if p[0] >= 0.5:
                 r = ok if (self.landed or self.armed) else rej
@@ -436,7 +467,7 @@ class MockVehicle:
                 if r == ok:
                     self._set_armed(False, "cmd")
         elif cmd == E.CMD_NAV_TAKEOFF:
-            r = ok if self.armed else rej
+            r = ok if self.armed and self._alt_ok(z) else rej
             if r == ok:
                 u = self._alt_u(z)
                 self._takeoff_u = self.p["MIS_TAKEOFF_ALT"] if (z is None or math.isnan(z)) else u
@@ -444,7 +475,8 @@ class MockVehicle:
                     self._start_climb_from_ground()
                 self._user_mode(M.AUTO_TAKEOFF)
         elif cmd == E.CMD_DO_REPOSITION:
-            r = ok if (self.in_air and lat is not None) else rej
+            r = ok if (self.in_air and lat is not None and p[0] <= MAX_SPEED_MPS
+                       and self._alt_ok(z)) else rej
             if r == ok:
                 te, tn = self.enu_of(lat, lon)
                 if p[0] > 0:
@@ -452,12 +484,13 @@ class MockVehicle:
                 self._user_mode(M.AUTO_LOITER)
                 self._target = (te, tn, self._alt_u(z))
         elif cmd == E.CMD_DO_ORBIT:
-            r = ok if (self.in_air and lat is not None) else rej
+            radius = abs(p[0]) if p[0] and not math.isnan(p[0]) else 50.0
+            vel = abs(p[1]) if p[1] and not math.isnan(p[1]) else self.p.get("orbit_vel_mps", 5)
+            r = ok if (self.in_air and lat is not None and vel <= MAX_SPEED_MPS and self._alt_ok(z)
+                       and ORBIT_RAD_M[0] <= radius <= ORBIT_RAD_M[1]) else rej
             if r == ok:
                 ce, cn = self.enu_of(lat, lon)
-                radius = abs(p[0]) if p[0] and not math.isnan(p[0]) else 50.0
                 cw = not (p[0] < 0)  # PX4: radius > 0 clockwise, < 0 counter-clockwise
-                vel = abs(p[1]) if p[1] and not math.isnan(p[1]) else self.p.get("orbit_vel_mps", 5)
                 self._user_mode(M.POSCTL_ORBIT)
                 self._orbit = {"e": ce, "n": cn, "r": radius, "vel": vel,
                                "u": self._alt_u(z), "on": False, "th": 0.0,
@@ -487,7 +520,7 @@ class MockVehicle:
             if r == ok:
                 self._user_mode(M.AUTO_LAND)
         elif cmd == E.CMD_DO_CHANGE_SPEED:
-            r = ok if p[1] > 0 else rej
+            r = ok if 0 < p[1] <= MAX_SPEED_MPS else rej
             if r == ok:
                 self.cruise = float(p[1])
         elif cmd == E.CMD_MISSION_START:
@@ -541,6 +574,13 @@ class MockVehicle:
         if msg.seq != exp:
             self._request(msg, mt, exp)
             return
+        z_max = MAX_ALT_M + abs(self.origin.alt_msl_m)  # either frame: relative or AMSL
+        if not (math.isfinite(msg.z) and abs(msg.z) <= z_max and abs(msg.x) <= 900_000_000
+                and abs(msg.y) <= 1_800_000_000
+                and not any(map(math.isinf, (msg.param1, msg.param2, msg.param3, msg.param4)))):
+            self._upload = None  # R2-5: an item the vehicle could never fly is refused
+            self._mission_ack(msg, mt, mavlink.MAV_MISSION_INVALID_PARAM7)
+            return
         up["items"].append(E.MissionItem.from_msg(msg))
         if len(up["items"]) < up["count"]:
             self._request(msg, mt, exp + 1)
@@ -579,6 +619,11 @@ class MockVehicle:
         name = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode()
         name = name.rstrip("\x00")
         val = E.decode_param_value(msg.param_value, msg.param_type)
+        if name in self.params and (not math.isfinite(val)
+                                    or (name in POSITIVE_PARAMS and val <= 0)):
+            self._log("param_refused", name=name)  # R2-5: re-send the value kept
+            self.send(self._param_value(name, list(self.params).index(name)))
+            return
         self.params[name] = val
         self.p[name] = float(val)
         self.fs.dl_loss_t = self.p["COM_DL_LOSS_T"]
