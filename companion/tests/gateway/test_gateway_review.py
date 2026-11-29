@@ -201,6 +201,18 @@ def test_token_file_written_mode_600(tmp_path):
     assert not auth.token_ok(None, "tok") and not auth.token_ok("", "")
 
 
+def test_default_config_has_no_fixed_token(tmp_path, monkeypatch):
+    """R2-4: no well-known default token; the companion generates one (or takes EDITH_TOKEN)."""
+    monkeypatch.delenv("EDITH_TOKEN", raising=False)
+    assert CompanionConfig().token == ""
+    a, *_ = _gw(tmp_path / "a")
+    b, *_ = _gw(tmp_path / "b")
+    assert a.token and b.token and a.token != b.token and "edith-dev" not in (a.token, b.token)
+    monkeypatch.setenv("EDITH_TOKEN", "from-env-123")
+    c, _bus, _w, gw = _gw(tmp_path / "c")
+    assert c.token == "from-env-123" and not gw.token_generated
+
+
 def test_empty_token_is_generated_and_written(tmp_path):
     cfg, _bus, _w, gw = _gw(tmp_path, token="")
 

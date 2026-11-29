@@ -109,8 +109,13 @@ class Gateway:
     def __init__(self, config, bus: Bus, world: World, clock: ScaledClock | None = None,
                  projector: HudProjectorPort | None = None, health: Any = None) -> None:
         self.cfg = config
-        if not config.token:                 # L30: never run with an empty token
-            config.token = os.environ.get("EDITH_TOKEN") or auth.new_token()
+        # L30, R2-4: never an empty or fixed token. `--token`, else EDITH_TOKEN, else a fresh
+        # random one (`token_generated`: the companion prints it; it is in runs/<ts>/token).
+        self.token_generated = False
+        if not config.token:
+            config.token = os.environ.get("EDITH_TOKEN") or ""
+        if not config.token:
+            config.token, self.token_generated = auth.new_token(), True
         self.bus = bus
         self.world = world
         self.clock = clock or ScaledClock.from_env()

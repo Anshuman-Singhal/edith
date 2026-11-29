@@ -218,6 +218,9 @@ async def amain(cfg: CompanionConfig, scenario: dict | None = None) -> int:
             loop.add_signal_handler(sig, stop.set)
     print(f"edith_companion up: ws {comp.gateway.ws_url} http :{comp.gateway.http_port} "
           f"run_dir {comp.run_dir}", flush=True)
+    if comp.gateway.token_generated:           # R2-4: a given token is never echoed to a log
+        print(f"edith_companion token {cfg.token} (also in {comp.gateway.token_path})",
+              flush=True)
     await stop.wait()
     await comp.stop()
     return 0
