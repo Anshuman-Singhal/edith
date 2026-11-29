@@ -20,7 +20,12 @@ filled with silence), pre-roll frames (`preroll: true`, from finger DOWN, C46) a
 session, the press ends at `ptt_up`/session stop plus a 150 ms tail, and `finish()` returns
 every ASR line. The final carries the joined session text (C101); `on_final` gets the lines
 and the press SNR estimate (`SessionResult.snr_db`, `voice/snr.py`; the L28 voice-confirm gate:
-received frames only, wire-gap fill excluded).
+received frames only, wire-gap fill excluded). `on_final` (the safety core) runs first; the
+downlink `voice.final`/`voice.partial` are sent fire-and-forget, so a client that stops reading
+never delays a spoken STOP (review SAF-4).
+A `voice.session.stop` whose `reason` is not a submitting one (`confirm_rule.SUBMIT_REASONS`:
+second finger, slide, system cancel, wear change, pause, ...) aborts the press: the ASR session
+is dropped and no final is produced (review GLS-2).
 `trigger: text` sessions have no audio and are ignored here (headless `voice.text` goes to the
 safety core directly). The ASR runs on one worker thread so the event loop never waits on it.
 """
@@ -40,6 +45,8 @@ from edith_common import binframe
 from edith_common.clock import ScaledClock
 from edith_common.models import VoiceFinal, VoicePartial, VoiceSessionStart, VoiceSessionStop
 from pydantic import ValidationError
+
+from edith_companion.safety.confirm_rule import press_aborted
 
 from .asr import SR, AsrEngine, AsrResult, AsrSession
 from .snr import SnrMeter
@@ -125,7 +132,8 @@ class VoiceService:
         self._sess: dict[str, _Sess] = {}
         self._open: str | None = None             # the session audio frames go to
         self._orphans: list[tuple[float, dict, bytes]] = []
-        self.stats = {"bad_frames": 0, "orphan_dropped": 0}
+        self.stats = {"bad_frames": 0, "orphan_dropped": 0, "aborted": 0}
+        self._sends: set[asyncio.Task] = set()
 
     # ------------------------------------------------------------------ helpers
     async def _emit(self, kind: str, body: Any) -> None:
@@ -135,6 +143,12 @@ class VoiceService:
                 await r
         except Exception:  # noqa: BLE001 - a broken sink must not kill the ASR loop
             log.exception("voice emit %s failed", kind)
+
+    def _emit_soon(self, kind: str, body: Any) -> None:
+        """Downlink send that never blocks the ASR loop or the safety sink (SAF-4)."""
+        t = asyncio.get_running_loop().create_task(self._emit(kind, body))
+        self._sends.add(t)
+        t.add_done_callback(self._sends.discard)
 
     async def _call(self, fn, *a):
         return await asyncio.get_running_loop().run_in_executor(self._pool, fn, *a)
@@ -243,8 +257,25 @@ class VoiceService:
     def stop_session(self, msg: VoiceSessionStop | dict) -> None:
         if isinstance(msg, dict):
             msg = VoiceSessionStop.model_validate(msg)
-        if msg.session_id in self._sess:
-            self._end(msg.session_id, tail=True)
+        s = self._sess.get(msg.session_id)
+        if s is None:
+            return
+        if press_aborted(msg.reason):
+            self._abandon(s)
+            self.stats["aborted"] += 1
+            log.info("voice press %s aborted (%s): no final", s.sid, msg.reason)
+            return
+        self._end(msg.session_id, tail=True)
+
+    def _abandon(self, s: _Sess) -> None:
+        if self._open == s.sid:
+            self._open = None
+        if not s.done.is_set():
+            if s.task is not None:
+                s.task.cancel()
+            if s.asr is not None:
+                self._pool.submit(s.asr.close)
+            s.done.set()
 
     def reset(self) -> _Done:
         """Glasses session dropped: abandon every open press without a final. (Awaitable, so
@@ -252,11 +283,7 @@ class VoiceService:
         self._open = None
         self._orphans.clear()
         for s in list(self._sess.values()):
-            if not s.done.is_set() and s.task is not None:
-                s.task.cancel()
-                if s.asr is not None:
-                    self._pool.submit(s.asr.close)
-                s.done.set()
+            self._abandon(s)
         return _Done()
 
     async def close(self) -> None:
@@ -316,7 +343,7 @@ class VoiceService:
             return
         s.last_partial_ms = now
         s.partials_sent += 1
-        await self._emit("voice.partial", VoicePartial(session_id=s.sid, text=text, conf=None))
+        self._emit_soon("voice.partial", VoicePartial(session_id=s.sid, text=text, conf=None))
 
     async def _final(self, s: _Sess, res: AsrResult) -> None:
         e2f = (time.perf_counter() - s.end_wall) * 1000 if s.end_wall is not None else None
@@ -326,15 +353,15 @@ class VoiceService:
             s.dropped, s.gap_filled, e2f, res.finalize_ms, s.partials_sent, s.snr.snr_db)
         if self._open == s.sid:
             self._open = None
-        await self._emit("voice.final", VoiceFinal(session_id=s.sid, text=s.result.text,
-                                                   conf=res.conf))
-        if self.on_final is not None:
+        if self.on_final is not None:              # the safety core first (a STOP, SAF-4)
             try:
                 r = self.on_final(s.result)
                 if inspect.isawaitable(r):
                     await r
             except Exception:  # noqa: BLE001
                 log.exception("on_final failed for %s", s.sid)
+        self._emit_soon("voice.final", VoiceFinal(session_id=s.sid, text=s.result.text,
+                                                  conf=res.conf))
         log.info("voice final %s lines=%d frames=%d preroll=%d dropped=%d e2f=%.0fms snr=%s",
                  s.sid, len(res.lines), s.frames, s.preroll, s.dropped, e2f or -1,
                  None if s.result.snr_db is None else round(s.result.snr_db, 1))
