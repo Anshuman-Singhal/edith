@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 from _c_safety import Harness
-
 from edith_companion.safety import confirm_rule as cr
 
 

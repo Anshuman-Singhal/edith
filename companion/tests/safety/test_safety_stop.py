@@ -6,7 +6,6 @@ import time
 
 import pytest
 from _c_safety import Harness
-
 from edith_companion.safety.testing import make_teammate
 
 

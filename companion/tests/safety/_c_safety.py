@@ -5,7 +5,6 @@ from __future__ import annotations
 import itertools
 
 from edith_common.models import HudEvent, InputEvent, VoiceSessionStart, VoiceText
-
 from edith_companion.safety import InvariantMonitor, SafetyConfig, SafetyCore
 from edith_companion.safety.testing import (
     FakeAdapter,

@@ -215,9 +215,12 @@ class SafetyCore:
         for t in list(self._tasks.values()):
             if not t.cancelled and t.actions:
                 self._run_task(t)
-        for sid, pr in list(self._sessions.items()):   # forget stale sessions
-            if pr.end_recv_ms is not None and now - pr.end_recv_ms > 60_000:
-                del self._sessions[sid]
+        if self._sessions:                               # forget finished presses
+            for sid, pr in list(self._sessions.items()):
+                if pr.end_recv_ms is not None and pr.pending_confirm is None and (
+                        pr.final_recv_ms is not None
+                        or now - pr.end_recv_ms > self.cfg.final_grace_ms):
+                    del self._sessions[sid]
 
     def _grace_pending(self, p: _Prop, now: int) -> bool:
         """A press for this card ended in time and its ASR final may still arrive (C109)."""
