@@ -489,7 +489,18 @@ def test_outbox_enqueue_stays_cheap_at_the_cap(tmp_path):
         costs.append(time.perf_counter() - t)
     assert len(ob) == 20_000 == ob.db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
     assert statistics.median(costs) < 1e-3, statistics.median(costs)
-    assert sum(c > 3e-3 for c in costs) <= 3, sorted(costs)[-10:]  # no on-loop WAL checkpoints
+    # structural, load-independent: no full scans on enqueue, no WAL checkpoint on the loop
+    sql: list[str] = []
+    ob.db.set_trace_callback(sql.append)
+    ob.enqueue("u1", "self", T0, T0 + 10**9, blob)
+    ob.enqueue("u2", "track", T0, T0 + 10**9, blob, droppable=True)
+    ob.db.set_trace_callback(None)
+    assert sql and not any("COUNT" in q for q in sql), sql
+    for q in sql:
+        if q.lstrip().startswith(("DELETE", "SELECT")):
+            plan = " ".join(r[-1] for r in ob.db.execute("EXPLAIN QUERY PLAN " + q))
+            assert "SCAN outbox" not in plan or "INDEX" in plan, (q, plan)
+    assert ob.db.execute("PRAGMA wal_autocheckpoint").fetchone()[0] == 0
     for _ in range(Outbox.PRUNE_EVERY):   # an hour later: everything above is stale
         ob.enqueue("late", "track", T0 + 10**9, T0 + 2 * 10**9, blob)
     assert len(ob) <= Outbox.PRUNE_EVERY
