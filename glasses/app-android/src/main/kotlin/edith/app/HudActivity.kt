@@ -149,7 +149,8 @@ class HudActivity : HudHost() {
                 toTouch(ev)?.let { session.touch(it) }
             }
         }.onFailure { Log.w(TAG, "InputFsm: $it") }
-        return super.dispatchTouchEvent(ev)
+        // The vendor classifier must never take the HUD down (it NPEs on events with no InputDevice).
+        return try { super.dispatchTouchEvent(ev) } catch (e: RuntimeException) { Log.w(TAG, "host touch: $e"); true }
     }
 
     /** Vendor / generic classifier gestures: used only when no raw touch reaches us (input_source=sdk or auto without raw). */
