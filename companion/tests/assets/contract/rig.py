@@ -66,9 +66,27 @@ async def rig(instance: int = 0, asset_id: str = "drone1"):
         relay.stop()
 
 
+class StandInAuthority:
+    """Stand-in for the safety core's `authorize_motion` (the one MOTION authority): a proposal
+    is authorised until the next hold on the asset (I7 lives in the core; this mirrors it)."""
+
+    def __init__(self, ad: AssetAdapter) -> None:
+        self.ok: set[str] = set()
+        hold = ad.hold
+
+        async def holding(*a, **kw):
+            self.ok.clear()                     # a stop kills every earlier authority
+            return await hold(*a, **kw)
+
+        ad.hold = holding
+        ad.gate.authorizer = lambda _aid, pid: pid in self.ok
+
+
 def authorise(ad: AssetAdapter, pid: str) -> None:
-    """Stand-in for the safety core handing over a confirmed, dispatched proposal."""
-    ad.dispatch(pid, ad.clock.now_ms() + 1)
+    """The safety core hands over a confirmed, dispatched proposal."""
+    auth = getattr(ad, "stand_in", None) or StandInAuthority(ad)
+    ad.stand_in = auth
+    auth.ok.add(pid)
 
 
 def jam(ad: AssetAdapter, duration_s: float) -> None:

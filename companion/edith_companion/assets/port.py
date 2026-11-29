@@ -160,7 +160,6 @@ class AssetPorts:
     def hold(self, asset_id: str, *, stop_id: str) -> Execution:
         a = self.ad[asset_id]
         self.cancel_tasks(asset_id)
-        a.gate.note_stop(a.clock.now_ms())
         sent = self._x(asset_id, None, 0, "hold", "sent", stop_id=stop_id)
 
         async def go() -> None:

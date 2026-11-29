@@ -8,7 +8,8 @@ Primitives: `arm()`, `takeoff(alt_agl_m)`, `goto(lat, lon, alt_agl_m)`,
 `orbit(lat, lon, radius_m, alt_agl_m, vel_mps=5)`, `search(polygon, alt_agl_m, overlap=0.3)`,
 `follow(...)` (P2, not implemented), `hold()`, `rtl()`, `land()`, `configure(fence, gf_params)`.
 There is no generic `send_command`. Every outbound message passes `OutboundGate.check`; MOTION
-primitives take the `proposal_id` that `dispatch(proposal_id, confirmation_ts_ms)` authorised.
+primitives take a `proposal_id`, and the gate asks its `authorizer` (the safety core's
+`authorize_motion`, the one MOTION authority) before each send.
 
 `execute(proposal_id, steps)` runs a proposal's steps with the C09 composition for a landed
 asset and yields one `Execution` per step (plus the `arm` step), each published on
@@ -306,11 +307,7 @@ class AssetAdapter:
         if self.bus is not None and self.has_fix and self.tsys is not None:
             self.bus.publish("asset.state", self.telemetry())
 
-    # ------------------------------------------------------------------ authority
-    def dispatch(self, proposal_id: str, confirmation_ts_ms: int) -> None:
-        """The safety core hands over a DISPATCHED proposal and its Confirmation time."""
-        self.gate.dispatch(proposal_id, confirmation_ts_ms)
-
+    # ------------------------------------------------------------------ tasks
     def cancel_tasks(self) -> list[str]:
         """Cancel running tasks, follow loops and retries (I7). -> cancelled task ids."""
         out = []
@@ -383,7 +380,6 @@ class AssetAdapter:
     async def hold(self, stop_id: str | None = None, ts_ms: int | None = None) -> int | None:
         """Safety-stop hold (SAFE). Cancels tasks and retries first (I7); never queued for a
         lost link (returns None and sends nothing)."""
-        self.gate.note_stop(ts_ms if ts_ms is not None else self.clock.now_ms())
         self.cancel_tasks()
         if self.link.state(self.now_s()) == LOST:
             return None
