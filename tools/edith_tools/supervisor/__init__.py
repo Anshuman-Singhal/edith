@@ -134,12 +134,16 @@ class Supervisor:
 
     def __post_init__(self) -> None:
         a = self.args
-        self.t0_ns = time.time_ns()
+        # Scenario t = 0 at T0, placed after the startup so the first events are not missed.
+        delay = getattr(a, "t0_delay_s", None)
+        self.t0_ns = time.time_ns() + int((8.0 if delay is None else delay) * 1e9) \
+            if a.scenario else time.time_ns()
         self.clock = ScaledClock(self.t0_ns, a.speed)
         ts = time.strftime("%Y%m%dT%H%M%S", time.gmtime(self.t0_ns / 1e9))
         self.run_dir = Path(a.run_dir) if a.run_dir else self.root / "runs" / ts
         self.base = a.port_base if a.port_base is not None else int(
             os.environ.get("EDITH_PORT_BASE", "0") or 0)
+        os.environ["EDITH_PORT_BASE"] = str(self.base)  # in-process sim parts use port()
 
     def env(self) -> dict[str, str]:
         e = dict(os.environ)
@@ -194,9 +198,14 @@ class Supervisor:
         self.relay.start()
 
     def jam(self, t_s: float, duration_s: float, links: list[str]) -> None:
+        import fnmatch
+
         from edith_sim.linkshaper.shaper import jam_windows
 
         self.shaper.add(*jam_windows(self.relay.sim_s(), duration_s, links))
+        for aid, f in getattr(self, "feeds", {}).items():
+            if any(fnmatch.fnmatchcase(f"video:{aid}", ln) for ln in links):
+                f.jam(t_s, duration_s)
 
     def start(self) -> None:
         self.procs = self.plan()
@@ -210,6 +219,39 @@ class Supervisor:
             fh = p.log.open("w")
             p.popen = subprocess.Popen(p.argv, env=env, stdout=fh, stderr=subprocess.STDOUT,
                                        cwd=self.root)
+
+    def _cpu_sampler(self):
+        """Sample total CPU% (supervisor + children) every 0.5 s on a thread; call to stop."""
+        import threading
+
+        import psutil
+
+        peak = [0.0]
+        stop = threading.Event()
+        procs = [psutil.Process()] + [psutil.Process(p.popen.pid) for p in self.procs
+                                      if p.popen is not None]
+
+        def run() -> None:
+            for pr in procs:
+                pr.cpu_percent(None)
+            while not stop.wait(0.5):
+                tot = 0.0
+                for pr in procs:
+                    try:
+                        tot += pr.cpu_percent(None)
+                    except psutil.Error:
+                        pass
+                peak[0] = max(peak[0], tot)
+
+        th = threading.Thread(target=run, daemon=True)
+        th.start()
+
+        def done() -> float:
+            stop.set()
+            th.join(1.0)
+            return peak[0]
+
+        return done
 
     def healthz_url(self) -> str:
         return f"http://127.0.0.1:{port('http', 0, self.base)}/healthz"
@@ -257,7 +299,24 @@ class Supervisor:
             if self.args.scenario:
                 import asyncio
 
+                from edith_tools.supervisor.expects import evaluate_run
+
+                cpu = self._cpu_sampler()
                 summary["scenario"] = asyncio.run(self.run_scenario())
+                summary["cpu_peak_pct"] = cpu()
+                time.sleep(1.0)  # let the last log lines land
+                ex = evaluate_run(self.run_dir, self.t0_ns, summary["scenario"]["fired"],
+                                  self.args.duration or self.scenario.duration_s,
+                                  self.scenario.expect,
+                                  getattr(self.relay, "_t0", None))
+                summary["expects"] = ex
+                for r in ex["results"]:
+                    print(f"  expect {r['i']:2d} {'PASS' if r['ok'] else 'FAIL'}  "
+                          f"{r['detail'][:150]}", flush=True)
+                print(f"edith up: expects {ex['passed']} passed, {ex['failed']} failed; "
+                      f"peak CPU {summary['cpu_peak_pct']:.0f}%", flush=True)
+                if self.args.headless and ex["failed"]:
+                    summary["ok"] = False
             elif self.args.duration is not None:
                 self.clock.sleep(self.args.duration)
             else:
@@ -276,57 +335,135 @@ class Supervisor:
 
 
     async def run_scenario(self) -> dict:
-        """Host the WS-D ScenarioRunner with FakeGlasses on the real WS (sim §5.1, C87).
-        GT `asset_mode` comes from the unimpaired truth tap (HEARTBEAT custom_mode)."""
+        """Host the WS-D ScenarioRunner with FakeGlasses on the real WS (sim §5.1, C87), the
+        simd cameras + gt_detector (D7, video off for `--headless --detector gt`) and the WS-F
+        teammate sim in this process; record GT (`gt_events.jsonl`) for the expect evaluator.
+        Scenario time t = 0 is the exported ScaledClock T0 (set `t0_delay_s` in the future)."""
         import asyncio
         import socket
 
+        from edith_common.geo import lla_to_enu
         from edith_common.px4.modes import mode_name
         from edith_sim.runner.runner import AlertJoin, ScenarioRunner
-        from edith_sim.scenario.model import load_scenario
+        from edith_sim.scenario.model import load_scenario, load_yaml
+        from edith_sim.simd.__main__ import build_feeds, resolve_video, world_fn
+        from edith_sim.simd.tap import MavTap
         from pymavlink.dialects.v20 import common as mavlink
 
         from edith_tools.fake_glasses import FakeGlasses
 
         sc = load_scenario(self.args.scenario)
+        self.scenario = sc
+        sc_dict = load_yaml(Path(self.args.scenario).read_text())
         fg = FakeGlasses(f"ws://127.0.0.1:{port('ws', 0, self.base)}/v1/ws", self.args.token,
                          clock=self.clock)
         await fg.connect(5.0)
+        self.glasses = fg
+        detector = "gt" if self.args.detector == "gt" else "real"
+        video = resolve_video(None, sc, self.args.headless, detector)
+        feeds = build_feeds(sc, self.run_dir, video, self.clock, "127.0.0.1",
+                            detector) if self.args.detector != "off" else []
+        self.feeds = {f.asset.id: f for f in feeds}
+        world = world_fn(sc)
         join = AlertJoin(self.run_dir / "events.jsonl",
-                         sorted(self.run_dir.glob("gt_dets_*.jsonl")))
+                         [self.run_dir / f"gt_dets_{a.instance}.jsonl" for a in sc.assets])
         runner = ScenarioRunner(sc, fg, links=self, join=join, headless=self.args.headless)
-        taps, parsers, modes = {}, {}, {}
-        for aid, i in self.assets().items():
+        self.runner = runner
+        assets = {a.id: a.instance for a in sc.assets}
+        taps = {aid: MavTap(i, bind=False) for aid, i in assets.items()}
+        socks, parsers = {}, {}
+        for aid, i in assets.items():
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             s.bind(("127.0.0.1", port("truth_tap", i, self.base)))
             s.setblocking(False)
-            taps[aid], parsers[aid] = s, mavlink.MAVLink(None)
-        t0 = self.clock.now_ns()
+            socks[aid], parsers[aid] = s, mavlink.MAVLink(None)
+        tm_task = None
+        if self.args.tak == "mesh-emu" and sc_dict.get("teammates"):
+            from edith_sim.teammates import TeammateSim
+
+            tsim = TeammateSim(sc_dict, self.clock, t0_ms=self.t0_ns // 1_000_000,
+                               base=self.base)
+            tm_task = asyncio.create_task(tsim.run(sc.duration_s))
+        gt_fh = (self.run_dir / "gt_events.jsonl").open("w", buffering=1)
+
+        def gt(kind: str, t: float, **kw) -> None:
+            gt_fh.write(json.dumps({"kind": kind, "t": round(t, 3), **kw}) + "\n")
+
+        modes: dict[str, str] = {}
+        alts: dict[str, float] = {}
+        fov_since: dict[tuple[str, str], float] = {}
+        origin = sc.origin.to_origin()
         dur = self.args.duration if self.args.duration is not None else sc.duration_s
+        last_pose_log: dict[str, float] = {}
         try:
             while True:
-                now = (self.clock.now_ns() - t0) / 1e9
-                for aid, s in taps.items():
+                now = (self.clock.now_ns() - self.t0_ns) / 1e9
+                for aid, s in socks.items():
                     while True:
                         try:
                             data = s.recv(65535)
                         except BlockingIOError:
                             break
+                        taps[aid].feed(data, now)
                         for m in parsers[aid].parse_buffer(data) or []:
-                            if m.get_type() == "HEARTBEAT" and m.type != 6:
+                            typ = m.get_type()
+                            if typ == "HEARTBEAT" and m.type != 6:
                                 name = mode_name(m.custom_mode)
                                 if modes.get(aid) != name:
                                     modes[aid] = name
-                                    runner.on_gt("asset_mode", asset=aid, mode=name)
+                                    gt("asset_mode", now, asset=aid, mode=name,
+                                       armed=bool(m.base_mode & 128))
+                                    if now >= 0:
+                                        runner.on_gt("asset_mode", asset=aid, mode=name)
+                            elif typ == "GLOBAL_POSITION_INT":
+                                alts[aid] = m.relative_alt / 1000.0
+                                if now - last_pose_log.get(aid, -1e9) >= 1.0:
+                                    last_pose_log[aid] = now
+                                    gt("pose", now, asset=aid, lat=m.lat / 1e7, lon=m.lon / 1e7,
+                                       alt_agl=alts[aid], mode=modes.get(aid))
+                if now < 0:
+                    await asyncio.sleep(0.02)
+                    continue
+                for aid, f in self.feeds.items():
+                    pa = taps[aid].pose_at()
+                    while f.due(now):
+                        if pa is None:
+                            f.next_k += 1
+                            continue
+                        out = f.step(pa, world(f.next_k / f.fps))
+                        tf = f.next_k / f.fps
+                        seen = {o["entity_id"] for o in (out.get("truth") or {}).get(
+                            "objects", []) if o.get("visible_frac", 1) > 0}
+                        for eid in seen:
+                            k = (aid, eid)
+                            if k not in fov_since:
+                                fov_since[k] = tf
+                                gt("fov_enter", tf, asset=aid, entity=eid)
+                            runner.on_gt("entity_in_fov", asset=aid, entity=eid,
+                                         dwell_s=tf - fov_since[k])
+                        for k in [k for k in fov_since if k[0] == aid and k[1] not in seen]:
+                            gt("fov_exit", tf, asset=aid, entity=k[1], t_enter=fov_since.pop(k))
+                    if f.gt is not None:
+                        f.gt.pump(self.clock.now_ms())
                 runner.tick(now)
                 if now >= dur:
                     break
-                await asyncio.sleep(0.02)
+                await asyncio.sleep(0.01)
             await fg.flush()
         finally:
+            for (aid, eid), t_in in fov_since.items():
+                gt("fov_exit", dur, asset=aid, entity=eid, t_enter=t_in)
+            gt_fh.close()
+            if tm_task is not None:
+                tm_task.cancel()
             await fg.close()
-            for s in taps.values():
+            for s in socks.values():
                 s.close()
+            for f in self.feeds.values():
+                f.close()
+                if f.gt is not None:
+                    f.gt.close()
+        _ = (lla_to_enu, origin)
         return {"fired": runner.fired, "log": runner.log[-200:], "hud_states": len(fg.states),
                 "glasses_events": fg.events[-50:], "gt_modes": modes}
 

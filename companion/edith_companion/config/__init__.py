@@ -66,6 +66,7 @@ class CompanionConfig:
     gcs_heartbeat_hz: float = 1.0
     hud: str = "real"           # real = WS-H HudProjector + AlertEngine; minimal = stub
     safety: bool = True         # WS-C SafetyCore (D3b)
+    perception: bool = True     # WS-E perception on FrameMeta 5700+i + Detections 5800+i
     tak: str = "off"            # off | mesh-emu | mesh | tcp (WS-F TakService)
 
     def ws(self) -> int:

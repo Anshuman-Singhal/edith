@@ -70,6 +70,13 @@ class Companion:
             self.modules["safety"] = self.safety.core
         else:
             self.bus.subscribe("voice.final", self._on_final)
+        self.perception = None
+        if cfg.perception and cfg.assets:
+            from edith_companion.world.perception_wiring import PerceptionLoop
+            from edith_companion.world.wiring import scenario_context
+
+            self.perception = PerceptionLoop(self, scenario_context(scenario)["origin"])
+            self.modules["perception"] = self.perception.p
 
     def _make_tak(self):
         from edith_companion.tak.service import TakConfig, TakService
@@ -83,6 +90,7 @@ class Companion:
 
         def on_tm(tp) -> None:
             self.world.teammates[tp.uid] = tp
+            self.bus.publish("tak.teammate", tp)
             self.world.changed()
 
         tak.on_link_state(on_link)
@@ -112,6 +120,7 @@ class Companion:
 
     def _health(self) -> dict:
         return {"run_dir": str(self.run_dir), "modules": sorted(self.modules),
+                "perception": self.perception.stats if self.perception else None,
                 "assets_detail": {k: {"link": a.link.state(a.now_s()), "mode": a.mode_name,
                                       "configured": a.configured}
                                   for k, a in self.adapters.items()}}
@@ -126,6 +135,8 @@ class Companion:
             await a.connect(timeout_s=None)  # vehicles may come up later
         if self.safety is not None:
             self.safety.start()
+        if self.perception is not None:
+            self.perception.start()
         self.eventlog.write("companion.started", companion_id=self.cfg.companion_id,
                             ws_port=self.gateway.ws_port, http_port=self.gateway.http_port,
                             speed=self.clock.speed,
@@ -135,6 +146,8 @@ class Companion:
     async def stop(self) -> None:
         if self.safety is not None:
             await self.safety.stop()
+        if self.perception is not None:
+            await self.perception.stop()
         for a in self.adapters.values():
             await a.close()
         if self.tak is not None:
