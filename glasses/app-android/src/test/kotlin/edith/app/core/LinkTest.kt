@@ -1,0 +1,127 @@
+package edith.app.core
+
+import edith.hud.FrameContent
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/**
+ * The companion link against a local WebSocket peer (MockWebServer): `sys.hello` with the
+ * provisioned token is the first frame of every connection; after the peer drops us the link
+ * reconnects, says hello again, and the draw pass re-emits `card_shown` for the card still on
+ * screen (C105). `hud.state` is parsed and `sys.ping` answered.
+ */
+class LinkTest {
+    private val server = MockWebServer()
+    private val http = OkHttpClient()
+
+    /** One server-side connection: every text frame it received, and the socket to talk back. */
+    private class Peer : WebSocketListener() {
+        val rx = LinkedBlockingQueue<JsonObject>()
+        @Volatile var ws: WebSocket? = null
+        override fun onOpen(webSocket: WebSocket, response: Response) { ws = webSocket }
+        override fun onMessage(webSocket: WebSocket, text: String) { rx += Json.parseToJsonElement(text).jsonObject }
+        fun next(): JsonObject = rx.poll(5, TimeUnit.SECONDS) ?: error("no message from the glasses")
+        fun nextOf(type: String): JsonObject { while (true) { val m = next(); if (m["type"]!!.jsonPrimitive.content == type) return m } }
+    }
+
+    private val peers = listOf(Peer(), Peer())
+
+    @After fun tearDown() {
+        peers.forEach { p -> runCatching { p.ws?.close(1000, null) } }
+        http.dispatcher.cancelAll()
+        runCatching { server.shutdown() }   // open upgraded sockets can outlive the test briefly
+    }
+
+    private val state = HudStateFixture.withCard
+
+    @Test fun helloTokenFirstThenReconnectReEmitsCardShown() {
+        peers.forEach { server.enqueue(MockResponse().withWebSocketUpgrade(it)) }
+        server.start()
+        val url = "ws://127.0.0.1:${server.port}/v1/ws"
+        val s = session(AppConfig(ws = url, token = "tok-42", src = "glasses-07"), Clock(), FakeMic(), FakeTransport())
+        val link = CompanionLink(http, { s.cfg.ws }, { s.helloEnvelope() }, s, backoffMs = listOf(100))
+        s.transport = link
+        link.start()
+        try {
+            val p1 = peers[0]
+            val hello = p1.next()                                         // the very first frame
+            assertEquals("sys.hello", hello["type"]!!.jsonPrimitive.content)
+            val body = hello["body"]!!.jsonObject
+            assertEquals("tok-42", body["token"]!!.jsonPrimitive.content)
+            assertEquals("glasses", body["role"]!!.jsonPrimitive.content)
+            assertEquals("glasses-07", hello["src"]!!.jsonPrimitive.content)
+            waitFor { link.connected }
+            p1.ws!!.send(envelope("hud.state", state))
+            p1.ws!!.send(envelope("sys.ping", """{"t0_ms":123}"""))
+            waitFor { s.state != null }
+            assertEquals("p-0001", s.state!!.proposal!!.proposal_id)
+            assertEquals("123", p1.nextOf("sys.pong")["body"]!!.jsonObject["t0_ms"]!!.jsonPrimitive.content)
+
+            val drawn = FrameContent().apply { cardRef = "p-0001" }
+            s.onFrameDrawn(drawn)                                         // the draw pass, not receipt
+            val shown = p1.nextOf("hud.event")["body"]!!.jsonObject
+            assertEquals("card_shown", shown["kind"]!!.jsonPrimitive.content)
+            assertEquals("p-0001", shown["ref"]!!.jsonPrimitive.content)
+            s.onFrameDrawn(drawn); s.onFrameDrawn(drawn)                  // once per proposal
+            s.sendPing()
+            assertEquals("sys.ping", p1.next()["type"]!!.jsonPrimitive.content)   // nothing else in between
+
+            p1.ws!!.close(1001, "companion restart")                     // drop the glasses
+            val p2 = peers[1]
+            val hello2 = p2.next()
+            assertEquals("sys.hello", hello2["type"]!!.jsonPrimitive.content)
+            assertEquals("tok-42", hello2["body"]!!.jsonObject["token"]!!.jsonPrimitive.content)
+            waitFor { link.connected }
+            s.onFrameDrawn(drawn)                                         // card still visible after reconnect
+            val again = p2.nextOf("hud.event")["body"]!!.jsonObject
+            assertEquals("card_shown", again["kind"]!!.jsonPrimitive.content)
+            assertEquals("p-0001", again["ref"]!!.jsonPrimitive.content)
+            assertEquals(2, link.connects)
+            s.onFrameDrawn(FrameContent())                                // card removed
+            assertEquals("card_cleared", p2.nextOf("hud.event")["body"]!!.jsonObject["kind"]!!.jsonPrimitive.content)
+        } finally { link.shutdown() }
+    }
+
+    @Test fun unprovisionedLinkNeverConnects() {
+        val s = session(AppConfig(), Clock(), FakeMic(), FakeTransport())
+        val link = CompanionLink(http, { s.cfg.ws }, { s.helloEnvelope() }, s, backoffMs = listOf(50))
+        link.start(); Thread.sleep(200)
+        assertTrue(!link.connected && link.lastClose == "not provisioned")
+        link.shutdown()
+    }
+
+    private fun envelope(type: String, body: String) =
+        """{"v":1,"type":"$type","id":"00000000-0000-4000-8000-000000000000","ts_ms":1795000000000,"src":"companion-01","seq":1,"body":$body}"""
+
+    private fun waitFor(cond: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5000
+        while (!cond()) { if (System.currentTimeMillis() > end) error("timeout"); Thread.sleep(10) }
+    }
+}
+
+/** A minimal valid HudState with an open confirm card (schemas/v1/HudState). */
+object HudStateFixture {
+    val withCard = """
+    {"seq":1,"ts_ms":1795000000000,"mode":"day","declutter":"full","quiet":false,
+     "operator":{"lat":40.07,"lon":-88.63,"heading_deg":10.0,"heading_unc_deg":3.0},
+     "status":{"tak":"ok","gps":"sim","companion_battery_pct":null,"data_age_ms":0,"rec":false},
+     "assets":[],"minimap":{"range_m":500.0,"entities":[],"clusters":[]},"tape":{"carets":[]},
+     "voice":{"state":"await_confirm"},
+     "proposal":{"proposal_id":"p-0001","rows":["DRONE 1 → ORBIT","contact 3 · r 150 m"],"expires_in_ms":10000,
+                 "lockout_in_ms":0,"confirm_with":["voice","touch_temple"],"state":"await_confirm"}}
+    """.trimIndent()
+}

@@ -78,6 +78,9 @@ abstract class RayneoHostActivity : BaseEventActivity(), InputListener {
     override fun onRawTouch(event: RawTouch) {}
     override fun onKey(event: RawKey) {}
 
+    /** SDK temple click sound (`BaseTouchActivity.toggleSoundEffect`); argument meaning UNVERIFIED (T6/T7). */
+    fun setClickSound(type: Int, on: Boolean) { runCatching { toggleSoundEffect(type, on) } }
+
     companion object {
         fun map(a: TempleAction): GestureEvent {
             val g = when (a) {

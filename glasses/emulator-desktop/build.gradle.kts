@@ -10,8 +10,7 @@ plugins {
     application
 }
 
-val composeVersion = "1.9.3" // PLAN §4.2 pin; catalog entry requested in docs/requests/h.md
-val ktorVersion = "3.3.3"
+val composeVersion = libs.versions.compose.multiplatform.get() // PLAN §4.2 pin (gradle/libs.versions.toml)
 val repoRoot = rootDir.parentFile
 val osName = System.getProperty("os.name").lowercase()
 val arch = if (System.getProperty("os.arch").contains("aarch64")) "arm64" else "x64"
@@ -29,8 +28,8 @@ dependencies {
     implementation("org.jetbrains.compose.desktop:desktop-jvm-$composeTarget:$composeVersion")
     testImplementation(kotlin("test-junit"))
     testImplementation(libs.junit)
-    testImplementation("io.ktor:ktor-server-cio:$ktorVersion")
-    testImplementation("io.ktor:ktor-server-websockets:$ktorVersion")
+    testImplementation(libs.ktor.server.cio)
+    testImplementation(libs.ktor.server.websockets)
 }
 
 application { mainClass.set("edith.emulator.MainKt") }
