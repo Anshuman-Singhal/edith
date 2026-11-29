@@ -65,6 +65,7 @@ class CompanionConfig:
     degraded_after_s: float = 1.5
     gcs_heartbeat_hz: float = 1.0
     hud: str = "real"           # real = WS-H HudProjector + AlertEngine; minimal = stub
+    safety: bool = True         # WS-C SafetyCore (D3b)
     tak: str = "off"            # off | mesh-emu | mesh | tcp (WS-F TakService)
 
     def ws(self) -> int:

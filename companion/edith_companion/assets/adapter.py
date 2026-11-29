@@ -182,6 +182,10 @@ class AssetAdapter:
         if self.proto is None or not self.proto.send(msg.pack(self.mav)):
             return False
         self.sent.append((self.now_s(), d.cls, msg))
+        if self.bus is not None and msg.get_type() != "HEARTBEAT":
+            self.bus.publish("outbound.sent", {
+                "asset_id": self.asset_id, "cls": d.cls, "proposal_id": proposal_id,
+                "msg": msg.get_type(), "command": getattr(msg, "command", None)})
         return True
 
     def _on_bytes(self, data: bytes) -> None:

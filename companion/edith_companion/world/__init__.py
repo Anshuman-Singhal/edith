@@ -43,11 +43,44 @@ class World:
     proposal: Any = None               # live CommandProposal (safety FSM, D3b) for HudBridge
     proposal_phase: str | None = None
     toast: dict | None = None
+    toast_until_ms: int = 0
     voice: dict = field(default_factory=lambda: {"state": "idle"})
     tak: str = "off"
     mode: str = "day"
     declutter: str = "full"
     version: int = 0
+    homes: dict[str, tuple[float, float]] = field(default_factory=dict)
+    alerts: dict[str, Any] = field(default_factory=dict)  # alert_id -> Alert (offered)
+
+    # ---- safety.ports.WorldView (D3b)
+    def asset(self, asset_id: str) -> AssetState | None:
+        return self.assets.get(asset_id)
+
+    def asset_ids(self) -> list[str]:
+        return list(self.assets)
+
+    def home(self, asset_id: str) -> tuple[float, float] | None:
+        return self.homes.get(asset_id)
+
+    def track(self, track_id: str):
+        t = self.tracks.get(track_id)
+        return None if isinstance(t, dict) else t
+
+    def teammate(self, uid: str):
+        t = self.teammates.get(uid)
+        return None if isinstance(t, dict) else t
+
+    def alert(self, alert_id: str):
+        return self.alerts.get(alert_id)
+
+    def asset_for_ref(self, asset_ref: str) -> str | None:
+        r = str(asset_ref).strip().lower().replace(" ", "")
+        for aid, a in self.assets.items():
+            n = a.chip.lower().lstrip("d")
+            if r in (aid.lower(), a.chip.lower(), n, f"drone{n}", a.callsign.lower().replace(
+                    " ", "")):
+                return aid
+        return None
 
     def changed(self) -> None:
         self.version += 1
@@ -58,6 +91,8 @@ class World:
     def set_asset(self, st: AssetState) -> None:
         old = self.assets.get(st.asset_id)
         self.assets[st.asset_id] = st
+        if st.asset_id not in self.homes and st.link.state == "ok":
+            self.homes[st.asset_id] = (st.pos.lat, st.pos.lon)
         if old is None or _hud_key(old) != _hud_key(st):
             self.changed()
 

@@ -266,6 +266,7 @@ class Gateway:
             return
         if t == "sys.pong":
             s.rtt_ms = max(0, self.clock.now_ms() - env.body.t0_ms) / self.clock.speed
+            self.bus.publish("glasses.rtt", {"session_id": s.session_id, "rtt_ms": s.rtt_ms})
             return
         if t == "sys.hello":
             return

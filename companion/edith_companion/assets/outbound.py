@@ -99,6 +99,10 @@ class OutboundGate:
     auths: dict[str, MotionAuth] = field(default_factory=dict)
     blocked: list[dict] = field(default_factory=list)
     counts: dict[str, int] = field(default_factory=lambda: {MOTION: 0, SAFE: 0, CONFIG: 0})
+    # The safety core's `authorize_motion(asset_id, proposal_id)`; when set it is the sole
+    # MOTION authority (asked before EVERY MOTION send, I1/I7). Without it (standalone/tests)
+    # the gate uses its own dispatch()/note_stop() record.
+    authorizer: Any = None
 
     # ---- authority (fed by the safety core via AssetAdapter.dispatch / hold)
     def dispatch(self, proposal_id: str, confirmation_ts_ms: int) -> None:
@@ -121,7 +125,10 @@ class OutboundGate:
         cls = classify(msg)
         if cls is None:
             return self._block(msg, None, "unlisted message")
-        if cls == MOTION:
+        if cls == MOTION and self.authorizer is not None:
+            if not proposal_id or not self.authorizer(self.asset_id, proposal_id):
+                return self._block(msg, cls, "safety core did not authorize this MOTION")
+        elif cls == MOTION:
             auth = self.auths.get(proposal_id) if proposal_id else None
             if auth is None:
                 return self._block(msg, cls, "MOTION without a dispatched, confirmed proposal")

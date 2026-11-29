@@ -32,7 +32,8 @@ log = logging.getLogger("edith.companion")
 
 
 class Companion:
-    def __init__(self, cfg: CompanionConfig, clock: ScaledClock | None = None) -> None:
+    def __init__(self, cfg: CompanionConfig, clock: ScaledClock | None = None,
+                 scenario: dict | None = None) -> None:
         self.cfg = cfg
         self.clock = clock or ScaledClock.from_env()
         self.bus = Bus()
@@ -60,8 +61,15 @@ class Companion:
             for a in cfg.assets}
         self.bus.subscribe("asset.state", lambda _t, st: self.world.set_asset(st))
         self.tak = self._make_tak() if cfg.tak != "off" else None
-        self._intent_ctx = None
-        self.bus.subscribe("voice.final", self._on_final)
+        self.scenario = scenario
+        self.safety = None
+        if cfg.safety:
+            from edith_companion.world.wiring import SafetyWiring
+
+            self.safety = SafetyWiring(self, scenario)
+            self.modules["safety"] = self.safety.core
+        else:
+            self.bus.subscribe("voice.final", self._on_final)
 
     def _make_tak(self):
         from edith_companion.tak.service import TakConfig, TakService
@@ -116,6 +124,8 @@ class Companion:
             self.tak.update_self(op.lat, op.lon, self.world.origin.alt_msl_m, 0.0, 0.0)
         for a in self.adapters.values():
             await a.connect(timeout_s=None)  # vehicles may come up later
+        if self.safety is not None:
+            self.safety.start()
         self.eventlog.write("companion.started", companion_id=self.cfg.companion_id,
                             ws_port=self.gateway.ws_port, http_port=self.gateway.http_port,
                             speed=self.clock.speed,
@@ -123,6 +133,8 @@ class Companion:
                             assets=[a.asset_id for a in self.cfg.assets])
 
     async def stop(self) -> None:
+        if self.safety is not None:
+            await self.safety.stop()
         for a in self.adapters.values():
             await a.close()
         if self.tak is not None:
@@ -143,6 +155,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--profile", help="vehicle profile YAML for COM_DL_LOSS_T/COM_FAIL_ACT_T")
     ap.add_argument("--tak", choices=["off", "mesh-emu", "mesh", "tcp"], default=None)
     ap.add_argument("--hud", choices=["real", "minimal"], default=None)
+    ap.add_argument("--scenario", help="scenario YAML: origin, gazetteer, AO, operator start")
+    ap.add_argument("--no-safety", action="store_true", help="tests only: no SafetyCore")
     ap.add_argument("--log-level", default="INFO")
     return ap.parse_args(argv)
 
@@ -167,8 +181,17 @@ def build_config(a: argparse.Namespace) -> CompanionConfig:
     return cfg
 
 
-async def amain(cfg: CompanionConfig) -> int:
-    comp = Companion(cfg)
+def load_scenario_dict(path: str | None) -> dict | None:
+    if not path:
+        return None
+    import yaml
+
+    with open(path) as f:
+        return yaml.safe_load(f)
+
+
+async def amain(cfg: CompanionConfig, scenario: dict | None = None) -> int:
+    comp = Companion(cfg, scenario=scenario)
     await comp.start()
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -185,7 +208,10 @@ async def amain(cfg: CompanionConfig) -> int:
 def main(argv: list[str] | None = None) -> int:
     a = parse_args(argv)
     logging.basicConfig(level=a.log_level, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    return asyncio.run(amain(build_config(a)))
+    cfg = build_config(a)
+    if a.no_safety:
+        cfg.safety = False
+    return asyncio.run(amain(cfg, load_scenario_dict(a.scenario)))
 
 
 if __name__ == "__main__":

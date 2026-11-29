@@ -15,12 +15,18 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from edith_common.models import Alert, AlertRef, AlertSignals, HudEvent, HudState
+from edith_common.models import Alert, AlertRef, AlertSignals, HudEvent, HudProposal, HudState
 
 from edith_companion.alerts import row2
 from edith_companion.alerts.engine import AlertEngine, Effects
 from edith_companion.hud.projector import HudProjector
-from edith_companion.hud.world_view import LinksView, OperatorView, VoiceView, WorldView
+from edith_companion.hud.world_view import (
+    LinksView,
+    OperatorView,
+    ToastView,
+    VoiceView,
+    WorldView,
+)
 
 __all__ = ["HudBridge", "LinkAlerts", "world_view"]
 
@@ -30,6 +36,11 @@ ALERT_TTL_MS = 10 * 60_000
 def world_view(world, now_ms: int) -> WorldView:
     op = world.operator
     v = world.voice or {}
+    toast = None
+    if world.toast and world.toast_until_ms > now_ms:
+        t = world.toast
+        toast = ToastView(t["text"], t.get("tier", "advisory"), world.toast_until_ms,
+                          stop="HOLD" in t["text"] or "STOP" in t["text"])
     return WorldView(
         ts_ms=now_ms,
         operator=OperatorView(op.lat, op.lon, op.heading_deg, op.heading_unc_deg),
@@ -40,6 +51,7 @@ def world_view(world, now_ms: int) -> WorldView:
         proposal=getattr(world, "proposal", None),
         proposal_phase=getattr(world, "proposal_phase", None),
         voice=VoiceView(v.get("state", "idle"), v.get("partial"), v.get("last_heard")),
+        toast=toast,
     )
 
 
@@ -50,6 +62,8 @@ class HudBridge:
         self.engine = engine or AlertEngine()
         self.projector = projector or HudProjector()
         self.now_ms = 0
+        self.world = None
+        self.safety = None  # SafetyCore: its hud_proposal() is the card block (D3b owns timing)
         bus.subscribe("glasses.hud.event", self._on_hud_event)
 
     def apply(self, eff: Effects) -> Effects:
@@ -66,6 +80,8 @@ class HudBridge:
         self.apply(self.engine.on_hud_event(ev, max(self.now_ms, ev.ts_ms)))
 
     def offer(self, alert: Alert, now_ms: int, track=None) -> Effects:
+        if self.world is not None:
+            self.world.alerts[alert.alert_id] = alert
         self.bus.publish("alert.created", {"alert_id": alert.alert_id,
                                            "track_id": alert.ref.track_id,
                                            "alert_kind": alert.kind, "tier": alert.tier})
@@ -76,7 +92,15 @@ class HudBridge:
     def project(self, world, now_ms: int, seq: int) -> HudState:
         self.now_ms = now_ms
         self.apply(self.engine.tick(now_ms))
-        return self.projector.project(world_view(world, now_ms), self.engine.view(now_ms))
+        self.world = world
+        hs = self.projector.project(world_view(world, now_ms), self.engine.view(now_ms))
+        if self.safety is not None:
+            hp = self.safety.hud_proposal()
+            phase = world.proposal_phase
+            if hp is not None and phase and phase not in ("await_confirm", "lockout"):
+                hp["state"] = phase
+            hs = hs.model_copy(update={"proposal": HudProposal(**hp) if hp else None})
+        return hs
 
 
 def _signals() -> AlertSignals:

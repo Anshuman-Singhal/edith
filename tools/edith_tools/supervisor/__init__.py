@@ -167,6 +167,8 @@ class Supervisor:
             comp.append("--allow-text-injection")
         if a.tak != "off":
             comp += ["--tak", a.tak]
+        if a.scenario:
+            comp += ["--scenario", str(a.scenario)]
         out.append(Proc("companion", comp))
         return out
 
