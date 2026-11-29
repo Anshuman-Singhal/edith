@@ -21,6 +21,10 @@ Normative detail for [PLAN.md §2](../PLAN.md#2-interfaces). JSON Schema 2020-12
 
 ## 3. WebSocket messages (:7400 `/v1/ws`)
 
+**Token and origin (L30).** Every `edith up` run generates a random token (printed in the banner and written to `runs/<ts>/token`, mode 600) unless `--token` is given (`edith_companion.gateway.auth.new_token`/`write_token`); the companion never runs with an empty token. A WebSocket request carrying an `Origin` header (a browser page) is refused with HTTP 403 before the upgrade. The token is compared in constant time.
+
+**Liveness (review RUN-2, SAF-4).** Each session has its own writer and a bounded send queue (256 frames; `hud.state` is coalesced to the latest), so a client that stops reading never delays other clients, the HUD loop or a broadcast; a frame stuck > 2 s or a full queue closes that session (`gateway.slow_client`). The companion uses the WebSocket heartbeat: a protocol PING after 2 s with nothing received, and the session is closed when no PONG arrives within 1 s, so a peer gone without a FIN gets `session.closed` (I4) within ~3 s. Every WS client library answers PINGs automatically.
+
 | Type | Dir | Rate | Body |
 |---|---|---|---|
 | `sys.hello` | ↔ | on connect | `role: glasses\|emulator\|fake\|companion`, `proto: [int]`, `token` (provisioned by adb intent extra, C76), `device{model, fingerprint, sdk_int}`, `display{win_w, win_h, eye_w, eye_h, eyes: sbs\|mono}` (measured window), `input{ptt: hold\|toggle\|bt_key, temple_confirm: bool}`, `caps{inference[], camera, tts}`. token/device/display/input/caps are required for client roles; the companion's reply is `{role: companion, proto}` |
@@ -112,7 +116,7 @@ Glasses compose banner row 1 as `label · <clock from bearing_deg − live headi
 | Port | Proto | Binds | Sends to it | Use |
 |---|---|---|---|---|
 | 7400 | TCP/WS | companion | glasses, emulator, fake_glasses | `/v1/ws` |
-| 7401 | TCP/HTTP | companion | browsers | `/healthz`, `/metrics`, god-view, `/ui/touch` |
+| 7401 | TCP/HTTP | companion | browsers, local tools | `/healthz`, `/metrics`, god-view; `/ui/*` (L30: loopback peers only, `Authorization: Bearer <token>`, JSON bodies only): `POST /ui/touch/down` / `/ui/touch/up {proposal_id}` (companion touch confirm, verdict in the `up` reply), `POST /ui/stop {}` (HOLD ALL, every mode, C08/C33), `GET /ui/hud`, `POST /ui/say {text}` (`--demo --glasses` panel only; a typed confirm is refused, L29) |
 | 14540+i | UDP | linkshaper | PX4 / Mock instance *i* | Vehicle → shaper (C62) |
 | 14580+i | UDP | PX4 / Mock | linkshaper | Shaper → vehicle |
 | 14740+i | UDP | companion (`udpin`) | linkshaper | Shaped vehicle ↔ companion, sysid 245 |

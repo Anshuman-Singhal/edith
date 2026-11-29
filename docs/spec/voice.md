@@ -90,7 +90,12 @@ D4 ships ≥400 synthetic fixtures plus ≥150 fixtures captured from real Moons
 | `bt_ptt` (BT HID key) | `t_recv(bt_ptt_down) − held_ms − rtt/2`, `held_ms` = DOWN→emit | from `bt_ptt_down.ctx` | `bt_ptt_up` received |
 | `text` (scenario `say`, `--headless` only) | as `ptt`: FakeGlasses sends `ptt_down{held_ms: 300, ctx from the last HudState}` → `voice.session.start{trigger: text}` → `voice.text` → `ptt_up`. The injected text is the session final (`asr.engine=text`). `voice.text` outside a PTT window is ignored | from `ptt_down.ctx` | `ptt_up` received |
 | `two_finger_hold` (temple) | `t_recv − duration_ms − rtt/2` | captured at the first DOWN | the event received |
-| `touch_companion` (`/ui/touch`) | its own raw DOWN on the companion clock | the `proposal_id` it carries | release received |
+| `touch_companion` (`/ui/touch/down` → `/ui/touch/up`) | its own raw DOWN: the companion stamps `/ui/touch/down` on its clock (a client-declared duration is never trusted, SAF-10) | the `proposal_id` it carries | `/ui/touch/up` received (a lone `up`, or a hold over 10 s, is refused) |
+| `panel` (`/ui/say`, `--demo --glasses` only) | as `text`, on the active glasses session, in its own slot (it never ends an open glasses press) | the live card if shown | the request | 
+
+**Typed confirm with real glasses (L29).** A `panel` press may propose, cancel, respond and stop, but a typed `confirm` is refused (toast `TYPED CONFIRM REFUSED · CONFIRM ON THE GLASSES, OR /TOUCH`; `confirm_rule` has no class for `panel`, so it can never confirm). The presenter confirms on the glasses or with `/touch` (companion touch). Typed text never bypasses the L28 gate for a press made on the glasses.
+
+**Aborted presses (review GLS-2).** `voice.session.stop.reason` decides whether the press is submitted. `up`, `key_up`, `cap`, `tap` (and no reason) submit it; every other reason (`second_pointer`, `slide`, `cancel`, `wear`, `redown`, `pause`, `early_up`, ...) aborts it: the VoiceService drops the ASR session without a final, and the core forgets the press, so neither a late ASR line nor the trailing `ptt_up` can confirm (`confirm_rule.SUBMIT_REASONS`). The glasses send the stop before `ptt_up`.
 
 A Confirmation is valid only if **all** of the following hold:
 
@@ -103,7 +108,7 @@ A Confirmation is valid only if **all** of the following hold:
    - **voice (`ptt`, `bt_ptt`, `text`):** the **joined session text** (§2) normalizes to exactly `confirm`. There is no stemming, so `confirmed` fails, and there is no confidence threshold when the engine gives none (`asr_conf=null`). In P1, the Vosk closed grammar `["confirm","cancel","say again","conform","confirmed","inform","concern","come from","firm","confer","confirm over","confirm out","[unk]"]` must also return `confirm` (AND-agreement). The decoys are pinned in `confirm_rule.DECOYS` and `voice/models.lock.yaml` (L28 added `confer`, `confirm over`, `confirm out`).
    - **noise gate (L28, interim until D10b):** when the press carried audio, its SNR estimate (§7.2) must be ≥ 10 dB. Below it the confirm is refused with rule 6 `too loud: …`, the card stays open, and the HUD toast reads `TOO LOUD · TAP TO CONFIRM`; touch confirm (two-finger hold when enabled, companion touch) is unaffected. Headless `text` presses carry no audio and no estimate, so the gate does not apply to them.
    - **touch_temple:** only when `confirm.temple_enabled` (set after T7 passes with 0 false triggers); `two_finger_hold` with raw-timed `duration_ms ≥ 1000`.
-   - **touch_companion:** a `/ui/touch` hold ≥1 s carrying the proposal_id.
+   - **touch_companion:** a `/ui/touch/down` → `/ui/touch/up` hold ≥1 s (companion clock) carrying the proposal_id; the `up` reply carries the verdict (`ok: false` when refused).
 7. The gate re-check passes immediately before dispatch.
 
 "Yes", "okay" and "roger" never confirm. The PTT detector rate cap (C58) stays on until `voice.final` (C109).
@@ -167,8 +172,13 @@ session that opened the voice session: `glasses.voice.session.start` → core, t
 to the eventlog (`voice.final` with `engine`, `lines`, `snr_db`, `end_to_final_ms`), and to the
 core: lines → `on_voice_line`, then D4 `interpret(joined, "written", ctx at PTT release)` →
 `on_intent`. `EDITH_ASR=auto` (default: Moonshine loaded at the first audio press if fetched),
-`preload` (at start-up; the demo audio paths), `off`. `POST /ui/touch {token, proposal_id,
-hold_ms}` on :7401 is the companion touch confirm. Tested end to end by
+`preload` (at start-up; the demo audio paths), `off`. `POST /ui/touch/down {proposal_id}` then
+`POST /ui/touch/up {proposal_id}` on :7401 (loopback, `Authorization: Bearer <token>`, JSON,
+L30) is the companion touch confirm. The core runs before the downlink: `on_final` is called
+first and `voice.final`/`voice.partial` go out fire-and-forget, so a client that stops reading
+never delays a spoken STOP (SAF-4). A spoken or tapped STOP is handled before any timer, and
+`stop()` isolates every asset (SAF-2, SAF-12). The SNR gate skips a leading run of digital
+silence (mic warm-up), so zero buffers never become the noise floor (SAF-9). Tested end to end by
 `companion/tests/voice/test_voice_up_mock.py` (`integration`, `needs_data`): replay WAV → `edith
 up` → Moonshine → card → `card_shown` → "confirm" WAV → Drone 1 AUTO.MISSION on Mock; then a
 0 dB "confirm" refused as TOO LOUD and a `/ui/touch` hold confirming.
