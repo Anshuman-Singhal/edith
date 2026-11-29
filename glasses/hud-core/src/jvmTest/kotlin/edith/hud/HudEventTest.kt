@@ -51,11 +51,15 @@ class HudEventTest {
         assertEquals(listOf("alert_shown:al-0001", "inset_open:${c.inset!!.stream}", "inset_close:${c.inset.stream}"), kinds())
     }
 
+    /** What StereoCompositor gives for a 2:1+ window (CompositorTest in :hud-session checks it for 1280×480). */
+    private fun sbsSlots(sz: androidx.compose.ui.geometry.Size) =
+        listOf(Slot(0f, 0f, 1f, 640, 480), Slot(sz.width / 2, 0f, 1f, 640, 480))
+
     /** The GraphicsLayer stereo path (emulator / app) draws the same pixels as the headless SBS and emits from its draw pass. */
     @Test fun stereoViewViaGraphicsLayer() {
         val st = mutableStateOf<HudState?>(card)
         val scene = ImageComposeScene(1280, 480, Density(1f)) {
-            HudStereoView(HudJvm.renderer, st.value, Live(), sbs = true, emitter = emitter)
+            HudStereoView(HudJvm.renderer, { sz -> StereoFrame(st.value, Live(), sbsSlots(sz)) }, emitter::onFrameDrawn)
         }
         val img = scene.render().let { org.jetbrains.skia.Bitmap.makeFromImage(it) }
         scene.close()

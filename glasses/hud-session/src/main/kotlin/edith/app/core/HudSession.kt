@@ -2,13 +2,14 @@ package edith.app.core
 
 import edith.hud.Envelope
 import edith.hud.FrameContent
-import edith.hud.HudClient
 import edith.hud.HudEvent
 import edith.hud.HudEventEmitter
 import edith.hud.HudJson
 import edith.hud.HudState
 import edith.hud.InputCtx
 import edith.hud.InputEvent
+import edith.hud.Live
+import androidx.compose.ui.graphics.ImageBitmap
 import edith.platform.PowerSample
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -54,8 +55,10 @@ class HudSession(
     val decodeMs = Window(64)
     private val emitter = HudEventEmitter(nowMs = wall) { e -> sendText("hud.event", HudJson.encodeToJsonElement(HudEvent.serializer(), e).jsonObject) }
 
-    @Volatile var state: HudState? = null; private set
-    @Volatile var stateRxMono: Long = 0; private set
+    /** The latest `hud.state` and its receipt time, published as one value (read once per frame). */
+    class Rx(val state: HudState, val rxMono: Long)
+    @Volatile var rx: Rx? = null; private set
+    val state: HudState? get() = rx?.state
     @Volatile var statesReceived = 0; private set
     @Volatile var lastRxMono: Long = 0; private set
     @Volatile var rttMs: Double? = null; private set
@@ -89,7 +92,7 @@ class HudSession(
         val env = runCatching { HudJson.decodeFromString(Envelope.serializer(), raw) }.getOrNull() ?: return
         when (env.type) {
             "hud.state" -> runCatching { HudState.parse(env.body) }.getOrNull()?.let {
-                state = it; stateRxMono = mono(); statesReceived++
+                rx = Rx(it, mono()); statesReceived++
             }
             "sys.ping" -> {
                 val t0 = env.body["t0_ms"]?.jsonPrimitive?.long ?: return
@@ -124,6 +127,15 @@ class HudSession(
         if (now - fpsWindowStart >= 1000) { fps = fpsFrames * 1000.0 / (now - fpsWindowStart); fpsFrames = 0; fpsWindowStart = now }
     }
 
+    /** Glasses-local draw inputs for this frame (shared by the APK and the emulator). */
+    fun live(now: Long, headingDeg: Double?, insetFrame: ImageBitmap?, r: Rx? = rx): Live = Live(
+        headingDeg = headingDeg,
+        sinceStateMs = if (r == null) 0 else now - r.rxMono,
+        connected = connected,
+        insetFrame = insetFrame,
+        holdProgress = fsm.holdProgress(now),
+    )
+
     /** What was on screen (last drawn frame): captured by InputFsm at the first DOWN (C101). */
     fun currentCtx(): InputCtx = lastFrame?.let { InputCtx(proposal_id = it.cardRef, alert_id = it.alertRef) } ?: InputCtx()
 
@@ -148,7 +160,7 @@ class HudSession(
             is Out.MicArm -> { pipe.arm(o.fromMs); if (!mic.isOpen) runCatching { mic.open() } }
             Out.MicRelease -> { if (pipe.state != PttAudioPipe.State.STREAMING) { pipe.release(); if (mic.isOpen) mic.close() } }
             is Out.PttOpen -> {
-                val sid = HudClient.uuid4()
+                val sid = java.util.UUID.randomUUID().toString()
                 voiceSessionId = sid
                 sendText("voice.session.start", Wire.voiceSession(sid, o.trigger))
                 pipe.open()

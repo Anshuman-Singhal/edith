@@ -1,11 +1,14 @@
 package edith.app.core
 
-import edith.hud.HudClient
+import edith.hud.HeadPose
+import edith.hud.HudGeo
+import edith.hud.HudJson
 import edith.platform.PowerSample
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -13,14 +16,15 @@ import kotlinx.serialization.json.putJsonObject
 /** Wire bodies sent by the glasses (interfaces §2–§3, schemas/v1). */
 object Wire {
     fun envelope(type: String, body: JsonObject, src: String, seq: Long, tsMs: Long): String = buildJsonObject {
-        put("v", 1); put("type", type); put("id", HudClient.uuid4()); put("ts_ms", tsMs); put("src", src); put("seq", seq)
+        put("v", 1); put("type", type); put("id", java.util.UUID.randomUUID().toString()); put("ts_ms", tsMs); put("src", src); put("seq", seq)
         put("body", body)
     }.toString()
 
-    data class Device(val model: String, val fingerprint: String, val sdkInt: Int)
+    /** [role] is `glasses` on the APK and `emulator` on the desktop emulator (same session code, S1). */
+    data class Device(val model: String, val fingerprint: String, val sdkInt: Int, val role: String = "glasses")
 
     fun hello(cfg: AppConfig, device: Device, comp: Composition?): JsonObject = buildJsonObject {
-        put("role", "glasses")
+        put("role", device.role)
         putJsonArray("proto") { add(JsonPrimitive(1)) }
         put("token", cfg.token)
         putJsonObject("device") { put("model", device.model); put("fingerprint", device.fingerprint); put("sdk_int", device.sdkInt) }
@@ -38,10 +42,8 @@ object Wire {
         put("session_id", sessionId); put("trigger", trigger); reason?.let { put("reason", it) }
     }
 
-    fun headPose(p: Pose): JsonObject = buildJsonObject {
-        put("yaw_deg", p.yawDeg); put("pitch_deg", p.pitchDeg); put("roll_deg", p.rollDeg)
-        put("heading_deg", wrap360(p.headingDeg)); put("heading_unc_deg", p.headingUncDeg.coerceAtLeast(0.0)); put("source", p.source)
-    }
+    fun headPose(p: Pose): JsonObject = HudJson.encodeToJsonElement(HeadPose.serializer(), HeadPose(
+        p.yawDeg, p.pitchDeg, p.rollDeg, HudGeo.wrap360(p.headingDeg), p.headingUncDeg.coerceAtLeast(0.0), p.source)).jsonObject
 
     val THERMAL = listOf("NONE", "LIGHT", "MODERATE", "SEVERE", "CRITICAL", "EMERGENCY", "SHUTDOWN")
 

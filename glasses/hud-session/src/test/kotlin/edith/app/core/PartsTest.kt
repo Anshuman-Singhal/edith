@@ -1,9 +1,13 @@
 package edith.app.core
 
+import edith.hud.HudGeo.wrap180
+import edith.hud.Slot
+import edith.hud.HudGeo.wrap360
 import edith.platform.PowerSample
 import edith.platform.StereoLayout
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -45,11 +49,14 @@ class CompositorTest {
     }
 }
 
+private fun circularMean(a: Double, b: Double): Double = wrap360(a + wrap180(b - a) / 2)
+private fun angDist(a: Double, b: Double): Double = kotlin.math.abs(wrap180(a - b))
+
 class HeadingFusionTest {
     @Test fun wrapsAcrossNorth() {
         assertEquals(350.0, wrap360(-10.0), 1e-9); assertEquals(0.0, wrap360(360.0), 1e-9)
         assertEquals(-10.0, wrap180(350.0), 1e-9); assertEquals(10.0, wrap180(370.0), 1e-9)
-        assertEquals(0.0, HeadingFusion.angDist(HeadingFusion.circularMean(350.0, 10.0), 0.0), 1e-9)
+        assertEquals(0.0, angDist(circularMean(350.0, 10.0), 0.0), 1e-9)
         val f = HeadingFusion(tauS = 1.0)
         var t = 0L
         repeat(200) { i ->                                                   // head turning through north
@@ -61,7 +68,7 @@ class HeadingFusionTest {
             assertTrue(p.headingDeg >= 0 && p.headingDeg < 360)
         }
         val p = f.pose(t)!!
-        assertTrue("fused ${p.headingDeg} near ${wrap360(350.0 + 19.9)}", HeadingFusion.angDist(p.headingDeg, 9.9) < 1.0)
+        assertTrue("fused ${p.headingDeg} near ${wrap360(350.0 + 19.9)}", angDist(p.headingDeg, 9.9) < 1.0)
         assertEquals("fused", p.source)
     }
 
@@ -74,7 +81,7 @@ class HeadingFusionTest {
             f.onRv(90.0, 4.0, t)
         }
         val p = f.pose(t)!!
-        assertTrue("drift corrected: ${p.headingDeg}", HeadingFusion.angDist(p.headingDeg, 90.0) < 1.5)
+        assertTrue("drift corrected: ${p.headingDeg}", angDist(p.headingDeg, 90.0) < 1.5)
         assertEquals(4.0, p.headingUncDeg, 0.1)
         for (i in 0 until 150) { t += 20; f.onGameRv(wrap360(10.0 + 0.5 * t / 1000.0), 0.0, 0.0, t) }   // rv lost 3 s
         val q = f.pose(t + 60_000)!!                                         // a minute later
@@ -134,6 +141,16 @@ class WireTest {
         assertEquals("sekrit", h["token"]!!.jsonPrimitive.content)
         assertEquals("""{"win_w":2400,"win_h":1080,"eye_w":2400,"eye_h":1080,"eyes":"mono"}""", h["display"].toString())
         assertEquals("""{"ptt":"toggle","temple_confirm":false}""", h["input"].toString())
+    }
+
+    /** The emulator and the APK send the same hello (S1); its keys match the D1 fixture. */
+    @Test fun helloMatchesFixtureShape() {
+        val root = java.io.File(System.getProperty("edith.repoRoot") ?: "../..")
+        val fixture = kotlinx.serialization.json.Json.parseToJsonElement(
+            java.io.File(root, "schemas/fixtures/valid/sys.hello/fake.json").readText()).jsonObject
+        val mine = Wire.hello(AppConfig(), Wire.Device("emulator-desktop", "edith/emulator", 0, role = "emulator"), null)
+        assertEquals(fixture.keys.filterNot { it.startsWith("_") }.toSet(), mine.keys)
+        assertEquals("emulator", mine["role"]!!.jsonPrimitive.content)
     }
 }
 

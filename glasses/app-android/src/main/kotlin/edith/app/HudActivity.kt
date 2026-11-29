@@ -13,25 +13,14 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.unit.IntSize
 import edith.app.core.AppConfig
 import edith.app.core.CompanionLink
 import edith.app.core.HudSession
@@ -39,11 +28,11 @@ import edith.app.core.StereoCompositor
 import edith.app.core.Touch
 import edith.app.core.TouchAction
 import edith.app.core.Wire
-import edith.hud.FrameContent
 import edith.hud.HudLayout
 import edith.hud.HudRenderer
+import edith.hud.HudStereoView
+import edith.hud.StereoFrame
 import edith.hud.InputKind
-import edith.hud.Live
 import edith.platform.Gesture
 import edith.platform.GestureEvent
 import kotlinx.coroutines.delay
@@ -52,8 +41,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The HUD (D12, PLAN §3.8). Raw touches go to [edith.app.core.InputFsm] in [dispatchTouchEvent]
- * before anything else (C46); hud-core's renderer draws one 640×480 eye into a GraphicsLayer that
- * [StereoCompositor] places in the measured window slots (L5); `hud.event` comes from that draw
+ * before anything else (C46); hud-core's `HudStereoView` draws one 640×480 eye into the
+ * [StereoCompositor] slots of the measured window (L5); `hud.event` comes from that draw
  * pass (C105). Provisioning: intent extras (see [AppConfig]) persisted in SharedPreferences.
  */
 class HudActivity : HudHost() {
@@ -63,7 +52,7 @@ class HudActivity : HudHost() {
     lateinit var mic: AndroidMicControl; private set
     private lateinit var pose: PoseSensors
     private lateinit var decoder: InsetDecoder
-    private lateinit var renderer: HudRenderer
+    lateinit var renderer: HudRenderer; private set
     private val compositor = StereoCompositor(HudLayout.EYE_W, HudLayout.EYE_H)
     private val handler = Handler(Looper.getMainLooper())
     @Volatile var rawSeen = false; private set
@@ -180,30 +169,17 @@ class HudActivity : HudHost() {
     }
 
     // ------------------------------------------------------------------ draw pass
-    /** One frame: record the eye once, draw it into each measured slot, then report what it contained. */
-    fun drawHud(scope: DrawScope, layer: GraphicsLayer) = with(scope) {
+    /** One frame's inputs from the measured window: the compositor's slots (L5) and what to draw. */
+    fun frame(size: Size): StereoFrame {
         val s = session
-        val st = s.state
         val comp = compositor.compose(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1),
             StereoCompositor.parseMode(s.cfg.eyes), s.cfg.dx)
         s.composition = comp
         val now = SystemClock.uptimeMillis()
-        val live = Live(
-            // live heading only with an absolute reference; otherwise the companion's operator heading
-            headingDeg = s.fusion.pose(now)?.takeIf { it.headingUncDeg < 90 }?.headingDeg,
-            sinceStateMs = if (st == null) 0 else now - s.stateRxMono,
-            connected = s.connected,
-            insetFrame = decoder.frameFor(st?.inset?.stream),
-            holdProgress = s.fsm.holdProgress(now),
-        )
-        drawRect(Color.Black)
-        var fc = FrameContent()
-        layer.record(size = IntSize(HudLayout.EYE_W, HudLayout.EYE_H)) {
-            drawRect(Color.Black)
-            fc = renderer.draw(this, st, live)
-        }
-        for (slot in comp.slots) translate(slot.x, slot.y) { scale(slot.scale, slot.scale, Offset.Zero) { drawLayer(layer) } }
-        s.onFrameDrawn(fc)
+        // live heading only with an absolute reference; otherwise the companion's operator heading
+        val heading = s.fusion.pose(now)?.takeIf { it.headingUncDeg < 90 }?.headingDeg
+        val rx = s.rx
+        return StereoFrame(rx?.state, s.live(now, heading, decoder.frameFor(rx?.state?.inset?.stream), rx), comp.slots)
     }
 
     companion object {
@@ -237,13 +213,10 @@ class HudActivity : HudHost() {
 
 @Composable
 private fun HudScreen(a: HudActivity) {
-    val layer = rememberGraphicsLayer()
     var frame by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) { delay((1000L / a.session.cfg.fps).coerceAtLeast(33)); frame++ }   // ≤30 fps (vendor rule)
     }
-    Canvas(Modifier.fillMaxSize()) {
-        @Suppress("UNUSED_EXPRESSION") frame
-        a.drawHud(this, layer)
-    }
+    // Reading `frame` inside the draw-phase lambda invalidates the canvas on every tick.
+    HudStereoView(a.renderer, { size -> @Suppress("UNUSED_EXPRESSION") frame; a.frame(size) }, a.session::onFrameDrawn)
 }

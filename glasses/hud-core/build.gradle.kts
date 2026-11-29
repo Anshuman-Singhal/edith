@@ -1,4 +1,4 @@
-// WS-H hud-core (D11): protocol models, WS client, layout math, HudRenderer, Glyphs, B612, lints.
+// WS-H hud-core (D11): protocol models, layout math, HudRenderer, Glyphs, B612, lints.
 // PLAN §3.7–§3.8, docs/spec/hud.md. KMP commonMain + jvm + android (the android target was added
 // by WS-G for D12, see docs/requests/g.md; app-android consumes it).
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.android.library)
 }
 
-// Pins live in gradle/libs.versions.toml (PLAN §4.2: Compose Multiplatform 1.9.3, skiko 0.9.22.2, Ktor 3.3.3).
+// Pins live in gradle/libs.versions.toml (PLAN §4.2: Compose Multiplatform 1.9.3, skiko 0.9.22.2).
 val repoRoot = rootDir.parentFile
 
 kotlin {
@@ -22,16 +22,11 @@ kotlin {
             api(libs.compose.ui)
             api(libs.compose.foundation)
             api(libs.serialization.json)
-            api(libs.coroutines.core)
-            api(libs.ktor.client.core)
-            api(libs.ktor.client.websockets)
-        }
-        jvmMain.dependencies {
-            api(libs.ktor.client.okhttp)
         }
         jvmTest.dependencies {
             implementation(kotlin("test-junit"))
             implementation(libs.junit)
+            implementation(project(":input-fsm"))   // ContractTest: input.event fixtures
             runtimeOnly(libs.skiko.runtime.linux.x64)
         }
     }
