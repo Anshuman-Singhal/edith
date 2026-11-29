@@ -99,12 +99,21 @@ Budget: about 23 × $20.
 - **CE90 calibration**: fraction of Monte-Carlo fixes with |error| ≤ ce_m under the sim
   nav_noise; must be 90% ±3%.
 - **Track loss (L31)**: a confirmed track is lost after 7 consecutive in-view misses, 8 s with
-  no hit, or once its CE90 exceeds max(50 m, 2 × its CE90 at the last hit); every detector
-  frame is processed, empty ones included, and a feed silent for 5 s loses its tracks. Tracks
-  counted by IDF1 and the duplicate rate therefore never coast with a CE90 wider than that cap.
+  no hit, or once its CE90 exceeds max(50 m, 2 × its CE90 at the last hit); a miss counts only
+  when the track's predicted position is inside that frame's footprint. Every detector frame
+  the scheduler passes is processed, empty ones included, and a feed silent for 5 s loses its
+  tracks, as does a feed whose FrameMeta changes `geo_quality`. Tracks counted by IDF1 and the
+  duplicate rate therefore never coast with a CE90 wider than that cap.
   Tests: `companion/tests/perception/test_perception_coast.py`,
   `test_perception_wiring.py`.
+- **Detector rate**: the scheduler (2 Hz, 4 Hz while tasked or for 5 s after an unconfirmed
+  detection, 1 Hz idle or with PTT down) decides on each frame's capture time, in frame order,
+  so the frames a run processes do not depend on the poll rate or `--speed` (R2-2). "Tasked"
+  is `hud.world_view.task_active`: from a confirmed proposal's first step until its last
+  step completes or any step fails.
 - **Detector placement for D8 runs**: `--detector gt` feeds gt_detector Detections on
   5800+i; `--detector yolox` runs tiled YOLOX-Tiny on the companion's decoded RTP frames
   (`perception.detector.FrameDetector`, one worker thread) and needs `models/yolox_tiny.onnx`
-  (`./edith fetch models`), else the companion refuses to start.
+  (`./edith fetch models`), else the companion refuses to start. A failed inference is a
+  skipped frame: it is logged, counted (`detector_errors` in `/healthz`), published as
+  `perception.error`, and 5 failures in a row raise a WARNING toast.

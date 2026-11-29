@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+import logging
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -19,6 +20,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+log = logging.getLogger("edith.perception.detector")
 CONF_FLOOR = 0.10
 NMS_IOU = 0.45
 IOS_MERGE = 0.5
@@ -26,6 +28,8 @@ COCO_MAP: dict[int, str] = {0: "person", 2: "vehicle", 3: "vehicle", 5: "vehicle
                             6: "vehicle", 7: "vehicle"}
 COCO_MAP.update({i: "other" for i in range(14, 24)})  # bird … giraffe
 MODEL_PATH = Path(__file__).resolve().parents[3] / "models" / "yolox_tiny.onnx"
+ERROR_LOG_EVERY = 100        # log the first inference failure and every 100th after it (R2-5)
+ERROR_TOAST_AFTER = 5        # consecutive failures before the HUD gets a WARNING toast
 
 
 @dataclass
@@ -226,7 +230,9 @@ class FrameDetector:
         self.det, self.now_ms = det, now_ms
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="edith-yolox")
         self.jobs: dict[str, tuple[dict, Future]] = {}
-        self.errors = 0
+        self.errors = 0              # failed frames, all feeds
+        self.streak = 0              # consecutive failures (reset by a good frame)
+        self.last_error = ""
 
     def busy(self, asset_id: str) -> bool:
         return asset_id in self.jobs
@@ -248,10 +254,17 @@ class FrameDetector:
             return []
         del self.jobs[asset_id]
         try:
-            return [(job[0], job[1].result())]
-        except Exception:  # noqa: BLE001 - a failed frame is a skipped frame
+            dets = job[1].result()
+        except Exception as e:  # noqa: BLE001 - a failed frame is a skipped frame, not silent
             self.errors += 1
+            self.streak += 1
+            self.last_error = f"{type(e).__name__}: {e}"[:300]
+            if self.errors == 1 or self.errors % ERROR_LOG_EVERY == 0:
+                log.error("YOLOX inference failed on %s (%d failed frames): %s", asset_id,
+                          self.errors, self.last_error, exc_info=e)
             return []
+        self.streak = 0
+        return [(job[0], dets)]
 
     def close(self) -> None:
         self.pool.shutdown(wait=False, cancel_futures=True)

@@ -129,3 +129,16 @@ def test_merge_pass_refreshes_each_track_once(monkeypatch):
     f.update("D1", [k for ft in f.tracks.values() for a, k in ft.members.items()
                     if a == "D1"], [], 1500)
     assert len(f.live()) == 2 * n and len(calls) <= 2 * (2 * n)
+
+
+def test_geo_quality_switch_reports_the_old_tracks_lost():
+    """R2-9: a feed whose FrameMeta switches geo_quality mid-stream restarts its tracker; its
+    old tracks come back from that frame as `lost` (and leave fusion), not orphaned live."""
+    p = Perception(ORIGIN)
+    first, t = confirmed(p)
+    meta = {"frame_id": 99, "t_capture_ms": t + 500, "w": 1280, "h": 720,
+            "geo_quality": "pseudo"}
+    out = p.process("d1", meta, [])
+    assert [(o["track_id"], o["status"]) for o in out] == [(first["track_id"], "lost")]
+    assert p.tracks() == [] and not [f for f in p.fusion.tracks.values() if not f.lost]
+    assert p.feeds["d1"].cfg.geo_quality == "pseudo" and p.feeds["d1"].tracker.tracks == []

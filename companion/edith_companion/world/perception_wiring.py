@@ -118,7 +118,8 @@ class PerceptionLoop:
         self.alerted: dict[str, str] = {}          # track_id -> tier of its last alert
         self.human: dict[str, str] = {}            # track_id -> watched | marked | dismissed
         self.published: set[str] = set()           # tracks forwarded to TAK as contacts
-        self.stats = {"batches": 0, "processed": 0, "tracks": 0, "alerts": 0, "no_meta": 0}
+        self.stats = {"batches": 0, "processed": 0, "tracks": 0, "alerts": 0, "no_meta": 0,
+                      "detector_errors": 0}
         mode = detector or getattr(comp.cfg, "detector", "offload")
         self.fd = frame_detector
         if mode == "yolox" and self.fd is None:
@@ -231,9 +232,12 @@ class PerceptionLoop:
                 self._process(aid, meta, dets, now)
 
     def _poll_frames(self, aid: str, fs: FrameSource, now: int) -> None:
+        n_err = self.fd.errors
         for meta, dets in self.fd.poll(aid):
             self.stats["batches"] += 1
             self._process(aid, meta, dets, now)
+        if self.fd.errors > n_err:
+            self._detector_failed(aid, now)
         f = fs.latest
         if f is None or f.meta is None or self.fd.busy(aid) or \
                 self._submitted.get(aid) == f.frame_id:
@@ -241,6 +245,25 @@ class PerceptionLoop:
         if self.p.scheduler.due(aid, frame_ms(f.meta)):   # the scheduler gates inference
             self._submitted[aid] = f.frame_id
             self.fd.submit(aid, f.image, f.meta)
+
+    def _detector_failed(self, aid: str, now: int) -> None:
+        """R2-5: YOLOX failed on a frame (FrameDetector logs it). Counted in the stats
+        (`/healthz`); `perception.error` on the first failure, every 100th and when a streak
+        reaches `ERROR_TOAST_AFTER`, which also raises a WARNING toast on the HUD."""
+        from edith_companion.perception.detector import ERROR_LOG_EVERY, ERROR_TOAST_AFTER
+
+        fd, w = self.fd, self.c.world
+        self.stats["detector_errors"] = fd.errors
+        toast = fd.streak == ERROR_TOAST_AFTER
+        if fd.errors == 1 or fd.errors % ERROR_LOG_EVERY == 0 or toast:
+            self.c.bus.publish("perception.error", {"asset_id": aid, "n": fd.errors,
+                                                    "streak": fd.streak, "error": fd.last_error})
+        if toast:
+            a = w.assets.get(aid)
+            w.toast = {"text": f"{a.chip if a else aid} DETECTOR FAULT · NO DETECTIONS",
+                       "tier": "warning", "until_in_ms": 5_000}
+            w.toast_until_ms = now + 5_000
+            w.changed()
 
     def _process(self, aid: str, meta: dict, dets: list[dict], now: int) -> None:
         self.stats["processed"] += 1

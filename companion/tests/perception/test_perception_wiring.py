@@ -424,6 +424,34 @@ def test_companion_yolox_path_decodes_rtp_and_feeds_tracks(comp, monkeypatch):
     assert lp.p.tracks()
 
 
+class _BrokenYolox(_FakeYolox):
+    def infer(self, img):
+        raise RuntimeError("ORT: bad input shape")
+
+
+def test_yolox_inference_errors_are_logged_counted_and_surfaced(comp, caplog):
+    """R2-5: a model that fails on every frame is not silent: the failure is logged, counted
+    in the stats (`/healthz`), published as `perception.error`, and after repeated failures the
+    HUD gets a WARNING toast."""
+    fd = det.FrameDetector(det.TiledDetector(_BrokenYolox()), comp.clock.now_ms)
+    lp = PerceptionLoop(comp, ORIGIN, detector="yolox", frame_detector=fd)
+    try:
+        with caplog.at_level("ERROR"):
+            _stream_into(lp, comp)
+    finally:
+        fd.close()
+        for f in lp.fs.values():
+            f.close()
+        for o in lp.od.values():
+            o.close()
+    n = lp.stats["detector_errors"]
+    assert n >= det.ERROR_TOAST_AFTER and fd.errors == n and not lp.p.tracks()
+    assert "YOLOX inference failed" in caplog.text and "bad input shape" in caplog.text
+    errs = [m for t, m in comp.events if t == "perception.error"]
+    assert errs and errs[0]["asset_id"] == "drone1" and "bad input shape" in errs[0]["error"]
+    assert comp.world.toast["tier"] == "warning" and "DETECTOR" in comp.world.toast["text"]
+
+
 @pytest.mark.skipif(not det.MODEL_PATH.is_file(), reason="models/ not fetched")
 def test_real_yolox_tiny_on_a_synthetic_stream(comp, monkeypatch):
     seen = []

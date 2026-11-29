@@ -111,14 +111,14 @@ class Perception:
 
     def process(self, asset_id: str, meta: dict, dets: Iterable[dict],
                 frame: np.ndarray | None = None, t_ms: int | None = None) -> list[dict]:
-        feed = self._feed_for(asset_id, meta.get("geo_quality"))
         t = int(t_ms if t_ms is not None else frame_ms(meta))
+        feed, out = self._feed_for(asset_id, meta.get("geo_quality"), t)
         dets = list(dets)
         feed.last_t = max(t, feed.last_t or t)
         if feed.cfg.geo_quality == "pseudo":
-            out = self._process_pseudo(feed, meta, dets, frame, t)
+            out += self._process_pseudo(feed, meta, dets, frame, t)
         else:
-            out = self._process_metric(feed, meta, dets, t)
+            out += self._process_metric(feed, meta, dets, t)
         unconf = sum(1 for k in feed.tracker.tracks if not k.confirmed and k.last_ms == t)
         self.scheduler.note_result(asset_id, t, len(feed.tracker.tracks), unconf)
         return out
@@ -131,13 +131,16 @@ class Perception:
             if feed.last_t is None or now_ms - feed.last_t < SILENT_FEED_MS \
                     or not feed.tracker.tracks:
                 continue
-            feed.tracker.reset()
-            if feed.cfg.geo_quality == "pseudo":
-                out += self._pseudo_lost(feed)
-            else:
-                out += self._fuse(feed, now_ms, emit_live=False)
+            out += self._drop_tracks(feed, now_ms)
         self._forget(now_ms - FORGET_MS)
         return out
+
+    def _drop_tracks(self, feed: _Feed, t: int) -> list[dict]:
+        """Lose every track of ``feed`` now; returns them as ``lost`` dicts."""
+        feed.tracker.reset()
+        if feed.cfg.geo_quality == "pseudo":
+            return self._pseudo_lost(feed)
+        return self._fuse(feed, t, emit_live=False)
 
     def _forget(self, before_ms: int) -> None:
         old = {pid for pid, d in self._out.items()
@@ -150,14 +153,17 @@ class Perception:
             for pid in old & table.keys():
                 del table[pid]
 
-    def _feed_for(self, asset_id: str, quality: str | None) -> _Feed:
+    def _feed_for(self, asset_id: str, quality: str | None, t: int) -> tuple[_Feed, list[dict]]:
         """The feed, created on first sight; a FrameMeta ``geo_quality`` wins over its config
-        (a replayed feed describes itself, BACKLOG #7). A change restarts the feed's tracker."""
-        feed = self.feeds.get(asset_id)
+        (a replayed feed describes itself, BACKLOG #7). A change restarts the feed's tracker
+        and returns its old tracks as ``lost`` (R2-9)."""
+        feed, lost = self.feeds.get(asset_id), []
         if feed is None or (quality is not None and quality != feed.cfg.geo_quality):
+            if feed is not None:
+                lost = self._drop_tracks(feed, t)
             cfg = feed.cfg if feed is not None else FeedConfig(asset_id)
             self.add_feed(replace(cfg, geo_quality=quality or cfg.geo_quality))
-        return self.feeds[asset_id]
+        return self.feeds[asset_id], lost
 
     def _process_metric(self, feed: _Feed, meta: dict, dets: list[dict], t: int) -> list[dict]:
         pose = pose_from_meta(meta, self.origin)
