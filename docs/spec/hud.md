@@ -35,7 +35,7 @@ Normative detail for [PLAN.md §3.7](../PLAN.md#37-hud). Owner: WS-H (Alisha). W
 - Fit is checked by **measured width on the bundled TTF**, never by character count.
   - Card rows and banner row 3: ≤490 px at 20 px.
   - **Banner row 1 (C102): ≤470 px at 28 px**, with only the 32 px tier glyph reserved. Row 1 is composed on the glasses with the live clock, so fixtures alone cannot prove fit.
-  - **Banner row 2: ≤400 px at 20 px.** The `+N` queue indicator (≈80 px with its tier glyphs) sits at the right end of row 2.
+  - **Banner row 2: ≤400 px at 20 px.** The `+N` queue indicator (≤100 px with its tier glyphs: `+99` measures 99 px) sits at the right end of row 2, so row-2 text is fitted to ≤300 px.
   - **Alert `label` is an enum**, each value ≤160 px at 28 px [measured r3, Pillow on B612-Bold]: `PERSON` 111, `VEHICLE` 113, `GEOFENCE` 143, `TEAMMATE` 154, `D<n> LINK` 109, `TAK LINK` 123, `D<n> BATT` 116, `D<n> TASK` 113, and the flood label `<n> NEW` (111 at n=12). Kinds with no bearing (link, battery, task, TAK) render the label only.
   - The worst bearing tail is ` · 12 o'clock · ~950 m` (302 px; `~` is dropped at ≥1 km), so the worst row 1 is `TEAMMATE` + tail = 456 px.
   - **Tests:** D4 (Pillow) and D11 (Skia) both render every label × 12 clocks × {~50…~950 m in 50 m steps, 1.0…1.5 km in 0.1 km steps} and assert ≤470 px.
@@ -171,8 +171,9 @@ Tests and goldens: `companion/tests/{alerts,hud}/` (`EDITH_REGEN_GOLDENS=1` rege
 ### 10.1 Banner row-2 templates (the only strings in `Alert.row2`)
 
 Producers build row 2 with `edith_companion.alerts.row2`. Each template's worst case is
-≤320 px at 20 px (measured, B612-Bold), so text + the `+N ◆▲` queue (≤80 px) is ≤400 px (C102).
-`row2.SAMPLES` holds the worst cases for the D4 / D11 sweeps.
+≤300 px at 20 px (measured, B612-Bold), so text + the `+N ◆▲` queue (≤100 px) is ≤400 px (C102).
+`row2.SAMPLES` holds the worst cases for the D4 / D11 sweeps. Widths come from the one
+`hud/textfit.py` (max(advance, ink right edge)), which the D4 intent checks import too.
 
 | Kind | Template | Example |
 |---|---|---|
@@ -196,8 +197,17 @@ measured width and tail-ellipsized (`…`) if a producer overruns.
   offers `DETAILS · DISMISS`: `details` expands it back into the queue, `dismiss` dismisses (and
   suppresses) every member; `watch`/`mark` on a flood → NOOP + `SAY DETAILS`.
 - The 60 s budget (≤2 shown) delays CAUTION/ADVISORY in the queue; WARNING and re-shown
-  (pre-empted) alerts bypass it. Never-shown alerts do not expire (C100); producers retract
-  with `AlertEngine.clear(ref)`.
+  (pre-empted) alerts bypass it. Never-shown alerts do not expire (C100): an alert's TTL runs
+  from its first display, so an alert that waited in the queue still gets its full time on
+  the banner. Producers retract with `AlertEngine.clear(ref)`.
+- Producers re-offer a live ref on every update; the engine updates it in place (same
+  `alert_id`, created and expiry kept) and logs no new `alert.created`. An in-place escalation
+  to WARNING (a contact closing inside 150 m becomes `contact_close`) flashes it, takes it out
+  of a flood or a pending gesture undo, and invalidates an open card.
+- DISMISS suppression has one owner, the engine (L31): the 15 m same-class disc is centred
+  where the track was when the operator dismissed it, is sticky for the dismissed track id,
+  and gates CoT for tracks not yet published (`suppressed()`); already published tracks keep
+  their CoT updates and their deletes.
 - WATCH retires the banner and pins the alert (inset pinned); later bare responses with no
   banner displayed apply to the pinned alert (C109). MARK retires it; DISMISS retires,
   suppresses and unpins.
@@ -211,37 +221,63 @@ measured width and tail-ellipsized (`…`) if a producer overruns.
 - Mini-map: north-up ENU metres relative to the operator; entities beyond `map_range_m` are
   omitted (they keep their tape caret); priority self > alert subject > own drones > hostile >
   friends > marked > unknown > points; >12 symbols → 11 + clusters (cells of range/4).
-  Friend-associated and dismissed tracks are not drawn (C52). Track labels are `P`/`V`.
+  Friend-associated, dismissed and tentative (`new`) tracks are not drawn (C52). Track labels
+  are `P`/`V`; the operator's WATCH/MARK/DISMISS sets the track's status (`watched`, `marked`,
+  `dismissed`), which perception updates keep.
 - Inset: WATCH-pinned alert feed > displayed alert feed (with `video.crop/<alert_id>`) >
   `show D<n>` request > tasked drone feed; never without a feed. Night: request only, closed
   10 s after the request. Label `D1 · LIVE · 0.4s` / `D1 · FROZEN 3s` (>1 s old).
+  With video on, perception fills `WorldView.feeds` from each decoded drone feed (boxes:
+  confirmed tracks reprojected into the newest frame, C56) and streams the inset's feed as
+  `video.down/<asset>` JPEG 320×240 at ≤10 fps, plus one `video.crop/<alert_id>`.
 - Declutter: `min` drops unmarked unknowns, points, clusters and ADVISORY banners; `warn`
   keeps self, own drones and the WARNING subject, and only WARNING banners. The card, toasts,
   voice state and WARNINGs survive every level.
 
 ## 11. Glasses side: `hud-core` + `emulator-desktop` (D11)
 
-Code: `glasses/hud-core/` (KMP `commonMain` + `jvm`; D12 adds the android target) and
+Code: `glasses/hud-core/` (KMP `commonMain` + `jvm`; D12 adds the android target),
+`glasses/input-fsm/` + `glasses/hud-session/` (pure JVM, shared by the APK and the emulator) and
 `glasses/emulator-desktop/`. `HudRenderer.draw(DrawScope, HudState?, Live)` draws one 640×480 eye and
-returns the frame's text runs (for the lints) and what it contained (card / alert / inset) for
-`HudEventEmitter.onFrameDrawn` (C105). `HudStereoView` records the eye once into a `GraphicsLayer`
-and draws it into each slot (§8). `HudClient` is the Ktor WS client (`sys.hello` role `emulator` or
-`glasses`, `hud.state` in, `hud.event` / `input.event` / `head.pose` out, reconnect → re-emit).
+returns the frame's text runs (for the lints) and what it contained (card / alert / inset, plus the
+proposal held in the state) for `HudEventEmitter.onFrameDrawn` (C105). `HudStereoView` records the eye
+once into a `GraphicsLayer` and draws it into the `StereoCompositor` slots of the measured window
+(§8); it is the one stereo draw path of the APK and the emulator. `HudSession` + `CompanionLink`
+(OkHttp) are the WS client (`sys.hello` role `glasses` or `emulator`, `hud.state` in, `hud.event` /
+`input.event` / `voice.session.*` / `head.pose` out, `sys.ping` answered, reconnect → re-emit), and
+`InputFsm` (`input-fsm`, also used by the selftest's T6/T7 replay) classifies raw touches.
 
 ### 11.1 Glasses-side rendering rules (provisional, for Alisha's review with the goldens)
 
 - **Countdowns** run from receipt: remaining = `*_in_ms − (glasses-monotonic ms since the state arrived)`;
   the card bar is remaining / 10 s. Border flash uses `flash_until_ms − ts_ms` the same way.
-- **Banner area priority:** COMPANION LOST > toast (`until_in_ms` not expired) > card > undo > alert.
-  A toast therefore hides the card, and a hidden card is never `card_shown`.
+- **Banner area priority:** COMPANION LOST > card awaiting confirmation (`await_confirm` / `lockout`) >
+  toast (`until_in_ms` not expired) > card in a settled state (`sent`, `acked`, …) > undo > alert.
+  A toast never displaces a card that can still be confirmed (`TOO LOUD · TAP TO CONFIRM`, `NO ALERT`,
+  `REJECTED …` arrive while it is open; L28, C101). It goes to the **toast slot**: the text of the
+  bottom row (instead of the confirm hint while `voice.state=await_confirm`, else instead of the
+  transcript), 16 px in its tier colour. A settled card under a stop toast is not drawn and not
+  yet `card_shown`.
+- **`card_cleared`** is sent only when the proposal leaves `HudState` (or is replaced), never because
+  something local covers the card (COMPANION LOST, a toast). A card covered and drawn again is not
+  re-announced. `alert_cleared` still follows what is drawn (the card covers the banner, §6).
 - **Card headers by state:** `CONFIRM TASK` (+ bar + `Ns`), `SENT · <CALLSIGN>`, `ACK <CALLSIGN>` (ok green),
   `NO ACK — link` / `NOT SENT — timed out` (yellow), `CANCELLED`. The callsign is row A before ` →`.
   HudState has no ETA yet, so `SENT` shows no ETA.
 - **Confirm hint** (voice row, while `voice.state=await_confirm` and the card awaits): `◉` + the parts
   enabled in `confirm_with` (`say CONFIRM / CANCEL`, `hold 2 fingers`, `hold on phone`); `…` during
   lockout. The two-finger progress ring sits at the right end of that row.
-- **COMPANION LOST — LOCAL ONLY:** no `hud.state` / socket down → yellow banner line plus `last update Ns
-  ago`; the last state stays drawn, the voice row reads `VOICE OFFLINE`, and the card is not drawn.
+- **COMPANION LOST — LOCAL ONLY:** socket down, not provisioned, or connected without a valid `hud.state`
+  for 3 s (the companion heartbeats at 2 Hz) → yellow banner line, then the reason when known
+  (`NOT PROVISIONED`, `AUTH REFUSED · 4401 bad token`, `AUTH REFUSED · 4403 …`, `LINK <code> <why>`,
+  `BAD HUD.STATE · <error>`), then `last update Ns ago`. The last state stays drawn, the voice row
+  reads `VOICE OFFLINE`, and the card is not drawn. After 4401/4403 the glasses stop reconnecting
+  until re-provisioned; otherwise they retry at 0.25, 0.5, 1, 2 s, then every 2 s (±25% jitter).
+- **MIC ERR:** the microphone did not open → the voice row reads `MIC ERR` (yellow) and PTT sends no
+  `voice.session.start`.
+- **Debug overlay** (`debug=true`, bring-up only, never in a golden): up to 4 lines at 30,232–610,326
+  (input source, slop, hold, mic source, RTT, rejected states, the last FSM outputs). Logcat tags:
+  `edith.hud`, `edith.input` (every input and voice session), `edith.link`, `edith.mic`.
 - **HDG ±:** `heading_unc_deg > 10` → yellow `±N°` beside the tape box, and the caret band is hidden.
 - **DATA line** appears at `data_age_ms ≥ 10 s` (`DATA 45s`, then `DATA 2m`).
 - **Quiet hint:** `quiet` with no transcript → `QUIET · banners held` in the transcript slot.
@@ -259,7 +295,7 @@ outside the caret band; APL (persistent = state minus alert/card/toast/undo/inse
 full state ≤25%, night ≤8%); palette only (each ink pixel is a scaled palette token, ≤1% blend
 pixels; video excluded in day); stroke widths ≥2 px in source; no pointer modifiers; the C102 sweep
 (every label × 12 clocks × {50…950 m, 1.0…1.5 km} ≤470 px at 28 px, labels ≤160 px). `GoldenTest`
-renders 30 states × {eye, SBS} and diffs against `glasses/hud-core/src/test/resources/goldens/`
+renders 33 states × {eye, SBS} and diffs against `glasses/hud-core/src/test/resources/goldens/`
 (≤0.5% of pixels off by >16/255); `EDITH_REGEN_GOLDENS=1 ./edith glasses golden` rewrites them and
 `contact-sheet.png`. The golden task also writes `dist/hud-contact-sheet.png` (six key states) and
 `dist/hud-contact-sheet-all.png`.
@@ -274,8 +310,24 @@ renders 30 states × {eye, SBS} and diffs against `glasses/hud-core/src/test/res
   - `--replay FILE.jsonl [--out DIR] [--eye-only]`: no companion; each line is a HudState, a
     `hud.state` envelope or `{"state": …, "since_ms": n}`; writes `frame_NNNN.{eye,sbs}.png`.
     `h replay-goldens` replays the D3c goldens into `runs/hud/replay/`.
-- **Keys:** Space hold = PTT (`ptt_down{held_ms}` after 300 ms, `ptt_up` on release); `H` hold =
-  two-finger hold (`duration_ms`, progress ring); `T` tap, `D` double tap, `X` triple tap (STOP);
-  `[` / `]` slide back / fwd; PageDown / PageUp slide down / up; Backspace back; ←/→ head yaw ±5°
-  (`head.pose` 10 Hz, source `scripted`); `M` toggles SBS/mono. Every event carries
-  `ctx{proposal_id, alert_id}` from the state on screen.
+- The emulator runs the APK's `HudSession`, `CompanionLink` and `InputFsm` (role `emulator`, no mic:
+  PTT sends `voice.session.start|stop` without audio). Keys become raw touches for `InputFsm`, so
+  timing, `gesture_seq` and `ctx` (captured at the first DOWN from the last drawn frame, C101) are
+  the shipped code's.
+- **Keys:** Space hold = one pointer held (`ptt_down{held_ms}` after 300 ms, `ptt_up` on release);
+  `H` hold = two pointers held (`two_finger_hold{duration_ms}` on release, progress ring); `T` tap,
+  `D` double tap, `X` triple tap (STOP) as quick taps; `[` / `]` slide back / fwd and PageDown /
+  PageUp slide down / up as 120 px drags; Backspace back; ←/→ head yaw ±5° (`head.pose` 10 Hz,
+  source `scripted`); `M` toggles SBS/mono.
+
+### 11.4 Glasses input contract (GLS-2, GLS-3)
+
+- `voice.session.stop.reason` from the glasses: `up` (release, or a toggle tapped off), `key_up` (BT key)
+  and `cap` (8 s in every PTT mode; `max_press_ms`) end a press normally, and the utterance is used.
+  Every other reason aborts the press, and its audio must be dropped: `second_pointer`, `slide`,
+  `cancel` (ACTION_CANCEL), `redown`, `wear`, `pause`, `link` (socket lost), `key_lost` (a BT DOWN
+  >1 s after an unanswered DOWN), and `early_up` (a tick that ran before a queued UP opened PTT; the
+  UP's own time says it was a tap, and the tap is still classified). The glasses stop sending audio
+  at once and drop the pre-roll ring. `InputFsm.SUBMIT_REASONS` is the source of truth.
+- A press that gained a second finger after PTT opened never yields `two_finger_hold`.
+- A lost BT key-up is closed by the cap. Touch PTT is blocked only while a BT session is open.

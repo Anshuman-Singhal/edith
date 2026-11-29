@@ -106,3 +106,29 @@ def test_sub_threshold_clutter_never_starts_a_track():
         m = true_meta(k, k * 500)
         p.process("D1", m, g.detect(truth(k, k * 500, []), m))
     assert p.tracks() == []
+
+
+def test_clutter_projects_through_a_body_fixed_banked_gimbal():
+    """Clutter uses the frame's own gimbal mode and roll (shared edith_common.camera): the box
+    bottom-centre lands on the pixel the companion geolocates back to the clutter point."""
+    from edith_companion.perception.geo import locate, pose_from_meta
+
+    m = true_meta(0, 0)
+    m["gimbal"]["mode"] = "body_fixed"
+    m["pose_est"].update(roll_deg=15.0, pitch_deg=-5.0)
+    g = GtDetector(GtConfig(pd=1.0, bbox_noise_px=0.0, min_px_h=1.0, clutter=[
+        {"e": 10.0, "n": 30.0, "conf": 0.4, "cls": "person"}]), "D1", origin=ORIGIN)
+    (d,) = g.detect(truth(0, 0, []), m)
+    x, y, w, h = d["bbox_norm"]
+    fix = locate(pose_from_meta(m, ORIGIN), K, (x + w / 2) * 1280, (y + h) * 720)
+    assert fix is not None and abs(fix.e - 10.0) < 0.2 and abs(fix.n - 30.0) < 0.2
+
+
+def test_every_frame_is_sent_with_its_frame_id_even_when_empty():
+    from edith_companion.perception.offload import parse_datagram
+
+    g = GtDetector(GtConfig(pd=1.0, latency_ms=0), "D1", origin=ORIGIN)
+    sent = []
+    g._sock = type("S", (), {"sendto": lambda _s, b, _d: sent.append(b)})()
+    g.on_frame(truth(5, 0, []), true_meta(5, 0), now_ms=0)
+    assert [parse_datagram(b) for b in sent] == [(5, [])]

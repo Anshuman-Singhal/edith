@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import random
 
-from edith_common.geo import SCENARIO_ORIGIN, Origin, enu_to_lla, lla_to_enu
+from edith_common.geo import SCENARIO_ORIGIN, Origin, bearing_enu_deg, enu_to_lla, lla_to_enu
 from edith_common.px4 import encode as E
 from edith_common.px4 import modes as M
 from edith_common.px4.failsafe import DllFailsafe
@@ -30,6 +31,12 @@ DEFAULT_RATES_HZ = {"HEARTBEAT": 1.0, "GLOBAL_POSITION_INT": 10.0, "ATTITUDE": 1
 _MSGID_NAME = {"HEARTBEAT": 0, "SYS_STATUS": 1, "ATTITUDE": 30, "GLOBAL_POSITION_INT": 33,
                "EXTENDED_SYS_STATE": 245}
 LANDED_ON_GROUND, LANDED_IN_AIR, LANDED_TAKEOFF, LANDED_LANDING = 1, 2, 3, 4
+log = logging.getLogger("edith.sim.mock")
+
+
+def _int(x: float) -> int:
+    """MAVLink float param → int; NaN/inf → -1 (never a valid enum or index here)."""
+    return int(x) if math.isfinite(x) else -1
 
 
 class _Sink:
@@ -65,8 +72,9 @@ class MockVehicle:
         self.e, self.n = float(spawn[0]), float(spawn[1])
         self.u = 0.0  # m above home ground
         self.home = (self.e, self.n)
-        self.heading = 0.0  # deg true
-        self.v = 0.0  # horizontal speed along heading, m/s
+        self.heading = 0.0  # yaw, deg true
+        self.course = 0.0  # direction of horizontal motion, deg true (≠ heading in an orbit)
+        self.v = 0.0  # horizontal speed along course, m/s
         self.vu = 0.0
         self.armed = False
         self.landed = True
@@ -193,7 +201,7 @@ class MockVehicle:
         if d <= ARRIVE_M:
             self.e, self.n, self.v = te, tn, 0.0
             return True
-        self.heading = math.degrees(math.atan2(de, dn)) % 360.0
+        self.heading = self.course = bearing_enu_deg(de, dn)
         self.v = min(vmax, self.v + a * dt, math.sqrt(2.0 * a * d))
         step = min(self.v * dt, d)
         self.e += de / d * step
@@ -207,7 +215,7 @@ class MockVehicle:
         if self.v <= 0:
             return
         self.v = max(0.0, self.v - self.p["MPC_ACC_HOR"] * dt)
-        h = math.radians(self.heading)
+        h = math.radians(self.course)
         self.e += math.sin(h) * self.v * dt
         self.n += math.cos(h) * self.v * dt
 
@@ -302,10 +310,11 @@ class MockVehicle:
             if self._move_to(pe, pn, dt) or abs(d - r) <= 2.0:
                 o["on"], o["th"] = True, math.atan2(self.n - cn, self.e - ce)
             return
-        o["th"] += o["vel"] / r * dt
+        o["th"] += o["dir"] * o["vel"] / r * dt   # th: ENU angle from east (CCW positive)
         self.e, self.n = ce + r * math.cos(o["th"]), cn + r * math.sin(o["th"])
         self.v = o["vel"]
-        self.heading = math.degrees(math.atan2(ce - self.e, cn - self.n)) % 360.0
+        self.heading = bearing_enu_deg(ce - self.e, cn - self.n)      # yaw to centre
+        self.course = bearing_enu_deg(-o["dir"] * math.sin(o["th"]), o["dir"] * math.cos(o["th"]))
 
     def _step_rtl(self, dt: float) -> None:
         if self._rtl_phase == "climb":
@@ -340,7 +349,7 @@ class MockVehicle:
 
     def _telem_msg(self, name: str, t: float):
         tb = int((t - self.t0) * 1000) & 0xFFFFFFFF
-        h = math.radians(self.heading)
+        h = math.radians(self.course)
         if name == "HEARTBEAT":
             return self.heartbeat_msg()
         if name == "GLOBAL_POSITION_INT":
@@ -382,8 +391,15 @@ class MockVehicle:
         if tsys not in (0, self.sysid):
             return
         fn = getattr(self, f"_on_{typ.lower()}", None)
-        if fn is not None:
+        if fn is None:
+            return
+        try:
             fn(msg)
+        except Exception:  # one malformed message must not kill the vehicle's thread
+            log.exception("MockVehicle: %s handler failed", typ)
+            self._log("handler_error", msg=typ)
+            if typ in ("COMMAND_LONG", "COMMAND_INT"):
+                self._ack(msg, msg.command, E.RESULT_FAILED)
 
     def _ack(self, msg, command: int, result: int) -> None:
         self._log("ack", cmd=command, result=result)
@@ -416,7 +432,7 @@ class MockVehicle:
                 if r == ok:
                     self._set_armed(True, "cmd")
             else:
-                r = ok if (self.landed or int(p[1]) == 21196) else rej
+                r = ok if (self.landed or _int(p[1]) == 21196) else rej
                 if r == ok:
                     self._set_armed(False, "cmd")
         elif cmd == E.CMD_NAV_TAKEOFF:
@@ -440,12 +456,14 @@ class MockVehicle:
             if r == ok:
                 ce, cn = self.enu_of(lat, lon)
                 radius = abs(p[0]) if p[0] and not math.isnan(p[0]) else 50.0
+                cw = not (p[0] < 0)  # PX4: radius > 0 clockwise, < 0 counter-clockwise
                 vel = abs(p[1]) if p[1] and not math.isnan(p[1]) else self.p.get("orbit_vel_mps", 5)
                 self._user_mode(M.POSCTL_ORBIT)
                 self._orbit = {"e": ce, "n": cn, "r": radius, "vel": vel,
-                               "u": self._alt_u(z), "on": False, "th": 0.0}
+                               "u": self._alt_u(z), "on": False, "th": 0.0,
+                               "dir": -1.0 if cw else 1.0}
         elif cmd == E.CMD_DO_SET_MODE:
-            mode = M.encode_mode(int(p[1]), int(p[2]))
+            mode = M.encode_mode(_int(p[1]), _int(p[2]))
             if mode == M.AUTO_LOITER:
                 r = ok
                 self._user_mode(mode)
@@ -477,10 +495,10 @@ class MockVehicle:
                 self.in_air or self.mission[0].command == E.CMD_NAV_TAKEOFF)
             r = ok if can else rej
             if r == ok:
-                self._mi = max(0, int(p[0]))
+                self._mi = max(0, _int(p[0]))
                 self._user_mode(M.AUTO_MISSION)
         elif cmd == E.CMD_SET_MESSAGE_INTERVAL:
-            name = next((k for k, v in _MSGID_NAME.items() if v == int(p[0])), None)
+            name = next((k for k, v in _MSGID_NAME.items() if v == _int(p[0])), None)
             r = ok if name else rej
             if name:
                 us = p[1]

@@ -39,7 +39,6 @@ class Pli:
     course_deg: float
     speed_mps: float
     ts_ms: int
-    is_self: bool = False
 
 
 @dataclass
@@ -125,7 +124,3 @@ class FriendlyAssociator:
 
     def on_track_lost(self, track_id: int) -> None:
         self._assoc.pop(track_id, None)
-
-    def current(self, track_id: int) -> str | None:
-        a = self._assoc.get(track_id)
-        return a.uid if a else None

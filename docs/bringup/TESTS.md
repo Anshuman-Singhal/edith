@@ -38,9 +38,11 @@ One checklist line per check; the threshold is in bold. The generator attaches e
 - **T5** L-only glyph only in the left eye, R-only only in the right; all 4 corner marks visible; right-eye offset recorded (**±10 px** max)
 - **T5** Janky frames **≤5%** at 30 fps (APK FrameMetrics and `bringup.sh` `gfxinfo`)
 - **T6** Each gesture **≥19/20**; keycodes and the "natural mode" slide direction recorded (`t6_raw.jsonl`)
+- **T6** The HUD's InputFsm replay of each prompt's raw touches recorded per slop (`per_gesture[].fsm`, GLS-11); informational, it picks `touch_slop_px`
 - **T7** Raw triple-tap event sequence logged: **3** triple-taps in `t7_raw.jsonl` (step `triple_tap`)
 - **T7** DOWN → first captured audio frame p95 **≤100 ms** (cold path; TESTS.md definition)
 - **T7** **0** confirm-class false triggers in 5 min of normal wear
+- **T7** The HUD's InputFsm replay per step recorded (`fsm_per_step`): holds → `ptt_down`; wear → no `two_finger_hold` / `triple_tap` (informational)
 - **T8** N/E/S/W error **≤15°** each vs. a phone compass after figure-8; drift **≤5°** in 5 min still
 - **T9** Rate and channels as requested; wearer − bystander **≥10 dB**; quiet WER **≤10%** (offline, `./edith glasses score-voice`)
 - **T10** 720p: every 10 s window **≥10 fps** for 5 min; **0** camera session errors; 640×480 recorded

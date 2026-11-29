@@ -16,7 +16,8 @@ import java.io.File
  * T6 touch: for each gesture, prompt 20 trials; count classified gestures (hits = equal to the
  * prompt). Logs every raw MotionEvent, KeyEvent and classified gesture to t6_raw.jsonl, records
  * keycodes and input devices seen, the raw x-direction of SLIDE FORWARD, and any system
- * "natural mode" settings found (the SDK says slide direction follows it).
+ * "natural mode" settings found (the SDK says slide direction follows it). Each prompt's raw
+ * touches are also replayed through the HUD's InputFsm for a few slops (`per_gesture[].fsm`, GLS-11).
  */
 class T6Touch(ctx: SelfTestActivity) : Screen(ctx, "T6", "Touch") {
     private val prompts = listOf(
@@ -41,6 +42,7 @@ class T6Touch(ctx: SelfTestActivity) : Screen(ctx, "T6", "Touch") {
     private val devices = sortedSetOf<String>()
     private var downX: Float? = null
     private val slideDx = mutableListOf<Float>()
+    private val fsm = FsmTap(ctx)
 
     override fun intro() = listOf(
         "10 gestures × $trials trials each. Do each one $trials times, at a normal pace.",
@@ -63,6 +65,8 @@ class T6Touch(ctx: SelfTestActivity) : Screen(ctx, "T6", "Touch") {
         raw = File(ctx.runDir, "t6_raw.jsonl").bufferedWriter()
         r.metrics["natural_mode_settings"] = naturalModeSettings()
         r.metrics["trials"] = trials
+        r.metrics["fsm_replay_config"] = fsm.config()
+        fsm.take()
         lastEvent = SystemClock.uptimeMillis()
         tick()
     }
@@ -80,6 +84,7 @@ class T6Touch(ctx: SelfTestActivity) : Screen(ctx, "T6", "Touch") {
         devices += "${e.deviceId}:${e.deviceName}:src=0x${e.source.toString(16)}"
         log(mapOf("k" to "touch", "prompt" to prompts[p].first.wire, "t" to e.tMonoMs, "et" to e.eventTimeMs, "a" to e.action,
             "n" to e.pointerCount, "x" to e.x, "y" to e.y, "dev" to e.deviceId))
+        fsm.add(e)
         if (e.action == "ACTION_DOWN") downX = e.x
         if (e.action == "ACTION_UP" && prompts[p].first == Gesture.SLIDE_FORWARD) downX?.let { slideDx += e.x - it }
     }
@@ -105,7 +110,8 @@ class T6Touch(ctx: SelfTestActivity) : Screen(ctx, "T6", "Touch") {
     }
 
     private fun advance(why: String) {
-        summary += mapOf("gesture" to prompts[p].first.wire, "trials" to trials, "detected" to detections, "hits" to hits, "end" to why)
+        summary += mapOf("gesture" to prompts[p].first.wire, "trials" to trials, "detected" to detections, "hits" to hits, "end" to why,
+            "fsm" to fsm.take())   // what the HUD's InputFsm made of the same touches (GLS-11)
         val r = result ?: return
         r.metrics["per_gesture"] = summary.toList(); r.metrics["confusion"] = confusion
         save()

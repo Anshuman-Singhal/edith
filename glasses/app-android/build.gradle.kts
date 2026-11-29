@@ -1,7 +1,8 @@
 // :app-android — the E.D.I.T.H. HUD app (D12, PLAN §3.8). Flavors: `rayneo` (Mercury SDK host;
 // only when the local repo exists, C44) and `generic` (any Android phone; dev and CI).
-// Pure-Kotlin logic (InputFsm, PTT pre-roll, heading fusion, compositor, link) lives in
-// edith.app.core and is unit-tested on the JVM; Robolectric (sdk 31) covers the activity.
+// Pure-Kotlin logic (InputFsm, PTT pre-roll, heading fusion, compositor, link) lives in the
+// :input-fsm and :hud-session JVM modules (edith.app.core), shared with the desktop emulator and
+// unit-tested there; Robolectric (sdk 31) covers the activity.
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -49,8 +50,7 @@ fun gitRev(): String = try {
 } catch (_: Exception) { "unknown" }
 
 dependencies {
-    implementation(project(":hud-core"))
-    implementation(project(":platform-api"))
+    implementation(project(":hud-session"))
     implementation(project(":platform-generic"))
     if (hasRayneoSdk) "rayneoImplementation"(project(":platform-rayneo"))
     implementation(libs.okhttp)
@@ -60,7 +60,6 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
-    testImplementation(libs.okhttp.mockwebserver)
 }
 
 tasks.withType<Test>().configureEach {

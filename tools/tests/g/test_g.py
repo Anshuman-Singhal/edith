@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
 import struct
 import subprocess
 import sys
@@ -130,6 +131,30 @@ def test_bringup_dry_run_hud_provisions_ws_and_token(tmp_path):
     assert doc["package"] == g.HUD_PKG and doc["ok"] is True
     prov = next(s for s in doc["steps"] if s["id"] == "provision")
     assert prov["status"] == "pass" and "ws://192.0.2.10:7400/v1/ws" in prov["detail"]
+
+
+def test_bringup_hud_extra_overrides_persist_across_provisioning(tmp_path):
+    """GLS-10: --extra k=v reaches `am start` and is re-sent on every later --hud (e.g. after a reinstall)."""
+    env = {**os.environ, "EDITH_HUD_OVERRIDES": str(tmp_path / "ov.json")}
+
+    def run(*extra):
+        out = tmp_path / "hud.json"
+        p = subprocess.run(["bash", str(ROOT / "tools/bringup.sh"), "--dry-run", "--hud", "--token", "tk", "--out", str(out),
+                            *[a for kv in extra for a in ("--extra", kv)]], capture_output=True, text=True, cwd=ROOT, env=env)
+        return p, (json.loads(out.read_text()) if out.is_file() else None)
+
+    p, doc = run("touch_slop_px=30", "slide_axes=xy", "pose_remap=-y,x")
+    assert p.returncode == 0, p.stdout + p.stderr
+    cmd = doc["provisioning"]["command"]
+    assert "--es touch_slop_px 30" in cmd and "--es slide_axes xy" in cmd and "--es pose_remap -y,x" in cmd
+    assert json.loads((tmp_path / "ov.json").read_text()) == {"pose_remap": "-y,x", "slide_axes": "xy", "touch_slop_px": "30"}
+    p, doc = run()                                            # a later provisioning (reinstall) re-sends them
+    assert "--es touch_slop_px 30" in doc["provisioning"]["command"]
+    p, doc = run("slide_axes=")                               # k= drops one
+    assert "slide_axes" not in doc["provisioning"]["command"] and "touch_slop_px 30" in doc["provisioning"]["command"]
+    assert "tk" not in (tmp_path / "ov.json").read_text()     # the token is never saved
+    p, _ = run("token=leak")
+    assert p.returncode != 0
 
 
 def test_merge_sums_keeps_selftest_and_replaces_hud_lines():

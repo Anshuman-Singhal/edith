@@ -81,6 +81,11 @@ object GoldenStates {
             Golden("28_fixture_confirm_card", fixture("confirm_card")),
             Golden("29_fixture_night_warn_inset", fixture("night_warn_inset"), inset),
             Golden("30_three_drones_chips", idle.copy(assets = idle.assets + idle.assets[0].copy(asset_id = "drone3", chip = "D3")), persistent = true),
+            // GLS-1: a toast over a card awaiting confirmation goes to the toast slot (hint row); the card stays.
+            Golden("31_card_toast_too_loud", card.copy(toast = ToastView("TOO LOUD · TAP TO CONFIRM", Tier.CAUTION, 2000))),
+            // GLS-4: why the companion is lost; a mic that failed to open.
+            Golden("32_companion_lost_auth", idle, Live(connected = false, sinceStateMs = 6000, linkNote = "AUTH REFUSED · 4401 bad token")),
+            Golden("33_mic_error", idle.copy(voice = Voice(VoiceState.IDLE)), Live(micError = "AudioRecord init failed")),
         )
     }
 

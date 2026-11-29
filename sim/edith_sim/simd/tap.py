@@ -11,6 +11,7 @@ import math
 import socket
 from collections.abc import Callable
 
+from edith_common.geo import wrap360
 from edith_common.ports import port
 from pymavlink.dialects.v20 import common as mavlink
 
@@ -74,7 +75,7 @@ class MavTap:
                 continue
             if self._gpi is not None:
                 g, a = self._gpi, self._att
-                yaw = math.degrees(a.yaw) % 360 if a is not None else (g.hdg / 100.0 if g.hdg != 65535 else 0.0)
+                yaw = wrap360(math.degrees(a.yaw)) if a is not None else (g.hdg / 100.0 if g.hdg != 65535 else 0.0)
                 self.hist.add(Pose(t_sim, g.lat / 1e7, g.lon / 1e7, g.alt / 1000.0,
                                    g.relative_alt / 1000.0,
                                    math.degrees(a.roll) if a is not None else 0.0,

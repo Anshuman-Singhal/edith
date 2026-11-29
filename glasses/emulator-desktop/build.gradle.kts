@@ -24,7 +24,7 @@ java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaV
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 
 dependencies {
-    implementation(project(":hud-core"))
+    implementation(project(":hud-session"))   // the APK's session, link and InputFsm (S1)
     implementation("org.jetbrains.compose.desktop:desktop-jvm-$composeTarget:$composeVersion")
     testImplementation(kotlin("test-junit"))
     testImplementation(libs.junit)

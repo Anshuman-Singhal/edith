@@ -68,16 +68,45 @@ class HudActivityTest {
         assertEquals("tok-2", prefs.getString("token", null))
     }
 
+    /** GLS-8: the hello's display is the measured window from the first connection on, not a guess. */
+    @Test fun helloCarriesTheActivityWindowBeforeTheFirstFrame() {
+        val a = Robolectric.buildActivity(HudActivity::class.java, intent().putExtra("eyes", "auto")).create().get()
+        val c = a.session.composition
+        assertTrue("composition measured in onCreate", c != null)
+        assertEquals(1280, c!!.winW); assertEquals(480, c.winH)
+        assertTrue(a.session.helloEnvelope(), a.session.helloEnvelope().contains("\"win_w\":1280"))
+    }
+
+    /** GLS-14: selftest key fallbacks (DEL/ESC = double tap, ENTER = tap) do nothing on the HUD unless key_gestures=true. */
+    @Test fun keyFallbackGesturesAreIgnoredByDefault() {
+        val a = Robolectric.buildActivity(HudActivity::class.java, intent()).setup().get()
+        val sent = mutableListOf<String>()
+        a.session.transport = object : edith.app.core.Transport {
+            override val connected = true
+            override fun sendText(s: String): Boolean { sent += s; return true }
+            override fun sendBinary(b: ByteArray) = true
+        }
+        a.onGesture(edith.platform.GestureEvent(edith.platform.Gesture.DOUBLE_TAP, SystemClock.uptimeMillis(), "key", "KEYCODE_DEL"))
+        assertTrue(sent.none { it.contains("double_tap") })
+        a.session.reconfigure(a.session.cfg.copy(keyGestures = true))
+        a.onGesture(edith.platform.GestureEvent(edith.platform.Gesture.DOUBLE_TAP, SystemClock.uptimeMillis(), "key", "KEYCODE_DEL"))
+        assertTrue(sent.any { it.contains("double_tap") })
+    }
+
     @Test fun pauseReleasesMicAndTurnsVoiceModeOff() {
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         val ctl = Robolectric.buildActivity(HudActivity::class.java, intent().putExtra("ptt", "hold")).setup()
         val a = ctl.get()
         val t = SystemClock.uptimeMillis()
         a.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 100f, 100f, 0))   // single-pointer DOWN arms the mic
-        assertTrue("mic opened on DOWN: ${a.mic.lastError}", a.mic.isOpen)
-        assertEquals("audio_source_record=voice_recognition", a.mic.lastAudioParam)
+        assertTrue("mic requested on DOWN", a.mic.isOpen)
+        a.mic.awaitIdle()
+        assertEquals("AudioRecord work runs off the UI thread (GLS-5)", "edith-mic-ctl", a.mic.workerThread)
+        assertEquals("mic opened: ${a.mic.error}", "audio_source_record=voice_recognition", a.mic.lastAudioParam)
+        assertEquals("VOICE_RECOGNITION", a.mic.source)
         ctl.pause()
         assertFalse(a.mic.isOpen)
+        a.mic.awaitIdle()
         assertEquals("audio_source_record=off", a.mic.lastAudioParam)
         assertFalse(a.session.fsm.pttOpen)
         ctl.stop().destroy()

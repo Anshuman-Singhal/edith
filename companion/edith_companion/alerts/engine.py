@@ -24,8 +24,10 @@ Rules implemented here:
 - Tier wins outright; within a tier a newcomer pre-empts only if it scores ≥ +0.2 and the
   current alert has been shown ≥3 s (`ranker.preempts`). Pre-empted alerts go back to the queue.
 - DISMISS suppresses the track plus a 15 m same-class disc for 10 min; a later alert passes
-  only if its tier escalates or its range closed ≥30% (C10, C99). `suppressed()` exposes the
-  disc test for CoT gating.
+  only if its tier escalates or its range closed ≥30% (C10, C99). The engine is the one owner
+  of this suppression (L31): the disc is centred where the track was at dismiss time (its
+  producer re-offers every update, which keeps the entry's position and range current) and is
+  sticky for the dismissed track id. `suppressed()` exposes the disc test for CoT gating.
 - Flood: more than 3 new alerts of one tier within 10 s collapse into one `<n> NEW` alert;
   later arrivals within 10 s of the last join are added. WARNINGs never collapse (each is shown
   on its own). `details` on a flood expands it back into the queue; `dismiss` dismisses all.
@@ -38,8 +40,12 @@ Rules implemented here:
   by `alert_cleared`), else to the alert WATCH pinned, else NOOP + `NO ALERT`.
 - Gesture dismiss: refused on WARNING (`gesture_dismiss=false`); otherwise the alert is held
   for 3 s with `DISMISSED · slide back to undo`, then committed; `slide_back` restores it.
-- Friend-associated tracks are never alerted (I8). Alerts never shown do not expire (C100);
-  producers retract them with `clear(ref)`.
+- Friend-associated tracks are never alerted (I8). Alerts never shown do not expire (C100): an
+  alert's TTL (`expires_ms − created_ms`) runs from its first display; producers retract
+  alerts with `clear(ref)`.
+- Re-offering a live ref updates it in place (same alert_id, created/expiry kept). An
+  escalation to WARNING flashes it, takes it out of a flood or a pending gesture undo, and
+  invalidates an open card.
 """
 
 from __future__ import annotations
@@ -94,6 +100,8 @@ class Effects:
     invalidate_card: bool = False
     shown: str | None = None
     suppressed: bool = False
+    alert_id: str | None = None     # offer: the live alert that now carries this ref
+    created: bool = False           # offer: a new alert (not an in-place update)
 
 
 @dataclass(frozen=True)
@@ -189,19 +197,17 @@ class AlertEngine:
         key = ref_key(alert.ref)
         existing = self._find(key)
         if existing is not None:
-            old_rank = TIER_RANK[existing.alert.tier]
-            existing.alert = alert.model_copy(update={"alert_id": existing.alert.alert_id})
-            existing.cls, existing.pos = cls or existing.cls, pos or existing.pos
-            if TIER_RANK[alert.tier] > old_rank and existing.alert.alert_id == self._current:
-                existing.flash_at = now_ms
+            self._update(existing, alert, cls, pos, now_ms, eff)
             self._select(now_ms, eff)
             return eff
         if self._pinned is not None and self._pinned.key == key:
             if TIER_RANK[alert.tier] <= TIER_RANK[self._pinned.alert.tier]:
-                self._pinned.alert = alert.model_copy(
-                    update={"alert_id": self._pinned.alert.alert_id})
+                self._pinned.alert = self._keep_ids(self._pinned.alert, alert)
+                self._pinned.cls, self._pinned.pos = cls or self._pinned.cls, pos or self._pinned.pos
+                eff.alert_id = self._pinned.alert.alert_id
                 return eff
         entry = _Entry(alert=alert, cls=cls, pos=pos)
+        eff.alert_id, eff.created = alert.alert_id, True
         if alert.tier != "warning" and self._join_flood(entry, now_ms):
             self._select(now_ms, eff)
             return eff
@@ -210,6 +216,47 @@ class AlertEngine:
             self._maybe_collapse(entry, now_ms)
         self._select(now_ms, eff)
         return eff
+
+    def has(self, ref: AlertRef) -> bool:
+        """Is an alert for `ref` live (banner, queue, flood, pending undo or WATCH pin)?"""
+        key = ref_key(ref)
+        return self._find(key) is not None or (self._pinned is not None
+                                                and self._pinned.key == key)
+
+    @staticmethod
+    def _keep_ids(old: Alert, new: Alert) -> Alert:
+        return new.model_copy(update={"alert_id": old.alert_id, "created_ms": old.created_ms,
+                                      "expires_ms": old.expires_ms})
+
+    def _update(self, e: _Entry, alert: Alert, cls, pos, now_ms: int, eff: Effects) -> None:
+        old_rank = TIER_RANK[e.alert.tier]
+        e.alert = self._keep_ids(e.alert, alert)
+        e.cls, e.pos = cls or e.cls, pos or e.pos
+        aid = eff.alert_id = e.alert.alert_id
+        if TIER_RANK[alert.tier] <= old_rank:
+            return
+        if aid == self._current:
+            e.flash_at = now_ms
+        if alert.tier != "warning":
+            return
+        if aid not in self._live:            # flood member or pending undo: stands on its own
+            if self._undo is not None and self._undo[0] is e:
+                self._undo, self._toast = None, None
+            self._detach_member(e)
+            e.expanded = True
+            self._live[aid] = e
+        if self._card_open and aid == self._current:
+            eff.invalidate_card = True
+            self._card_open = False
+
+    def _detach_member(self, m: _Entry) -> None:
+        for fid, f in list(self._live.items()):
+            if f.members is not None and m in f.members:
+                f.members.remove(m)
+                if not f.members:
+                    self._retire(fid)
+                else:
+                    f.alert = self._flood_alert(f.alert.tier, f.members, fid)
 
     def clear(self, ref: AlertRef, now_ms: int) -> Effects:
         """Retract the alert for `ref` (link restored, track lost, task done)."""
@@ -441,6 +488,8 @@ class AlertEngine:
         if not e.shown_once:
             self._shown_log.append(now_ms)
             e.shown_once = True
+            a = e.alert          # the TTL runs from first display (C100, PER-5)
+            e.alert = a.model_copy(update={"expires_ms": now_ms + a.expires_ms - a.created_ms})
         self._current = e.alert.alert_id
         eff.shown = e.alert.alert_id
         if self._card_open and e.alert.tier == "warning":

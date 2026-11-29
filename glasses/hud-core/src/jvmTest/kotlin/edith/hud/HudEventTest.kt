@@ -37,12 +37,55 @@ class HudEventTest {
         assertTrue(events.all { it.ts_ms > 1_000L })
     }
 
-    @Test fun cardHiddenByToastIsNeverShown() {
-        val covered = card.copy(toast = ToastView("ALL HOLD", Tier.CAUTION, 2000))
+    /** GLS-1: a toast never displaces a card awaiting confirmation; it goes to the toast slot, and no card_cleared is sent. */
+    @Test fun toastOverAVisibleCardKeepsTheCardAndEmitsNoCardCleared() {
+        frame(card)
+        events.clear()
+        val loud = card.copy(toast = ToastView("TOO LOUD · TAP TO CONFIRM", Tier.CAUTION, 2000))
+        val (_, fc) = HudJvm.renderEye(loud, Live(), emitter)
+        assertEquals("p-0001", fc.cardRef, "the card is still drawn")
+        assertTrue(fc.runs.any { it.region == Region.HINT && it.text == "TOO LOUD · TAP TO CONFIRM" }, fc.runs.map { it.text }.toString())
+        assertTrue(fc.runs.none { it.region == Region.BANNER && it.text.startsWith("TOO LOUD") })
+        assertTrue(events.isEmpty(), kinds().toString())
+        // NO ALERT (card open), REJECTED …: same rule, also when voice is not awaiting (transcript slot)
+        val (_, fc2) = HudJvm.renderEye(card.copy(voice = Voice(VoiceState.PROCESSING), toast = ToastView("NO ALERT (card open)", Tier.ADVISORY, 2000)), Live(), emitter)
+        assertEquals("p-0001", fc2.cardRef)
+        assertTrue(fc2.runs.any { it.region == Region.TRANSCRIPT && it.text == "NO ALERT (card open)" })
+        assertTrue(events.isEmpty(), kinds().toString())
+    }
+
+    /** GLS-1: card_cleared means the companion removed the card from HudState, never local occlusion. */
+    @Test fun cardClearedOnlyWhenTheProposalLeavesTheState() {
+        frame(card)
+        events.clear()
+        frame(card, Live(connected = false, sinceStateMs = 4000))               // COMPANION LOST covers it
+        assertTrue(events.none { it.kind == HudEventKind.CARD_CLEARED }, kinds().toString())
+        frame(card)
+        assertTrue(events.none { it.kind == HudEventKind.CARD_SHOWN }, "still announced: ${kinds()}")
+        frame(alertOnly)
+        assertEquals(1, events.count { it.kind == HudEventKind.CARD_CLEARED })
+    }
+
+    /** A card that is no longer awaiting (sent/acked) may sit under a stop toast; it is announced when it is drawn. */
+    @Test fun settledCardHiddenByToastIsNotShownUntilDrawn() {
+        val covered = card.copy(proposal = card.proposal!!.copy(state = ProposalState.ACKED), toast = ToastView("ALL HOLD", Tier.CAUTION, 2000))
         frame(covered)
         assertTrue(events.none { it.kind == HudEventKind.CARD_SHOWN })
         frame(covered, Live(sinceStateMs = 2500)) // toast expired locally → card drawn now
         assertEquals(1, events.count { it.kind == HudEventKind.CARD_SHOWN })
+    }
+
+    /** GLS-4: the COMPANION LOST line says why, a mic failure shows MIC ERR, and the debug overlay draws its lines. */
+    @Test fun diagnosticsAreDrawn() {
+        val idle = GoldenStates.companion("01_idle_landed")
+        val (_, lost) = HudJvm.renderEye(idle, Live(connected = false, sinceStateMs = 6000, linkNote = "AUTH REFUSED · 4401 bad token"))
+        assertTrue(lost.runs.any { it.region == Region.BANNER && it.text.startsWith("AUTH REFUSED · 4401") }, lost.runs.map { it.text }.toString())
+        val (_, never) = HudJvm.renderEye(null, Live(connected = false, linkNote = "NOT PROVISIONED"))
+        assertTrue(never.runs.any { it.text == "NOT PROVISIONED" })
+        val (_, mic) = HudJvm.renderEye(idle, Live(micError = "AudioRecord init failed"))
+        assertTrue(mic.runs.any { it.region == Region.VOICE && it.text == "MIC ERR" })
+        val (_, dbg) = HudJvm.renderEye(idle, Live(debug = listOf("input raw slop 15 hold 300", "fsm tap ptt_down ptt_up")))
+        assertEquals(listOf("input raw slop 15 hold 300", "fsm tap ptt_down ptt_up"), dbg.runs.filter { it.region == Region.DEBUG }.map { it.text })
     }
 
     @Test fun insetOpenClose() {
@@ -51,11 +94,15 @@ class HudEventTest {
         assertEquals(listOf("alert_shown:al-0001", "inset_open:${c.inset!!.stream}", "inset_close:${c.inset.stream}"), kinds())
     }
 
+    /** What StereoCompositor gives for a 2:1+ window (CompositorTest in :hud-session checks it for 1280×480). */
+    private fun sbsSlots(sz: androidx.compose.ui.geometry.Size) =
+        listOf(Slot(0f, 0f, 1f, 640, 480), Slot(sz.width / 2, 0f, 1f, 640, 480))
+
     /** The GraphicsLayer stereo path (emulator / app) draws the same pixels as the headless SBS and emits from its draw pass. */
     @Test fun stereoViewViaGraphicsLayer() {
         val st = mutableStateOf<HudState?>(card)
         val scene = ImageComposeScene(1280, 480, Density(1f)) {
-            HudStereoView(HudJvm.renderer, st.value, Live(), sbs = true, emitter = emitter)
+            HudStereoView(HudJvm.renderer, { sz -> StereoFrame(st.value, Live(), sbsSlots(sz)) }, emitter::onFrameDrawn)
         }
         val img = scene.render().let { org.jetbrains.skia.Bitmap.makeFromImage(it) }
         scene.close()

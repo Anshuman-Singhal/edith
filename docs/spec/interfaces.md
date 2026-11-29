@@ -182,7 +182,7 @@ All test fixtures take `--port-base N` (default 0) added to every port so parall
 - **Retraction (C53, C99).**
   - DISMISS of a published machine track emits a delete within 1 s.
   - Loss deletes only **unmarked** `how=m-f` tracks. A track with `how=h-e` (MARKed) is never auto-deleted: on loss it is re-sent once as a last-known position (remarks `LKP <DTG>`) and keeps its 900 s stale.
-  - ATAK-CIV handling of `t-x-d-d` is UNVERIFIED (week-1 LAN check); the fallback re-sends the uid with `stale = now`.
+  - ATAK-CIV handling of `t-x-d-d` is UNVERIFIED (week-1 LAN check); the fallback (`delete_fallback_stale_now`) also re-sends the last event with `stale = time = now` (provenance `retract`, which the guard allows for track types only when already stale).
 - **Dismiss disc gates CoT (C99).** The DISMISS suppression disc (15 m, same class, 10 min) also blocks CoT publication, so a dismissed object re-acquired under a new `track_id` is not re-published.
 - **Friendly association (C52, C98).** Tracks with `assoc_friend_uid` are never published.
 - **Sim markings (C55).** Every sim-sourced event's `remarks` starts with `EXERCISE`.
@@ -195,6 +195,6 @@ All test fixtures take `--port-base N` (default 0) added to every port so parall
 |---|---|---|---|
 | `mesh-emu` (CI, sim, headless default) | companion → router `t-x-c-t` 1 Hz through linkshaper `tak` | no inbound packet (pong or CoT) for 3 s | any inbound packet |
 | `tcp` (OTS / fake router) | `t-x-c-t` every 3 s | 2 consecutive missed `t-x-c-t-r` (OTS support UNVERIFIED) | a reply arrives |
-| `mesh` (field multicast) | none possible | no inbound CoT from any peer for 12 s (config) | any peer CoT |
+| `mesh` (field multicast) | the self PLI (sent even while `lost`: it is the beacon, so two EDITH units with no ATAK find each other) | no inbound CoT from any peer for 12 s (config) | any peer CoT |
 
-While `lost`, every outbound event goes to the SQLite outbox. PLI is compacted to the latest per uid, and track and alert events keep their original `time`. On recovery the outbox sends, in order: (1) every event sent during the `lost_after + 2 s` before detection (it may have been dropped unseen); (2) the queue; (3) the latest state of every live track, including MARKed LKPs (C99). Events whose `stale` has passed are dropped. CoT is idempotent on uid + time, so duplicates are harmless. Tests assert on the fake router's received log, never on the sender.
+While `lost`, every outbound event goes to the SQLite outbox (`$EDITH_RUN_DIR/tak_outbox.sqlite`, WAL; in-memory without a run dir). PLI is compacted to the latest per uid, and track and alert events keep their original `time`. The outbox survives a companion restart (rows already stale at open are dropped) and is capped (20 000 rows; the oldest machine `m-f` track rows go first). On recovery the outbox sends, in order: (1) every event sent during the `lost_after + 2 s` before detection (it may have been dropped unseen); (2) the queue; (3) the latest state of every live track, including MARKed LKPs (C99). Events whose `stale` has passed are dropped. **Every flushed event is re-checked against the current track state and the scope guard**: nothing describing a track that became friend-associated, dismissed or retracted while queued is sent; its delete keeps its place in the queue (after the updates it retracts, before any later undo). CoT is idempotent on uid + time, so duplicates are harmless. Tests assert on the fake router's received log, never on the sender.
