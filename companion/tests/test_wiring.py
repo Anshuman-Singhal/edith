@@ -380,3 +380,22 @@ def test_audio_stop_from_an_aborted_press_on_a_non_active_session(tmp_path, monk
             await comp.stop()
 
     run(go())
+
+
+def test_companion_stop_is_exception_safe(tmp_path, monkeypatch):
+    """RUN-1: a part that fails to stop never leaves the gateway or the event log open."""
+    comp = _bare_companion(tmp_path, monkeypatch)
+
+    async def boom():
+        raise RuntimeError("safety stop bug")
+
+    async def go():
+        await comp.start()
+        comp.safety.stop = boom
+        await comp.stop()
+        return comp.gateway._runners
+
+    runners = asyncio.run(go())
+    assert comp.eventlog._f.closed and all(r.server is None for r in runners)
+    rows = (tmp_path / "events.jsonl").read_text()
+    assert "companion.stopped" in rows and "safety stop bug" in rows

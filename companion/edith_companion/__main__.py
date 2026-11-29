@@ -146,17 +146,25 @@ class Companion:
                             assets=[a.asset_id for a in self.cfg.assets])
 
     async def stop(self) -> None:
-        if self.safety is not None:
-            await self.safety.stop()
-        if self.perception is not None:
-            await self.perception.stop()
-        for a in self.adapters.values():
-            await a.close()
-        if self.tak is not None:
-            await self.tak.stop()
-        await self.gateway.stop()
-        self.eventlog.write("companion.stopped")
-        self.eventlog.close()
+        """Stop every part; one failing part never leaves the others (sockets, the gateway, the
+        event log) running or unflushed (RUN-1)."""
+        steps = [("safety", self.safety and self.safety.stop),
+                 ("perception", self.perception and self.perception.stop),
+                 *((f"adapter {k}", a.close) for k, a in self.adapters.items()),
+                 ("tak", self.tak and self.tak.stop), ("gateway", self.gateway.stop)]
+        failed = []
+        for name, stop in steps:
+            if not stop:
+                continue
+            try:
+                await stop()
+            except Exception as e:  # noqa: BLE001 - keep stopping the rest
+                log.exception("stopping %s failed", name)
+                failed.append(f"{name}: {e!r}"[:200])
+        try:
+            self.eventlog.write("companion.stopped", errors=failed)
+        finally:
+            self.eventlog.close()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

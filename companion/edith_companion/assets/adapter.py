@@ -36,6 +36,7 @@ from pymavlink.dialects.v20 import common as mavlink
 from edith_companion.assets.link import LOST, OK, LinkMonitor
 from edith_companion.assets.outbound import OutboundGate
 from edith_companion.assets.px4 import E, M, plan_search
+from edith_companion.bus import supervised
 
 __all__ = ["AssetAdapter", "CommandFailed", "ConfigureAborted", "UdpIn"]
 
@@ -142,8 +143,9 @@ class AssetAdapter:
         loop = asyncio.get_running_loop()
         _, self.proto = await loop.create_datagram_endpoint(
             lambda: UdpIn(self._on_bytes), local_addr=(self.cfg.host, self.cfg.udpin_port()))
-        self._bg.append(asyncio.create_task(self._heartbeat_loop(), name=f"{self.asset_id}.hb"))
-        self._bg.append(asyncio.create_task(self._link_loop(), name=f"{self.asset_id}.link"))
+        for name, fn in ((f"{self.asset_id}.hb", self._heartbeat_loop),
+                         (f"{self.asset_id}.link", self._link_loop)):   # RUN-1: restart on error
+            self._bg.append(asyncio.create_task(supervised(name, fn, bus=self.bus), name=name))
         if timeout_s:
             await asyncio.wait_for(self._heard_hb.wait(), timeout_s)  # wall seconds
 
@@ -163,6 +165,7 @@ class AssetAdapter:
             await self.clock.asleep(1.0 / self.heartbeat_hz)
 
     async def _link_loop(self) -> None:
+        last_cd: int | None = None
         while True:
             t = self.now_s()
             ch = self.link.update(t)
@@ -173,6 +176,15 @@ class AssetAdapter:
                 self._pub("asset.link", {"asset_id": self.asset_id, "state": new,
                                          "prev": prev, "t_ms": self.clock.now_ms()})
                 self._pub_state()
+            cd = self.link.dll_countdown_s(t)
+            # Nothing arrives during a jam, so nothing else republishes the state: tick the
+            # DLL countdown once per whole sim second (dry run F1; panel and HUD read it).
+            if cd is not None and self.armed and self.in_air() and int(cd) != last_cd:
+                if last_cd is not None:
+                    self._pub_state()
+                last_cd = int(cd)
+            elif cd is None:
+                last_cd = None
             await self.clock.asleep(min(0.1, self.link.next_transition_s(t)))
 
     # ------------------------------------------------------------------ io
