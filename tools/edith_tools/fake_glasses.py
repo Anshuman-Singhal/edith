@@ -11,8 +11,10 @@ Satisfies `edith_sim.runner.GlassesPort`:
     fg.touch("triple_tap")
     await fg.flush(); await fg.close()
 
-`say`/`touch` are synchronous (they enqueue in order; safe from the loop thread or any other
-thread); a writer task sends them in order. Every received `HudState` is recorded in
+`say`/`touch`/`enqueue` are synchronous (they enqueue in order; safe from the loop thread or
+any other thread); a writer task sends them in order. `send_binary` sends a binary frame (audio)
+now. Once the companion goes away (`closed`, with the reason in `error`) every send raises
+`ConnectionError` and `flush()` raises instead of blocking. Every received `HudState` is recorded in
 `states`. `hud.event` follows the hud-core rule (C105, C101): `card_shown` once per proposal
 when a state first contains it (re-emitted after reconnect), `card_cleared` on removal;
 `alert_cleared` while a card covers the banner and `alert_shown` again when it closes.
@@ -56,6 +58,8 @@ class FakeGlasses:
         self.hello = None
         self.t_connect = self.t_hello = self.t_snapshot = None  # monotonic wall s
         self.close_code: int | None = None
+        self.closed = False
+        self.error: str | None = None
         self._card_cbs: list[Callable[[str], None]] = []
         self._alert_cbs: list[Callable[[str], None]] = []
         self._shown_card: str | None = None
@@ -81,11 +85,11 @@ class FakeGlasses:
         """-> the voice session id."""
         sid = f"vs-{uuid.uuid4().hex[:12]}"
         g = next(self._gseq)
-        self._enqueue("input.event", {"kind": "ptt_down", "gesture_seq": g, "pointer_count": 1,
-                                      "held_ms": 300, "ctx": self.ctx()})
-        self._enqueue("voice.session.start", {"session_id": sid, "trigger": "text"})
-        self._enqueue("voice.text", {"session_id": sid, "text": text})
-        self._enqueue("input.event", {"kind": "ptt_up", "gesture_seq": g, "pointer_count": 1})
+        self.enqueue("input.event", {"kind": "ptt_down", "gesture_seq": g, "pointer_count": 1,
+                                     "held_ms": 300, "ctx": self.ctx()})
+        self.enqueue("voice.session.start", {"session_id": sid, "trigger": "text"})
+        self.enqueue("voice.text", {"session_id": sid, "text": text})
+        self.enqueue("input.event", {"kind": "ptt_up", "gesture_seq": g, "pointer_count": 1})
         return sid
 
     def touch(self, kind: str, duration_ms: int | None = None) -> None:
@@ -97,7 +101,7 @@ class FakeGlasses:
             body["held_ms"] = 300
         if kind in ("ptt_down", "bt_ptt_down", "two_finger_hold"):
             body["ctx"] = self.ctx()
-        self._enqueue("input.event", body)
+        self.enqueue("input.event", body)
 
     # ------------------------------------------------------------------ helpers
     @property
@@ -117,10 +121,13 @@ class FakeGlasses:
         return [e.type if e.type != "input.event" else f"input.{e.body.kind}"
                 for e in self.sent]
 
-    def _enqueue(self, type_: str, body: dict) -> None:
-        env = envelope.make(type_, body, src=self.src, clock=self.clock)
+    def enqueue(self, type_: str, body: dict) -> None:
+        """Queue one envelope for the writer (in order). Raises `ConnectionError` once closed."""
         if self._loop is None or self._q is None:
-            raise RuntimeError("FakeGlasses not connected")
+            raise ConnectionError("FakeGlasses not connected")
+        if self.closed:
+            raise ConnectionError(f"companion connection closed ({self.error})")
+        env = envelope.make(type_, body, src=self.src, clock=self.clock)
         if threading.get_ident() == self._loop_thread:
             self._q.put_nowait(env)
         else:
@@ -149,18 +156,45 @@ class FakeGlasses:
         await self._ws.send_str(env.model_dump_json())
         self.sent.append(env)
 
+    async def send_binary(self, data: bytes) -> None:
+        """Send one binary frame (`binframe.pack`) now, after nothing else queued is awaited."""
+        if self.closed or self._ws is None:
+            raise ConnectionError(f"companion connection closed ({self.error})")
+        try:
+            await self._ws.send_bytes(data)
+        except Exception as e:  # noqa: BLE001 - any transport error means the link is gone
+            self._mark_closed(f"send failed: {e!r}")
+            raise ConnectionError(self.error) from e
+
+    def _mark_closed(self, why: str) -> None:
+        if not self.closed:
+            self.closed, self.error = True, why
+        q = self._q
+        while q is not None and not q.empty():          # unblock flush(): nothing will send
+            q.get_nowait()
+            q.task_done()
+        self._first_state.set()
+        self._new_state.set()
+
     async def _writer(self) -> None:
         assert self._q is not None
         while True:
             env = await self._q.get()
             try:
-                await self._send_now(env)
+                if not self.closed:
+                    await self._send_now(env)
+            except Exception as e:  # noqa: BLE001 - the WS is gone; report, never hang
+                self._mark_closed(f"send failed: {e!r}")
             finally:
                 self._q.task_done()
 
-    async def flush(self) -> None:
-        if self._q is not None:
-            await self._q.join()
+    async def flush(self, timeout_s: float = 5.0) -> None:
+        """Wait until everything queued is sent. Raises `ConnectionError` if the companion
+        connection is (or becomes) closed, `TimeoutError` after `timeout_s`."""
+        if self._q is not None and not self.closed:
+            await asyncio.wait_for(self._q.join(), timeout_s)
+        if self.closed:
+            raise ConnectionError(f"companion connection closed ({self.error})")
 
     async def wait_state(self, pred: Callable[[HudState], bool], timeout_s: float = 5.0,
                          include_existing: bool = False) -> HudState:
@@ -182,25 +216,33 @@ class FakeGlasses:
 
     async def _reader(self) -> None:
         assert self._ws is not None
-        async for msg in self._ws:
-            if msg.type != aiohttp.WSMsgType.TEXT:
-                continue
-            env = envelope.parse(msg.data)
-            self.received.append(env)
-            if env.type == "sys.hello":
-                self.hello = env.body
-                self.t_hello = time.monotonic()
-            elif env.type == "sys.ping":
-                t = self.clock.now_ms()
-                self._enqueue("sys.pong", {"t0_ms": env.body.t0_ms, "t1_ms": t, "t2_ms": t})
-            elif env.type == "hud.state":
-                self._on_state(env.body)
+        why = "companion closed the WebSocket"
+        try:
+            async for msg in self._ws:
+                if msg.type != aiohttp.WSMsgType.TEXT:
+                    continue
+                try:
+                    env = envelope.parse(msg.data)
+                except Exception as e:  # noqa: BLE001 - one bad frame is skipped, not fatal
+                    self.error = f"bad frame skipped: {e!r}"
+                    continue
+                self.received.append(env)
+                if env.type == "sys.hello":
+                    self.hello = env.body
+                    self.t_hello = time.monotonic()
+                elif env.type == "sys.ping":
+                    t = self.clock.now_ms()
+                    self.enqueue("sys.pong", {"t0_ms": env.body.t0_ms, "t1_ms": t, "t2_ms": t})
+                elif env.type == "hud.state":
+                    self._on_state(env.body)
+        except Exception as e:  # noqa: BLE001 - any reader failure closes this client
+            why = f"reader failed: {e!r}"
         self.close_code = self._ws.close_code
-        self._first_state.set()  # unblock connect() on refusal
+        self._mark_closed(f"{why} (close code {self.close_code})")  # also unblocks connect()
 
     def _emit(self, kind: str, ref: str) -> None:
         self.events.append((kind, ref))
-        self._enqueue("hud.event", {"kind": kind, "ref": ref, "ts_ms": self.clock.now_ms()})
+        self.enqueue("hud.event", {"kind": kind, "ref": ref, "ts_ms": self.clock.now_ms()})
 
     def _on_state(self, st: HudState) -> None:
         self.states.append(st)
@@ -232,7 +274,7 @@ class FakeGlasses:
 
     async def close(self) -> None:
         with contextlib.suppress(Exception):
-            await asyncio.wait_for(self.flush(), 1.0)
+            await self.flush(1.0)
         for t in self._tasks:
             t.cancel()
         for t in self._tasks:

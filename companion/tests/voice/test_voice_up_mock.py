@@ -14,14 +14,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import random
 import time
 import urllib.request
 from pathlib import Path
 
 import pytest
 import yaml
-from edith_common.ports import port
+from edith_common.ports import port, random_base
 from edith_companion.voice import models, synth
 from edith_companion.voice.replay import ReplayClient
 
@@ -112,7 +111,7 @@ async def _scout(c: ReplayClient, tts, run_dir: Path):
 def test_wav_to_mock_dispatch(tmp_path, tts, monkeypatch):
     from edith_tools.supervisor import Supervisor, build_parser, validate
 
-    base = random.randrange(70, 600) * 100
+    base = random_base()
     monkeypatch.setenv("EDITH_ASR", "preload")
     a = validate(build_parser().parse_args([
         "--headless", "--scenario", str(_scenario(tmp_path)), "--n-assets", "2", "--tak", "off",

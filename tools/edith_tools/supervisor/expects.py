@@ -15,35 +15,22 @@ their arrival after the window count as flushed (`enqueued_min` is checked again
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-__all__ = ["Evaluator", "Result", "evaluate_run"]
+from edith_common.io import body as _b
+from edith_common.io import read_jsonl
+
+__all__ = ["Evaluator", "Result", "evaluate_run", "loop_latencies"]
 
 ANCHOR_KEYS = {"after", "during", "global", "within_s", "id"}
 
 
 def _jsonl(p: Path) -> list[dict]:
-    if not p.exists():
-        return []
-    out = []
-    for ln in p.read_text(errors="replace").split("\n"):
-        ln = ln.strip()
-        if ln:
-            try:
-                out.append(json.loads(ln))
-            except json.JSONDecodeError:
-                continue
-    return out
-
-
-def _b(rec: dict) -> dict:
-    b = rec.get("body", rec)
-    return b if isinstance(b, dict) else rec
+    return read_jsonl(p, complete_only=False)
 
 
 def _iso_ms(s: str | None) -> float | None:
@@ -65,15 +52,14 @@ class Result:
 
 class Evaluator:
     def __init__(self, run_dir: Path, t0_ns: int, fired: dict[str, float], end_s: float,
-                 relay_t0_ns: int | None = None, companion_id: str = "companion-01") -> None:
+                 companion_id: str = "companion-01") -> None:
         d = Path(run_dir)
         self.t0_ms = t0_ns / 1e6
         self.fired, self.end = dict(fired), end_s
         self.ev = [dict(r, _t=(r["t_ms"] - self.t0_ms) / 1000) for r in _jsonl(d / "events.jsonl")
                    if "t_ms" in r]
         self.gt = _jsonl(d / "gt_events.jsonl")
-        off = ((relay_t0_ns or t0_ns) - t0_ns) / 1e9
-        self.wire = [dict(r, _t=r["t_sim_ms"] / 1000 + off)
+        self.wire = [dict(r, _t=r["t_sim_ms"] / 1000)  # the relay's t0 is T0
                      for r in _jsonl(d / "mavlink_wire.jsonl")]
         self.cot = [dict(r, _t=(r["t_ms"] - self.t0_ms) / 1000)
                     for r in _jsonl(d / "cot_router.jsonl") if "t_ms" in r]
@@ -401,10 +387,43 @@ class Evaluator:
         return out
 
 
-def evaluate_run(run_dir: Path, t0_ns: int, fired: dict, end_s: float, expects: list[dict],
-                 relay_t0_ns: int | None = None) -> dict:
-    ev = Evaluator(run_dir, t0_ns, fired, end_s, relay_t0_ns)
+def evaluate_run(run_dir: Path, t0_ns: int, fired: dict, end_s: float,
+                 expects: list[dict]) -> dict:
+    ev = Evaluator(run_dir, t0_ns, fired, end_s)
     res = ev.evaluate(expects)
     return {"passed": sum(r.ok for r in res), "failed": sum(not r.ok for r in res),
             "results": [{"i": r.idx, "ok": r.ok, "expect": r.expect, "detail": r.detail}
                         for r in res]}
+
+
+def _stats(xs: list[float]) -> dict:
+    xs = sorted(xs)
+    if not xs:
+        return {"n": 0}
+    return {"n": len(xs), "p50_ms": round(xs[len(xs) // 2], 1), "max_ms": round(xs[-1], 1)}
+
+
+def loop_latencies(run_dir: Path) -> dict:
+    """PLAN D6 loop latencies from `events.jsonl`, in ScaledClock ms (sim ms; wall = sim/speed):
+    `final_to_outcome` (voice.final received → its voice outcome), `proposal_to_card_shown`
+    (proposal created → the glasses' `card_shown`), `confirm_to_dispatch` (confirmed →
+    dispatched, the gate re-check and the send)."""
+    ev = _jsonl(Path(run_dir) / "events.jsonl")
+    final = {_b(r).get("session_id"): _b(r).get("t_recv_ms") for r in ev
+             if r.get("kind") == "voice.final"}
+    outcome, created, shown, confirmed, dispatched = [], {}, {}, {}, {}
+    for r in ev:
+        k, b = r.get("kind"), _b(r)
+        if k == "safety.voice.outcome" and final.get(b.get("session_id")) is not None:
+            outcome.append(b["ts_ms"] - final[b["session_id"]])
+        elif k == "safety.proposal.transition":
+            ts = {"proposed": created, "confirmed": confirmed, "dispatched": dispatched}
+            if b.get("to") in ts and b.get("ts_ms") is not None:
+                ts[b["to"]].setdefault(b.get("proposal_id"), b["ts_ms"])
+        elif k == "glasses.hud.event" and _b(b).get("kind") == "card_shown":
+            shown.setdefault(_b(b).get("ref"), b.get("t_recv_ms") or r["t_ms"])
+    return {"final_to_outcome": _stats(outcome),
+            "proposal_to_card_shown": _stats([shown[p] - t for p, t in created.items()
+                                              if p in shown]),
+            "confirm_to_dispatch": _stats([dispatched[p] - t for p, t in confirmed.items()
+                                           if p in dispatched])}

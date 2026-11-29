@@ -5,8 +5,10 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
   "pydantic>=2.13,<3",
   "jsonschema>=4.26,<5",
+  "referencing",
   "pymap3d>=3.2,<4",
   "mgrs>=1.7,<2",
+  "pyyaml>=6",
 ]
 
 [build-system]

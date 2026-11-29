@@ -3,19 +3,13 @@
 from __future__ import annotations
 
 import os
+import socket
 import subprocess
 from pathlib import Path
 
+from edith_common.paths import repo_root
 
-def repo_root() -> Path:
-    env = os.environ.get("EDITH_ROOT")
-    if env:
-        return Path(env).resolve()
-    p = Path(__file__).resolve()
-    for parent in p.parents:
-        if (parent / "edith").is_file() and (parent / "pyproject.toml").is_file():
-            return parent
-    return Path.cwd()
+__all__ = ["android_home", "lan_ips", "repo_root", "run", "run_retry_429"]
 
 
 def android_home() -> Path | None:
@@ -29,6 +23,29 @@ def android_home() -> Path | None:
         if p.is_dir():
             return p
     return None
+
+
+def lan_ips() -> list[str]:
+    """This machine's LAN IPv4 addresses, best first (the route to a private/public address;
+    nothing is sent), or ["127.0.0.1"]."""
+    ips: list[str] = []
+    for probe in ("10.255.255.255", "192.168.255.255", "8.8.8.8"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect((probe, 1))
+                ip = s.getsockname()[0]
+        except OSError:
+            continue
+        if ip and not ip.startswith("127.") and ip not in ips:
+            ips.append(ip)
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip not in ips and not ip.startswith("127."):
+                ips.append(ip)
+    except OSError:
+        pass
+    return ips or ["127.0.0.1"]
 
 
 def run(cmd: list[str], cwd: Path | None = None, env: dict | None = None) -> int:

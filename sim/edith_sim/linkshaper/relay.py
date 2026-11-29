@@ -31,9 +31,11 @@ def _udp(bind: int | None = None) -> socket.socket:
 
 class Relay:
     def __init__(self, shaper: Shaper, clock: ScaledClock, assets: dict[str, int],
-                 tak: bool = True, base: int | None = None) -> None:
+                 tak: bool = True, base: int | None = None, t0_ns: int | None = None) -> None:
+        """`t0_ns`: sim time 0 (the supervisor passes its scenario T0, so the wire log's
+        `t_sim_ms` is scenario time); default: now."""
         self.shaper, self.clock = shaper, clock
-        self._t0 = clock.now_ns()
+        self._t0 = clock.now_ns() if t0_ns is None else int(t0_ns)
         self.sel = selectors.DefaultSelector()
         self.socks: list[socket.socket] = []
         self._q: list[tuple[float, int, socket.socket, tuple, bytes]] = []

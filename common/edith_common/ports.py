@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import os
+import random
 
-__all__ = ["PORTS", "PER_INSTANCE", "TAK_MCAST_GROUP", "port", "port_base"]
+__all__ = ["PORTS", "PER_INSTANCE", "TAK_MCAST_GROUP", "MAX_BASE", "port", "port_base",
+           "random_base"]
 
 WS = 7400                  # TCP/WS companion /v1/ws
 HTTP = 7401                # TCP/HTTP companion /healthz /metrics god-view /ui/touch
@@ -53,6 +55,8 @@ PER_INSTANCE = frozenset(
      "frame_meta", "detections"}
 )
 MAX_INSTANCES = 10  # per-instance ranges are 10 wide before they would overlap a neighbour
+MAX_BASE = 65535 - max(PORTS.values()) - MAX_INSTANCES  # every port(name, i, base) fits
+_EPHEMERAL_LO = 32768  # Linux ephemeral range starts here; random test bases stay below it
 
 
 def port_base() -> int:
@@ -71,4 +75,15 @@ def port(name: str, i: int = 0, base: int | None = None) -> int:
             raise ValueError(f"port {name!r} is not per-instance")
         if not 0 <= i < MAX_INSTANCES:
             raise ValueError(f"instance {i} out of range 0..{MAX_INSTANCES - 1}")
-    return p + i + (port_base() if base is None else base)
+    b = port_base() if base is None else base
+    if not 0 <= b <= MAX_BASE:
+        raise ValueError(f"EDITH_PORT_BASE {b} pushes {name} to {p + i + b}: the base must be "
+                         f"0..{MAX_BASE} so every port stays <= 65535")
+    return p + i + b
+
+
+def random_base(rng: random.Random | None = None) -> int:
+    """A random port base for a test run: a multiple of 100 >= 1000 whose highest port stays
+    below the Linux ephemeral range (so an outgoing connection never holds one of ours)."""
+    hi = min(MAX_BASE, _EPHEMERAL_LO - 1 - max(PORTS.values()) - MAX_INSTANCES)
+    return (rng or random).randrange(1000, hi + 1, 100)

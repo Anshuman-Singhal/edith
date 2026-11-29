@@ -5,14 +5,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
-import random
 import time
 
 import pytest
 from _tak_helpers import make_track
 from edith_common.clock import ScaledClock
 from edith_common.models import Feedback
+from edith_common.ports import random_base
 from edith_companion.tak import TakConfig, TakService, cot
 from edith_companion.tak import events as E
 from edith_companion.tak.transports import MeshTransport
@@ -24,7 +23,7 @@ log = logging.getLogger(__name__)
 
 @pytest.fixture
 def base(monkeypatch):
-    b = random.randrange(2000, 40000, 50) + (os.getpid() % 50)
+    b = random_base()
     monkeypatch.setenv("EDITH_PORT_BASE", str(b))
     return b
 

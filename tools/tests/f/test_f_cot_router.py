@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-import random
 import time
 
 from edith_common.clock import ScaledClock
+from edith_common.ports import random_base
 from edith_companion.tak import cot
 from edith_companion.tak import events as E
 from edith_tools.cot_router import CotRouter
@@ -22,7 +22,7 @@ class _Rx(asyncio.DatagramProtocol):
 
 
 def test_router_udp_fanout_pong_log_and_tcp(tmp_path):
-    base = random.randrange(2000, 40000, 50)
+    base = random_base()
 
     async def main():
         clock = ScaledClock(time.time_ns(), 4.0)
