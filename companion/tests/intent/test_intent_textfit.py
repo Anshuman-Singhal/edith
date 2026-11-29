@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from edith_companion.intent import interpret
-from edith_companion.intent.resolver import resolve
 from edith_companion.hud.textfit import (
     ALERT_LABELS_BEARING,
     ALERT_LABELS_PLAIN,
@@ -22,6 +20,8 @@ from edith_companion.hud.textfit import (
     queue_suffix_px,
     width_px,
 )
+from edith_companion.intent import interpret
+from edith_companion.intent.resolver import resolve
 from intent_fixtures import load_jsonl, parse_ctx, resolve_ctx
 
 pytestmark = pytest.mark.skipif(

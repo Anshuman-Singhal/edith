@@ -264,6 +264,7 @@ class FrameSource:
         self.latest: Frame | None = None
         self.pending: list[Frame] = []
         self.frames_out = 0
+        self.bad = 0                 # malformed sidecar datagrams (counted, never raised)
         self.rtp_sock = self.meta_sock = None
         if bind:
             self.rtp_sock = _udp(host, port("rtp_video", instance))
@@ -304,7 +305,10 @@ class FrameSource:
                     data = sock.recv(65535)
                 except BlockingIOError:
                     break
-                fn(data)
+                try:
+                    fn(data)
+                except (ValueError, KeyError, TypeError):   # one bad datagram, not the tick
+                    self.bad += 1
         return self.latest
 
     def close(self) -> None:

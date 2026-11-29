@@ -51,6 +51,7 @@ class World:
     version: int = 0
     homes: dict[str, tuple[float, float]] = field(default_factory=dict)
     alerts: dict[str, Any] = field(default_factory=dict)  # alert_id -> Alert (offered)
+    feeds: tuple = ()                  # hud.FeedView per drone with decoded video (perception)
 
     # ---- safety.ports.WorldView (D3b)
     def asset(self, asset_id: str) -> AssetState | None:

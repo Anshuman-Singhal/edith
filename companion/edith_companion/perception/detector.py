@@ -11,6 +11,8 @@ from __future__ import annotations
 import hashlib
 import itertools
 import time
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +25,7 @@ IOS_MERGE = 0.5
 COCO_MAP: dict[int, str] = {0: "person", 2: "vehicle", 3: "vehicle", 5: "vehicle",
                             6: "vehicle", 7: "vehicle"}
 COCO_MAP.update({i: "other" for i in range(14, 24)})  # bird … giraffe
+MODEL_PATH = Path(__file__).resolve().parents[3] / "models" / "yolox_tiny.onnx"
 
 
 @dataclass
@@ -167,9 +170,16 @@ class TiledDetector:
         for i, (x, y, tw, th) in enumerate(self.tiles):
             for d in self.model.infer(bgr[y:y + th, x:x + tw]):
                 allx.append(RawDet(d.x1 + x, d.y1 + y, d.x2 + x, d.y2 + y, d.conf, d.cls, i))
-        out = merge_tiles(allx)
+        out = [d for d in merge_tiles(allx) if self._clip(d)]
         self.last_ms = (time.perf_counter() - t0) * 1000
         return out
+
+    def _clip(self, d: RawDet) -> bool:
+        """Clip to the frame (YOLOX boxes overhang the edges and the letterbox pad); False if
+        nothing is left, so every Detection's bbox_norm is inside [0, 1] (PER-10)."""
+        d.x1, d.x2 = min(max(d.x1, 0.0), self.w), min(max(d.x2, 0.0), self.w)
+        d.y1, d.y2 = min(max(d.y1, 0.0), self.h), min(max(d.y2, 0.0), self.h)
+        return d.area > 0
 
     @property
     def tile_scale(self) -> float:
@@ -195,3 +205,53 @@ class TiledDetector:
                           "t_start_ms": t_start_ms, "t_end_ms": t_end_ms},
             })
         return out
+
+
+def load_companion_detector(path: str | Path | None = None) -> TiledDetector:
+    """The `--detector yolox` model (PLAN §3.5 companion default): YOLOX-Tiny, tiled. Raises a
+    clear error at startup when the model has not been fetched."""
+    p = Path(path) if path else MODEL_PATH
+    if not p.is_file():
+        raise FileNotFoundError(f"--detector yolox needs {p} (run ./edith fetch models)")
+    return TiledDetector(YoloxOnnx(p))
+
+
+class FrameDetector:
+    """Companion-side detection on decoded drone frames: tiled YOLOX in one worker thread (about
+    250 ms per 1280×720 frame on one core), never on the asyncio loop. ``submit`` one frame per
+    feed when the scheduler says a frame is due (a feed still busy is skipped); ``poll`` hands
+    back finished ``(meta, [Detection])`` batches on the caller's thread."""
+
+    def __init__(self, det: TiledDetector, now_ms: Callable[[], int]):
+        self.det, self.now_ms = det, now_ms
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="edith-yolox")
+        self.jobs: dict[str, tuple[dict, Future]] = {}
+        self.errors = 0
+
+    def busy(self, asset_id: str) -> bool:
+        return asset_id in self.jobs
+
+    def submit(self, asset_id: str, image: np.ndarray, meta: dict) -> bool:
+        if asset_id in self.jobs:
+            return False
+        self.jobs[asset_id] = (meta, self.pool.submit(self._run, asset_id, image, meta))
+        return True
+
+    def _run(self, asset_id: str, image: np.ndarray, meta: dict) -> list[dict]:
+        t0 = self.now_ms()
+        raw = self.det.detect(image)
+        return self.det.to_detections(raw, meta, t0, self.now_ms(), f"yx-{asset_id}")
+
+    def poll(self, asset_id: str) -> list[tuple[dict, list[dict]]]:
+        job = self.jobs.get(asset_id)
+        if job is None or not job[1].done():
+            return []
+        del self.jobs[asset_id]
+        try:
+            return [(job[0], job[1].result())]
+        except Exception:  # noqa: BLE001 - a failed frame is a skipped frame
+            self.errors += 1
+            return []
+
+    def close(self) -> None:
+        self.pool.shutdown(wait=False, cancel_futures=True)

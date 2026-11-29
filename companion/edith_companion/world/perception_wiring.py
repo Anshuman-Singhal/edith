@@ -1,18 +1,38 @@
 """Perception wiring (WS-E D8 ⇄ D3a/D6; docs/requests/e.md).
 
 Per feed: `FrameSource(bind=True)` takes the FrameMeta sidecar (5700+i; RTP 5600+i when video
-is on) and `OffloadDetector` takes `[Detection]` on 5800+i (gt_detector / P3 offload). Each
-detection batch is joined to its FrameMeta by `frame_id`, gated by `scheduler.due`, and run
-through `Perception.process`. For every returned track:
+is on). Detections come from `OffloadDetector` on 5800+i (gt_detector / P3 offload; the
+default) or, with `detector="yolox"`, from tiled YOLOX-Tiny on the decoded frames in a worker
+thread (`perception.detector.FrameDetector`). Each batch is joined to its FrameMeta by
+`frame_id` (a bare `[]` goes to the newest FrameMeta), gated by `scheduler.due` (the newest due
+batch per poll), and run through `Perception.process` — empty batches too, so misses and the
+coast cap run (L31). `Perception.expire` runs every loop: a feed silent for 5 s loses its
+tracks. For every returned track:
 
-- the world keeps the `Track` model; the eventlog gets `track.update{track_id, det_ids}` (C87);
-- TAK `publish_track` (the TAK service applies its own gates: unconfirmed, friend, disc);
-- an `alert_eligible` track not under a DISMISS suppression and not yet alerted becomes one
-  `new_contact` CAUTION (or `contact_close` WARNING inside 150 m, metric only) offered to the
-  AlertEngine; a WARNING also invalidates any open card (`SafetyCore.on_warning`).
+- the world keeps the `Track` model, with the operator's own status (watched / marked /
+  dismissed from `feedback.*`) applied over perception's (PER-8); the eventlog gets
+  `track.update{track_id, det_ids}` (C87);
+- TAK `publish_track` only for metric tracks that are CoT-eligible, plus the losses, friend
+  associations and dismissals of tracks it already published (PER-9). A track not yet
+  published is held back while it sits in a DISMISS disc (`AlertEngine.suppressed`, C99);
+- alerts: an alert-eligible track is offered to the AlertEngine on its first eligible update
+  and re-offered on every later update while its alert is live (position, range, closing and
+  recency stay current, so the dismiss disc is centred where the operator dismissed it) or
+  while it is dismissed (the engine decides escalation and ≥30 % closure), and whenever its
+  tier escalates: a CAUTION contact that closes inside 150 m becomes the `contact_close`
+  WARNING with the same alert id (PER-3), which also invalidates any open card
+  (`SafetyCore.on_warning`). The engine is the one owner of DISMISS suppression (L31). An
+  alert is withdrawn when its track is lost (unless WATCHed or MARKed) or becomes
+  friend-associated (I8, PER-2);
+- the safety `InvariantMonitor` is fed every track, alert and published CoT, so I6/I8 are
+  checked at runtime.
 
-Friendly PLIs (teammates + self) and TAK link state feed friendly association; PTT state feeds
-the scheduler (1 Hz cap while PTT is down).
+With video on, `world.feeds` holds one `FeedView` per decoded feed (boxes: confirmed metric
+tracks reprojected through the newest FrameMeta, C56), and the feed the HUD shows in its inset
+is streamed to the glasses as `video.down/<asset>` JPEG at ≤10 fps (plus one `video.crop`).
+
+Friendly PLIs (teammates + self) and TAK link state feed friendly association; PTT state and
+asset task state feed the scheduler (1 Hz cap while PTT is down, 4 Hz while tasked).
 """
 
 from __future__ import annotations
@@ -20,19 +40,31 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
+import time
 import uuid
 
 from edith_common.geo import bearing_deg, range_m
 from edith_common.models import Alert, AlertRef, AlertSignals, Track
 
 from edith_companion.alerts import row2
-from edith_companion.alerts.ranker import score
+from edith_companion.alerts.ranker import TIER_RANK, score
+from edith_companion.hud.world_view import BoxView, FeedView
 from edith_companion.perception.frame_source import FrameSource
+from edith_companion.perception.geo import intrinsics_from_meta, latlon_to_enu, pose_from_meta
+from edith_companion.perception.inset import (
+    encode_crop,
+    encode_inset,
+    frame_norm_to_inset_norm,
+    reproject_box,
+)
 from edith_companion.perception.offload import OffloadDetector
 from edith_companion.perception.pipeline import (
+    FORGET_MS,
     FeedConfig,
     Perception,
     alert_eligible,
+    cot_eligible,
     to_wire,
 )
 
@@ -42,17 +74,30 @@ log = logging.getLogger("edith.perception.wiring")
 CLOSE_M = 150.0
 ALERT_TTL_MS = 10 * 60_000
 CLASS_W = {"person": 1.0, "vehicle": 0.8}
+CLOSING_FULL_MPS = 10.0      # closing signal 1.0 at ≥10 m/s toward the operator
+RECENCY_MS = 8_000           # recency 1.0 at a fresh hit, 0 at the coast cap (L31)
+INSET_FPS = 10.0
+HUMAN_STATUS = {"watch": "watched", "mark": "marked", "dismiss": "dismissed"}
+DONE_TASK = ("completed", "failed", "aborted", "cancelled")
 
 
 def track_alert(t: Track, op_lat: float, op_lon: float, now_ms: int, src: str) -> Alert:
     rng = range_m(op_lat, op_lon, t.geo.lat, t.geo.lon)
+    brg = bearing_deg(op_lat, op_lon, t.geo.lat, t.geo.lon)
     close = rng < CLOSE_M and t.geo_quality == "metric"
+    closing = 0.0
+    if t.geo_quality == "metric":     # pseudo velocities are px/s
+        b = math.radians(brg)
+        v_in = -(t.vel.e_mps * math.sin(b) + t.vel.n_mps * math.cos(b))
+        closing = min(max(v_in / CLOSING_FULL_MPS, 0.0), 1.0)
+    recency = min(max(1.0 - (now_ms - t.last_seen_ms) / RECENCY_MS, 0.0), 1.0)
     sig = AlertSignals(conf=t.conf, novelty=float(t.novelty), proximity=max(0.0, 1 - rng / 1000),
-                       closing=0.0, recency=1.0, class_w=CLASS_W.get(t.cls, 0.0), aoi=0.0)
+                       closing=round(closing, 4), recency=round(recency, 4),
+                       class_w=CLASS_W.get(t.cls, 0.0), aoi=0.0)
     return Alert(alert_id=f"al-{uuid.uuid4().hex[:10]}", tier="warning" if close else "caution",
                  score=score(sig), kind="contact_close" if close else "new_contact",
                  label=t.cls.upper(), ref=AlertRef(track_id=t.track_id),
-                 bearing_deg=round(bearing_deg(op_lat, op_lon, t.geo.lat, t.geo.lon), 1) % 360,
+                 bearing_deg=round(brg, 1) % 360,
                  range_m=round(rng, 1), ce_m=t.geo.ce_m,
                  row2=row2.contact(src, t.affiliation_src, t.affiliation,
                                    max(0.0, (now_ms - t.first_seen_ms) / 1000)),
@@ -61,20 +106,27 @@ def track_alert(t: Track, op_lat: float, op_lon: float, now_ms: int, src: str) -
 
 
 class PerceptionLoop:
-    def __init__(self, comp, origin, fps: float = 10.0) -> None:
+    def __init__(self, comp, origin, fps: float = 10.0, detector: str | None = None,
+                 frame_detector=None) -> None:
         self.c = comp
         self.p = Perception(origin, comp.cfg.companion_id)
         self.fs: dict[str, FrameSource] = {}
         self.od: dict[str, OffloadDetector] = {}
-        self.pending: dict[str, list[tuple[int, list[dict]]]] = {}
-        self.alerted: dict[str, str] = {}          # track_id -> alert_id
-        # track_id -> (until_ms, range_m at match): a track that matched a live DISMISS disc
-        # stays suppressed as that object for the disc's lifetime even if its (coasting)
-        # estimate later drifts out of the 15 m disc; tier escalation and ≥30 % closure still
-        # override, as in the engine (PLAN §3.5, C99).
-        self.dismissed: dict[str, tuple[int, float]] = {}
-        self.human: set[str] = set()               # tracks with watch/mark feedback
+        self.pending: dict[str, list[tuple[int | None, list[dict]]]] = {}
+        self.alerted: dict[str, str] = {}          # track_id -> tier of its last alert
+        self.human: dict[str, str] = {}            # track_id -> watched | marked | dismissed
+        self.published: set[str] = set()           # tracks forwarded to TAK as contacts
         self.stats = {"batches": 0, "processed": 0, "tracks": 0, "alerts": 0, "no_meta": 0}
+        mode = detector or getattr(comp.cfg, "detector", "offload")
+        self.fd = frame_detector
+        if mode == "yolox" and self.fd is None:
+            from edith_companion.perception.detector import FrameDetector, load_companion_detector
+
+            self.fd = FrameDetector(load_companion_detector(), comp.clock.now_ms)
+        self._submitted: dict[str, int] = {}       # asset -> frame_id last sent to the detector
+        self._video: dict[str, tuple[int, float]] = {}   # asset -> (frame_id, wall s) streamed
+        self._crops: set[str] = set()
+        self._seq = 0
         for a in comp.cfg.assets:
             self.p.add_feed(FeedConfig(a.asset_id, "metric", a.instance))
             self.fs[a.asset_id] = FrameSource(a.asset_id, a.instance, fps, bind=True)
@@ -83,33 +135,20 @@ class PerceptionLoop:
         bus = comp.bus
         bus.subscribe("glasses.input.event", self._on_input)
         bus.subscribe("feedback.*", self._on_feedback)
+        bus.subscribe("asset.state", self._on_asset)
         bus.subscribe("tak.link", lambda _t, m: self.p.on_tak_status(m["state"], m["t_ms"]))
         bus.subscribe("tak.teammate", lambda _t, tp: self.p.on_teammate(tp.model_dump()))
         self._task: asyncio.Task | None = None
 
+    # ------------------------------------------------------------------ inputs
     def _on_feedback(self, _t: str, fb) -> None:
         tid = getattr(fb, "track_id", None)
         if tid is None:
             return
-        if fb.verb in ("watch", "mark"):
-            self.human.add(tid)
-        elif fb.verb == "dismiss":
-            t = self.c.world.tracks.get(tid)
-            op = self.c.world.operator
-            rng = range_m(op.lat, op.lon, t.geo.lat, t.geo.lon) if t is not None else 0.0
-            self.dismissed[tid] = (self.c.clock.now_ms() + 600_000, rng)
-
-    def _sticky_suppressed(self, t: Track, engine, now: int) -> bool:
-        op = self.c.world.operator
-        rng = range_m(op.lat, op.lon, t.geo.lat, t.geo.lon)
-        hit = self.dismissed.get(t.track_id)
-        if hit is None and engine.suppressed(t, now):
-            self.dismissed[t.track_id] = hit = (now + 600_000, rng)
-        if hit is None or now >= hit[0]:
-            return False
-        close = rng < CLOSE_M and t.geo_quality == "metric"   # CAUTION -> WARNING escalation
-        closed = hit[1] > 0 and rng <= 0.7 * hit[1]
-        return not (close or closed)
+        if fb.verb in HUMAN_STATUS:
+            self.human[tid] = HUMAN_STATUS[fb.verb]
+        elif fb.verb == "undo_dismiss" and self.human.get(tid) == "dismissed":
+            del self.human[tid]
 
     def _on_input(self, _t: str, r: dict) -> None:
         k = r["body"].kind
@@ -118,6 +157,12 @@ class PerceptionLoop:
         elif k in ("ptt_up", "bt_ptt_up"):
             self.p.on_ptt(False)
 
+    def _on_asset(self, _t: str, st) -> None:
+        if st.asset_id in self.fs:   # PER-14: 4 Hz while the drone runs a confirmed task
+            tasked = bool(st.task.proposal_id) and (st.task.status or "") not in DONE_TASK
+            self.p.scheduler.set_tasked(st.asset_id, tasked, self.c.clock.now_ms())
+
+    # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
         self._task = asyncio.get_running_loop().create_task(self._run(), name="perception")
 
@@ -127,11 +172,11 @@ class PerceptionLoop:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
         for f in self.fs.values():
-            for s in (getattr(f, "meta_sock", None), getattr(f, "rtp_sock", None)):
-                if s is not None:
-                    s.close()
+            f.close()
         for o in self.od.values():
             o.close()
+        if self.fd is not None:
+            self.fd.close()
 
     async def _run(self) -> None:
         last_self = 0
@@ -142,32 +187,68 @@ class PerceptionLoop:
                 op = self.c.world.operator
                 self.p.on_teammate({"uid": "self", "pos": {"lat": op.lat, "lon": op.lon},
                                     "course_deg": 0.0, "speed_mps": 0.0, "ts_ms": now})
-            for aid in self.fs:
-                try:
-                    self._poll(aid, now)
-                except Exception:  # noqa: BLE001
-                    log.exception("perception tick failed for %s", aid)
+            try:
+                self.tick(now)
+                for header, payload in self.video_frames(now):
+                    await self.c.gateway.send_binary(header, payload)
+            except Exception:  # noqa: BLE001
+                log.exception("perception tick failed")
             await asyncio.sleep(0.05)
 
+    def tick(self, now: int) -> None:
+        """One loop iteration: poll every feed, expire silent feeds, refresh the inset feeds."""
+        for aid in self.fs:
+            try:
+                self._poll(aid, now)
+            except Exception:  # noqa: BLE001
+                log.exception("perception tick failed for %s", aid)
+        for td in self.p.expire(now):
+            self._on_track(td, now)
+        self._prune(now)
+        self._update_feeds(now)
+
+    # ------------------------------------------------------------------ detections
     def _poll(self, aid: str, now: int) -> None:
         fs = self.fs[aid]
         fs.poll()
-        q = self.pending[aid]
-        q += [(fid, dets) for fid, dets in self.od[aid].poll() if fid is not None]
-        self.stats["batches"] += len(q)
-        keep = []
+        if self.fd is not None:
+            self._poll_frames(aid, fs, now)
+        got = self.od[aid].poll()
+        self.stats["batches"] += len(got)
+        newest = next(reversed(fs.sync.metas), None)
+        q = self.pending[aid] + [(newest if fid is None else fid, dets) for fid, dets in got]
+        keep, ready = [], []
         for fid, dets in q:
-            meta = fs.sync.metas.get(fid)
-            if meta is None:
-                keep.append((fid, dets))
-                continue
-            if not self.p.scheduler.due(aid, now):
-                continue
-            self.stats["processed"] += 1
-            for t in self.p.process(aid, meta, dets):
-                self._on_track(t, now)
+            meta = fs.sync.metas.get(fid) if fid is not None else None
+            (ready if meta is not None else keep).append((fid, meta, dets))
         self.stats["no_meta"] = len(keep)
-        self.pending[aid] = keep[-20:]
+        self.pending[aid] = [(fid, dets) for fid, _m, dets in keep][-20:]
+        if ready and self.p.scheduler.due(aid, now):   # newest batch of the burst (PER-14)
+            _fid, meta, dets = max(ready, key=lambda r: r[0])
+            self._process(aid, meta, dets, now)
+
+    def _poll_frames(self, aid: str, fs: FrameSource, now: int) -> None:
+        for meta, dets in self.fd.poll(aid):
+            self.stats["batches"] += 1
+            self._process(aid, meta, dets, now)
+        f = fs.latest
+        if f is None or f.meta is None or self.fd.busy(aid) or \
+                self._submitted.get(aid) == f.frame_id:
+            return
+        if self.p.scheduler.due(aid, now):      # the scheduler gates inference itself
+            self._submitted[aid] = f.frame_id
+            self.fd.submit(aid, f.image, f.meta)
+
+    def _process(self, aid: str, meta: dict, dets: list[dict], now: int) -> None:
+        self.stats["processed"] += 1
+        for t in self.p.process(aid, meta, dets):
+            self._on_track(t, now)
+
+    # ------------------------------------------------------------------ tracks
+    def _monitor(self, kind: str, body) -> None:
+        mon = getattr(self.c.safety, "monitor", None)
+        if mon is not None:
+            mon.feed(kind, body)
 
     def _on_track(self, td: dict, now: int) -> None:
         c = self.c
@@ -176,34 +257,153 @@ class PerceptionLoop:
         except Exception:  # noqa: BLE001
             log.exception("invalid track from perception")
             return
+        tid = t.track_id
+        if t.status != "lost" and tid in self.human:
+            t = t.model_copy(update={"status": self.human[tid]})
         self.stats["tracks"] += 1
-        c.world.tracks[t.track_id] = t
-        c.bus.publish("track.update", {"track_id": t.track_id, "det_ids": list(t.det_ids),
+        if not td.get("_no_pose"):            # a pose-less pseudo track has no position
+            c.world.tracks[tid] = t
+        c.bus.publish("track.update", {"track_id": tid, "det_ids": list(t.det_ids),
                                        "status": t.status, "cls": t.cls,
                                        "assoc_friend_uid": t.assoc_friend_uid})
-        bridge = c.gateway.projector
+        self._monitor("track", t)
         engine = c.modules.get("alerts")
-        suppressed = engine is not None and self._sticky_suppressed(t, engine, now)
-        tak = c.modules.get("tak")
-        if tak is not None and not suppressed:  # the DISMISS disc gates CoT too (C99)
-            with contextlib.suppress(Exception):
-                tak.publish_track(t)
-        if t.status == "lost" and t.track_id in self.alerted and t.track_id not in self.human:
-            from edith_common.models import AlertRef
+        self._publish_cot(t, td, engine, now)
+        bridge = c.gateway.projector
+        if t.status == "lost" or t.assoc_friend_uid:
+            keep = t.status == "lost" and self.human.get(tid) in ("watched", "marked")
+            if tid in self.alerted and engine is not None and not keep:
+                with contextlib.suppress(Exception):  # an alert never outlives its track (I8)
+                    bridge.apply(engine.clear(AlertRef(track_id=tid), now))
+                del self.alerted[tid]
+            if t.status == "lost":
+                for d in (self.alerted, self.human):
+                    d.pop(tid, None)
+                self.published.discard(tid)
+            return
+        if engine is None or not hasattr(bridge, "offer") or not alert_eligible(td):
+            return
+        self._offer(t, engine, bridge, now)
 
-            with contextlib.suppress(Exception):  # an alert never outlives its track
-                bridge.apply(engine.clear(AlertRef(track_id=t.track_id), now))
+    def _publish_cot(self, t: Track, td: dict, engine, now: int) -> None:
+        tak = self.c.modules.get("tak")
+        if tak is None or t.geo_quality != "metric":   # pseudo positions are display-only
             return
-        if t.track_id in self.alerted or not alert_eligible(td) or suppressed:
+        tid = t.track_id
+        if tid not in self.published:
+            if not cot_eligible(td) or t.status == "dismissed":
+                return
+            if engine is not None and engine.suppressed(t, now):
+                return                                  # inside a DISMISS disc (C99)
+            self.published.add(tid)
+        elif not (cot_eligible(td) or t.status == "lost" or t.assoc_friend_uid):
             return
-        if engine is None or not hasattr(bridge, "offer"):
+        try:
+            res = tak.publish_track(t)
+        except Exception:  # noqa: BLE001
+            log.exception("TAK publish_track failed")
             return
-        a = c.world.assets.get(t.source_assets[0]) if t.source_assets else None
-        op = c.world.operator
+        if res == "sent":
+            self._monitor("cot", {"track_id": tid})
+
+    def _offer(self, t: Track, engine, bridge, now: int) -> None:
+        tid = t.track_id
+        op = self.c.world.operator
+        a = self.c.world.assets.get(t.source_assets[0]) if t.source_assets else None
         al = track_alert(t, op.lat, op.lon, now, a.callsign if a else "DRONE")
-        self.alerted[t.track_id] = al.alert_id
-        self.stats["alerts"] += 1
-        bridge.offer(al, now, t)
-        if al.tier == "warning" and c.safety is not None:
-            with contextlib.suppress(Exception):
-                c.safety.core.on_warning(al.alert_id)
+        prev = self.alerted.get(tid)
+        if prev is not None and not (engine.has(al.ref) or self.human.get(tid) == "dismissed"
+                                     or TIER_RANK[al.tier] > TIER_RANK[prev]):
+            return            # its alert is done (marked, expired) and nothing escalated
+        eff = bridge.offer(al, now, t)
+        if eff.noop:
+            return
+        self.alerted[tid] = al.tier
+        if eff.created:
+            self.stats["alerts"] += 1
+            if self.human.get(tid) == "dismissed":   # re-alerted past the suppression
+                del self.human[tid]
+        if eff.created or (prev is not None and TIER_RANK[al.tier] > TIER_RANK[prev]):
+            self._monitor("alert", al.model_copy(update={"alert_id": eff.alert_id}))
+            if al.tier == "warning" and self.c.safety is not None:
+                with contextlib.suppress(Exception):
+                    self.c.safety.core.on_warning(eff.alert_id)
+
+    def _prune(self, now: int) -> None:
+        tracks = self.c.world.tracks
+        for tid in [k for k, v in tracks.items() if isinstance(v, Track) and v.status == "lost"
+                    and v.last_seen_ms < now - FORGET_MS]:
+            del tracks[tid]
+
+    # ------------------------------------------------------------------ inset video
+    def _update_feeds(self, now: int) -> None:
+        feeds = []
+        for aid, fs in self.fs.items():
+            f = fs.latest
+            if f is None or f.meta is None:
+                continue
+            w, h = int(f.meta.get("w", 1280)), int(f.meta.get("h", 720))
+            boxes = tuple(BoxView(t.alias, t.cls, tuple(frame_norm_to_inset_norm(b, w, h)))
+                          for t, b in self._boxes(aid, f.meta))
+            feeds.append(FeedView(aid, max(0, now - int(f.meta.get("t_capture_ms", now))), boxes))
+        if feeds or self.c.world.feeds:
+            self.c.world.feeds = tuple(feeds)
+
+    def _boxes(self, aid: str, meta: dict) -> list[tuple[Track, list[float]]]:
+        """Confirmed metric tracks this feed sees, reprojected into its newest frame (C56):
+        frame-normalised boxes."""
+        try:
+            pose, K = pose_from_meta(meta, self.p.origin), intrinsics_from_meta(meta)
+        except (KeyError, TypeError, ValueError):
+            return []
+        out = []
+        for t in self.c.world.tracks.values():
+            if (not isinstance(t, Track) or aid not in t.source_assets or t.status in
+                    ("new", "lost", "dismissed") or t.geo_quality != "metric"
+                    or t.assoc_friend_uid):
+                continue
+            e, n = latlon_to_enu(t.geo.lat, t.geo.lon, self.p.origin)
+            box = reproject_box(e, n, None, pose, K)
+            if box is not None:
+                x, y, bw, bh = box
+                x0, y0 = max(x, 0.0), max(y, 0.0)
+                out.append((t, [x0, y0, min(x + bw, 1.0) - x0, min(y + bh, 1.0) - y0]))
+        return out
+
+    def video_frames(self, now: int) -> list[tuple[dict, bytes]]:
+        """JPEGs for the feed the HUD inset shows: `video.down/<asset>` at ≤10 fps and one
+        `video.crop/<alert_id>` per alert (interfaces §3)."""
+        st = getattr(self.c.gateway.projector, "last_state", None)
+        inset = getattr(st, "inset", None)
+        if inset is None or not inset.stream.startswith("video.down/"):
+            return []
+        aid = inset.stream.split("/", 1)[1]
+        fs = self.fs.get(aid)
+        f = fs.latest if fs is not None else None
+        if f is None:
+            return []
+        night = st.mode == "night"
+        out = []
+        last = self._video.get(aid)
+        wall = time.monotonic()
+        if last is None or (last[0] != f.frame_id and wall - last[1] >= 1 / INSET_FPS):
+            self._video[aid] = (f.frame_id, wall)
+            out.append((self._hdr(inset.stream, now, 320, 240, f.frame_id),
+                        encode_inset(f.image, night)))
+        crop = inset.crop_stream
+        if crop and crop not in self._crops and f.meta is not None:
+            tid = getattr(self.c.world.alerts.get(crop.split("/", 1)[1]), "ref", None)
+            tid = getattr(tid, "track_id", None)
+            frame_box = next((b for t, b in self._boxes(aid, f.meta) if t.track_id == tid),
+                             None)
+            if frame_box is not None:
+                self._crops.add(crop)
+                out.append((self._hdr(crop, now, 96, 72, f.frame_id),
+                            encode_crop(f.image, frame_box, night)))
+        return out
+
+    def _hdr(self, stream: str, now: int, w: int, h: int, fid: int) -> dict:
+        self._seq += 1
+        return {"stream": stream, "seq": self._seq, "ts_ms": now, "codec": "jpeg", "w": w,
+                "h": h, "frame_id": fid}
+
