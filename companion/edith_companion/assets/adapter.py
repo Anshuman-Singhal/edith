@@ -19,6 +19,7 @@ cancels every running task and retry first (I7) and then sends the SAFE hold.
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextlib
 import logging
 import math
@@ -111,7 +112,8 @@ class AssetAdapter:
         self._waiters: list[tuple[Callable[[Any], bool], asyncio.Future]] = []
         self._bg: list[asyncio.Task] = []
         self.tasks: dict[str, asyncio.Task] = {}
-        self.sent: list[tuple[float, str, Any]] = []  # (t_s, class, msg) for tests/witness
+        # (t_s, class, msg) of the last allowed non-heartbeat sends, for tests/witness (bounded)
+        self.sent: collections.deque[tuple[float, str, Any]] = collections.deque(maxlen=2000)
         self.executions: list[Execution] = []
         self.configured = False
         # telemetry
@@ -181,8 +183,10 @@ class AssetAdapter:
             return False
         if self.proto is None or not self.proto.send(msg.pack(self.mav)):
             return False
+        if msg.get_type() == "HEARTBEAT":
+            return True
         self.sent.append((self.now_s(), d.cls, msg))
-        if self.bus is not None and msg.get_type() != "HEARTBEAT":
+        if self.bus is not None:
             self.bus.publish("outbound.sent", {
                 "asset_id": self.asset_id, "cls": d.cls, "proposal_id": proposal_id,
                 "msg": msg.get_type(), "command": getattr(msg, "command", None)})
