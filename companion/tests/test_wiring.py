@@ -111,13 +111,18 @@ def test_wiring_voice_confirm_sessions_panel_touch_stop(tmp_path):
             await _until(lambda: r.core.proposals[pid].state == "dispatched", 5, "dispatch")
             await _until(lambda: r.motion(pid), 5, "MOTION on the wire")
             assert {x["proposal_id"] for x in r.motion()} == {pid}
+            # RUN-7: the glasses see the settled card: SENT, then ACK
+            await fg.wait_state(lambda st: st.proposal is not None
+                                and st.proposal.proposal_id == pid
+                                and st.proposal.state == "acked", 5, include_existing=True)
 
             # L29: a typed panel confirm is refused
             await _until(lambda: not r.comp.world.assets["drone1"].landed, 15, "airborne")
             pid2 = await r.card(fg, "drone one orbit nai two")
             say = {"text": "confirm", "result": None, "error": None}
             r.comp.bus.publish("ui.say", say)
-            assert say["result"] is None and "confirm on the glasses" in say["error"]
+            assert say["result"] is None and say["error"] == "typed_confirm_refused"
+            assert "confirm on the glasses" in say["hint"]
             assert r.core.proposals[pid2].state == "await_confirm"
 
             # SAF-10: companion touch, stamped on the companion clock, verdict returned
@@ -199,3 +204,57 @@ def test_home_unknown_until_a_fix_while_landed():
     assert gw.home("drone1") is None                # never the first-telemetry guess
     C.adapters["drone1"].home = (40.0, -75.0)
     assert gw.home("drone1") == (40.0, -75.0)
+
+
+def _bare_companion(tmp_path, monkeypatch, asr="off"):
+    monkeypatch.setenv("EDITH_ASR", asr)
+    cfg = CompanionConfig(ws_port=0, http_port=0, run_dir=tmp_path, perception=False,
+                          tak="off", hud="real")
+    return Companion(cfg, clock=ScaledClock(time.time_ns(), 1.0))
+
+
+def test_alert_hook_errors_are_published_and_warning_invalidates(tmp_path, monkeypatch):
+    """RUN-13: no silent suppress on the alert/safety paths; a WARNING from the alert engine
+    (`safety.invalidate`) reaches `SafetyCore.on_warning` (C47)."""
+    from edith_common.models import Feedback
+
+    comp = _bare_companion(tmp_path, monkeypatch)
+    errs, warned = [], []
+    comp.bus.subscribe("wiring.error", lambda _t, m: errs.append(m))
+
+    def boom(*a):
+        raise RuntimeError("engine bug")
+
+    comp.modules["alerts"].respond = boom
+    comp.safety._emit("feedback", Feedback(track_id="trk-1", verb="dismiss", operator_id="op-1",
+                                           method="voice", alert_id="al-1", ts_ms=1))
+    assert [e["call"] for e in errs] == ["alerts.respond"]
+    comp.safety.core.on_warning = lambda aid=None: warned.append(aid)
+    comp.bus.publish("safety.invalidate", {"reason": "warning"})
+    assert warned == ["warning"]
+    comp.eventlog.close()
+
+
+def test_asr_load_failure_is_reported(tmp_path, monkeypatch):
+    """RUN-14: Moonshine present but failing to load → `voice.unavailable` + a HUD toast."""
+    from edith_companion.voice import asr, models
+
+    def broken():
+        raise ImportError("onnxruntime is broken")
+
+    monkeypatch.setattr(models, "missing", lambda name: None)
+    monkeypatch.setattr(asr.LazyEngine, "moonshine",
+                        classmethod(lambda cls: cls(broken, name="moonshine-test",
+                                                    profile="written")))
+    comp = _bare_companion(tmp_path, monkeypatch, asr="preload")
+    seen = []
+    comp.bus.subscribe("voice.unavailable", lambda _t, m: seen.append(m))
+
+    async def go():
+        await comp.start()
+        await _until(lambda: seen, 5, "voice.unavailable")
+        await comp.stop()
+
+    run(go())
+    assert "onnxruntime is broken" in seen[0]["reason"]
+    assert comp.world.toast["text"] == "VOICE DOWN · USE TOUCH"

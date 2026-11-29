@@ -113,3 +113,17 @@ def test_ui_refuses_non_loopback(tmp_path):
                                        "Content-Type": "application/json"})
     _b, no = asyncio.run(gw._ui(req))
     assert no is not None and no.status == 403
+
+
+def test_ui_say_typed_confirm_is_409(tmp_path, monkeypatch):
+    monkeypatch.setenv("EDITH_LOCAL_SAY", "1")
+    cfg, bus, gw, got = _rig(tmp_path)
+    bus.subscribe("ui.say", lambda t, m: m.update(error="typed_confirm_refused", hint="h"))
+
+    async def fn(s, base):
+        async with s.post(base + "/ui/say", json={"text": "confirm"},
+                          headers={"Authorization": f"Bearer {cfg.token}"}) as r:
+            return r.status, await r.json()
+
+    status, body = _run(gw, fn)
+    assert status == 409 and body["error"] == "typed_confirm_refused" and body["ok"] is False

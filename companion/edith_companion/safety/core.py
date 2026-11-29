@@ -55,6 +55,9 @@ TRANSITIONS: dict[str, frozenset[str]] = {
 }
 BARE = ("watch", "mark", "dismiss", "details", "say again", "say_again")
 TAPS = ("tap", "double_tap", "triple_tap")
+SETTLED = {"dispatched": "sent", "expired": "not_sent_timeout", "cancelled": "cancelled"}
+SETTLE_MS = 2_000          # a settled card (acked, no_ack, timeout, cancelled) stays this long
+NO_ACK_MS = 3_000          # `sent` with no ACK this long becomes `no_ack` (hud §6)
 PANEL_CONFIRM_HINT = "TYPED CONFIRM REFUSED · CONFIRM ON THE GLASSES, OR /TOUCH"   # L29
 
 
@@ -154,6 +157,8 @@ class SafetyCore:
         self._stopped_seqs: set[int] = set()
         self._pending_double: tuple[int, int] | None = None     # (gesture_seq, due_ms)
         self._pending_dismiss: tuple[str, int] | None = None    # (alert_id, due_ms)
+        # The card after it stops being confirmable (RUN-7): [pid, hud state, since_ms]
+        self._settled: list | None = None
 
     # ------------------------------------------------------------------ helpers
     def _now(self) -> int:
@@ -182,6 +187,8 @@ class SafetyCore:
         p.f["state"] = to
         if to not in LIVE_STATES and self._live == p.id:
             self._live = None
+            hud = SETTLED.get(to)
+            self._settled = [p.id, hud, self._now()] if hud else None
         self._emit("proposal.transition", {"proposal_id": p.id, "asset_id": p.f["asset_id"],
                                            "from": frm, "to": to, "reason": reason,
                                            "ts_ms": self._now()})
@@ -245,6 +252,12 @@ class SafetyCore:
         for t in list(self._tasks.values()):
             if not t.cancelled and t.actions:
                 self._run_task_safe(t)
+        st = self._settled
+        if st is not None:
+            if st[1] == "sent" and now - st[2] >= NO_ACK_MS:
+                st[1], st[2] = "no_ack", now
+            elif st[1] != "sent" and now - st[2] >= SETTLE_MS:
+                self._settled = None
         if self._sessions:                               # forget finished presses
             for sid, pr in list(self._sessions.items()):
                 if pr.end_recv_ms is not None and pr.pending_confirm is None and (
@@ -873,6 +886,12 @@ class SafetyCore:
                                            "ts_ms": self._now()})
                 self._toast(f"{self._chip(e.asset_id)} HOLD FAILED · {e.detail}"[:60], "warning")
             return
+        st = self._settled
+        if st is not None and st[0] == e.proposal_id and st[1] == "sent":
+            if e.status in ("accepted", "in_progress", "completed"):
+                st[1], st[2] = "acked", self._now()
+            elif e.status in ("rejected", "failed"):
+                st[1], st[2] = "no_ack", self._now()
         t = self._tasks.get(e.asset_id)
         if t is None or e.proposal_id != t.proposal_id:
             return
@@ -947,6 +966,7 @@ class SafetyCore:
             except Exception:  # noqa: BLE001
                 log.exception("stop: retiring card %s failed", p.id)
                 self._live = None
+        self._settled = None                               # the stop toast replaces it
         ss = SafetyStop(stop_id=stop_id, scope=scope, source=source, ts_ms=now, asset_ids=sent,
                         not_sent=not_sent, cancelled_tasks=cancelled)
         self._emit("safety_stop", ss)
@@ -965,14 +985,24 @@ class SafetyCore:
 
     # ------------------------------------------------------------------ hud projection
     def hud_proposal(self) -> dict | None:
-        """`HudState.proposal` for the projector (WS-H), or None when no card is open."""
-        p = self.live
-        if p is None:
-            return None
+        """`HudState.proposal` for the projector (WS-H), or None when no card is shown. The core
+        is the single owner of the card state (RUN-7): `lockout`/`await_confirm` while live,
+        then `sent` → `acked` (or `no_ack` after 3 s), `not_sent_timeout` or `cancelled`, shown
+        for `SETTLE_MS`. A new card or a stop replaces a settled card."""
         now = self._now()
-        cs = p.f.get("card_shown_ms")
-        lock_in = max(0, p.f["lockout_until_ms"] - now) if cs is not None else 0
-        return {"proposal_id": p.id, "rows": list(p.f["readback"].rows),
-                "expires_in_ms": max(0, p.f["expires_ms"] - now), "lockout_in_ms": lock_in,
-                "confirm_with": list(p.f["confirm_with"]),
-                "state": "lockout" if (cs is None or lock_in > 0) else "await_confirm"}
+        p = self.live
+        if p is not None:
+            cs = p.f.get("card_shown_ms")
+            lock_in = max(0, p.f["lockout_until_ms"] - now) if cs is not None else 0
+            state = "lockout" if (cs is None or lock_in > 0) else "await_confirm"
+            if p.state == "confirmed":
+                state = "sent"
+            return {"proposal_id": p.id, "rows": list(p.f["readback"].rows),
+                    "expires_in_ms": max(0, p.f["expires_ms"] - now), "lockout_in_ms": lock_in,
+                    "confirm_with": list(p.f["confirm_with"]), "state": state}
+        st = self._settled
+        if st is None or st[0] not in self.proposals:
+            return None
+        sp = self.proposals[st[0]]
+        return {"proposal_id": sp.id, "rows": list(sp.f["readback"].rows), "expires_in_ms": 0,
+                "lockout_in_ms": 0, "confirm_with": list(sp.f["confirm_with"]), "state": st[1]}

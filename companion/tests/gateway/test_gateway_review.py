@@ -222,13 +222,13 @@ def test_bt_ptt_window_survives_a_temple_ptt_up(tmp_path):
         await gw.start()
         fg = FakeGlasses(gw.ws_url, cfg.token)
         await fg.connect(3.0)
-        fg._enqueue("input.event", {"kind": "bt_ptt_down", "gesture_seq": 1, "pointer_count": 0,
+        fg.enqueue("input.event", {"kind": "bt_ptt_down", "gesture_seq": 1, "pointer_count": 0,
                                     "held_ms": 0, "ctx": {}})
-        fg._enqueue("input.event", {"kind": "ptt_down", "gesture_seq": 2, "pointer_count": 1,
+        fg.enqueue("input.event", {"kind": "ptt_down", "gesture_seq": 2, "pointer_count": 1,
                                     "held_ms": 300, "ctx": {}})
-        fg._enqueue("input.event", {"kind": "ptt_up", "gesture_seq": 2, "pointer_count": 1})
-        fg._enqueue("voice.session.start", {"session_id": "vs-bt", "trigger": "bt_ptt"})
-        fg._enqueue("voice.text", {"session_id": "vs-bt", "text": "drone one return"})
+        fg.enqueue("input.event", {"kind": "ptt_up", "gesture_seq": 2, "pointer_count": 1})
+        fg.enqueue("voice.session.start", {"session_id": "vs-bt", "trigger": "bt_ptt"})
+        fg.enqueue("voice.text", {"session_id": "vs-bt", "text": "drone one return"})
         await fg.flush()
         await asyncio.sleep(0.2)
         await fg.close()

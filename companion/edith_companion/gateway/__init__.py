@@ -36,7 +36,8 @@ loopback peers only (403), `Authorization: Bearer <token>` (401), POST bodies
 - `GET /ui/hud`: the current `hud.state` body.
 - `POST /ui/say {text}`: the presenter panel (`./edith up --demo --glasses` only, env
   `EDITH_LOCAL_SAY=1`, never over the WS): bus `ui.say`, a typed press against the active
-  glasses session; a typed `confirm` is refused (L29). Reply `{ok, text, result, error?}`.
+  glasses session. Reply `{ok: true, text, result}`; a typed `confirm` is refused with HTTP 409
+  `{ok: false, error: "typed_confirm_refused", hint}` (L29), an unparsed line with 422.
 """
 
 from __future__ import annotations
@@ -109,7 +110,7 @@ class Gateway:
                  projector: HudProjectorPort | None = None, health: Any = None) -> None:
         self.cfg = config
         if not config.token:                 # L30: never run with an empty token
-            config.token = auth.new_token()
+            config.token = os.environ.get("EDITH_TOKEN") or auth.new_token()
         self.bus = bus
         self.world = world
         self.clock = clock or ScaledClock.from_env()
@@ -502,12 +503,14 @@ class Gateway:
         text = str(b.get("text") or "").strip()
         if not text or len(text) > 300:
             return self._no(400, "need {text}: 1..300 chars")
-        rec = {"text": text, "t_recv_ms": self.clock.now_ms(), "result": None, "error": None}
+        rec = {"text": text, "t_recv_ms": self.clock.now_ms(), "result": None, "error": None,
+               "hint": None}
         self.bus.publish("ui.say", rec)
-        out = {"ok": rec["error"] is None, "text": text, "result": rec["result"]}
-        if rec["error"]:
-            out["error"] = rec["error"]
-        return web.json_response(out)
+        if rec["error"] is not None:                     # 409: typed confirm refused (L29)
+            status = 409 if rec["error"] == "typed_confirm_refused" else 422
+            return web.json_response({"ok": False, "text": text, "error": rec["error"],
+                                      "hint": rec["hint"]}, status=status)
+        return web.json_response({"ok": True, "text": text, "result": rec["result"]})
 
     async def _ui_stop(self, request: web.Request) -> web.Response:
         _b, no = await self._ui(request)

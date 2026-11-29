@@ -279,3 +279,58 @@ def test_submitting_stop_reasons_still_confirm(reason):
     h.core.on_voice_line("vs-b", "confirm")
     h.core.on_intent(make_intent("confirm", session_id="vs-b", verb="confirm"))
     assert h.state(pid) == "dispatched"
+
+
+# ------------------------------------------------------------------ RUN-7
+def _hud_state(h):
+    hp = h.core.hud_proposal()
+    return hp["state"] if hp else None
+
+
+def test_card_after_confirm_shows_sent_then_acked_then_clears():
+    h = Harness()
+    pid = h.open_card()
+    assert _hud_state(h) == "await_confirm"
+    h.confirm()
+    assert h.state(pid) == "dispatched" and _hud_state(h) == "sent"
+    assert h.core.hud_proposal()["proposal_id"] == pid
+    h.core.on_execution(Execution(exec_id="a1", proposal_id=pid, asset_id="drone1", step_idx=0,
+                                  verb="orbit", status="accepted", detail="ok",
+                                  ts_ms=h.clock.t))
+    assert _hud_state(h) == "acked"
+    h.advance(2_100)
+    assert _hud_state(h) is None
+
+
+def test_card_no_ack_after_3s():
+    h = Harness()
+    h.open_card()
+    h.confirm()
+    h.advance(2_900)
+    assert _hud_state(h) == "sent"
+    h.advance(200)
+    assert _hud_state(h) == "no_ack"
+
+
+@pytest.mark.parametrize("how,want", [("timeout", "not_sent_timeout"), ("cancel", "cancelled")])
+def test_card_settles_on_timeout_and_cancel(how, want):
+    h = Harness()
+    h.open_card()
+    if how == "timeout":
+        h.advance(10_000)
+    else:
+        h.press("cancel", verb="cancel")
+    assert _hud_state(h) == want
+    h.advance(2_100)
+    assert _hud_state(h) is None
+
+
+def test_new_card_and_stop_replace_a_settled_card():
+    h = Harness()
+    h.open_card()
+    h.confirm()
+    assert _hud_state(h) == "sent"
+    h.tap("triple_tap", 3)
+    assert _hud_state(h) is None
+    h.open_card("drone2", "goto", shown=False)
+    assert _hud_state(h) == "lockout"

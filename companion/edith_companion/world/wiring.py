@@ -122,6 +122,8 @@ class SafetyWiring:
         bus.subscribe("ui.say", self._on_ui_say)
         bus.subscribe("ui.stop", self._on_ui_stop)
         bus.subscribe("safety.hold_failed", self._on_hold_failed)
+        bus.subscribe("safety.invalidate",                  # a WARNING kills the card (C47)
+                      lambda _t, m: self._call(self.core.on_warning, (m or {}).get("reason")))
         self._say_n = 0
         self.asr_mode = os.environ.get("EDITH_ASR", "auto").strip().lower() or "auto"
         self.engine: Any = None
@@ -154,7 +156,8 @@ class SafetyWiring:
             return
         self.engine = LazyEngine.moonshine()
         if self.asr_mode == "preload":
-            self.engine.preload()
+            loop = asyncio.get_running_loop()
+            self.engine.preload(on_error=lambda e: loop.call_soon_threadsafe(self._asr_down, e))
         gw = self.c.gateway
 
         async def down(kind: str, body) -> None:
@@ -163,6 +166,17 @@ class SafetyWiring:
         self.voice = VoiceService(self.engine, down, clock=self.c.clock, on_final=self._on_asr)
         self.c.bus.publish("voice.engine", {"engine": self.engine.name, "mode": self.asr_mode,
                                             "profile": self.engine.profile})
+
+    def _asr_down(self, err: BaseException | None, session_id: str | None = None) -> None:
+        """The ASR engine failed to load (RUN-14): say so on the bus and on the HUD, so a
+        presenter can tell a broken ASR from a quiet mic. Audio presses are not transcribed."""
+        why = f"ASR failed to load: {err!r}"[:300]
+        if session_id is None:
+            log.error("%s", why)
+        self.c.bus.publish("voice.unavailable", {"reason": why, "session_id": session_id,
+                                                 "mode": self.asr_mode})
+        self._emit("toast", {"text": "VOICE DOWN · USE TOUCH", "tier": "warning",
+                             "until_in_ms": 5_000})
 
     async def stop(self) -> None:
         if self.voice is not None:
@@ -193,14 +207,28 @@ class SafetyWiring:
             except Exception:  # noqa: BLE001 - a bad projection never kills the ticker (RUN-1)
                 log.exception("safety world sync failed")
 
+    def call(self, fn, *a, **kw):
+        """Call a SafetyCore entry point from another module: errors are logged and published
+        as `safety.error`, never raised or swallowed."""
+        return self._call(fn, *a, **kw)
+
+    def _guard(self, name: str, fn, *a):
+        """Run a non-safety hook; an exception is logged and published, never swallowed."""
+        try:
+            return fn(*a)
+        except Exception as e:  # noqa: BLE001
+            log.exception("wiring hook %s failed", name)
+            self.c.bus.publish("wiring.error", {"call": name, "error": repr(e)[:300]})
+            return None
+
     def _sync_world(self) -> None:
         w = self.c.world
         p = self.core.live_proposal()
         hp = self.core.hud_proposal()
         engine = self.c.modules.get("alerts")
         if (p is None) != (w.proposal is None) and engine is not None:
-            with contextlib.suppress(Exception):
-                engine.set_card_open(p is not None, self.c.clock.now_ms())
+            self._guard("alerts.set_card_open", engine.set_card_open, p is not None,
+                        self.c.clock.now_ms())
         if p != w.proposal or hp != w.hud_proposal:
             w.proposal, w.hud_proposal = p, hp
             w.changed()
@@ -227,6 +255,9 @@ class SafetyWiring:
                                                      "mode": self.asr_mode})
             return
         if r["type"] == "voice.session.start":
+            if self.engine is not None and self.engine.error is not None:
+                self._asr_down(self.engine.error, body.session_id)   # every press says so
+                return
             self._voice_gw = r.get("session_id")
             self._voice_call(self.voice.start_session, body)
         elif r.get("session_id") == self._voice_gw:
@@ -245,6 +276,8 @@ class SafetyWiring:
     def _on_asr(self, res) -> None:
         """VoiceService final: log it, feed every line (+ press SNR, L28) to the core, then the
         D4 `written` parse of the joined text (docs/requests/c.md D10a)."""
+        if not res.lines and self.engine is not None and self.engine.error is not None:
+            self._asr_down(self.engine.error, res.session_id)     # lazy load failed (RUN-14)
         self.c.bus.publish("voice.final", {
             "session_id": res.session_id, "text": res.text, "lines": list(res.lines),
             "conf": res.conf, "engine": res.engine, "snr_db": None if res.snr_db is None
@@ -275,11 +308,11 @@ class SafetyWiring:
                                            "t_recv_ms": self.c.clock.now_ms()})
         intent = self.interpret(text, sid)
         if intent is None:
-            r["error"] = "could not parse"
+            r["error"] = "unparsed"
             return
         self.c.bus.publish("intent.parsed", intent)
         if self._call(self.core.on_panel_text, sid, text, intent) is False:
-            r["error"] = PANEL_CONFIRM_HINT.lower()
+            r["error"], r["hint"] = "typed_confirm_refused", PANEL_CONFIRM_HINT.lower()
             return
         r["result"] = sid
 
@@ -372,8 +405,14 @@ class SafetyWiring:
             self.c.bus.publish(f"feedback.{payload.verb}", payload)
             engine = self.c.modules.get("alerts")
             if engine is not None and payload.verb in ("watch", "mark", "dismiss"):
-                with contextlib.suppress(Exception):  # banner/suppression follow the response
-                    engine.respond(payload.verb, self.c.clock.now_ms(), payload.method)
+                eff = self._guard("alerts.respond", engine.respond, payload.verb,
+                                  self.c.clock.now_ms(), payload.method)
+                bridge = getattr(self.c.gateway, "projector", None)
+                if eff is not None and hasattr(bridge, "apply"):
+                    # the core already published this feedback; keep only the engine's others
+                    # (a flood alert's members) and its shown/invalidate effects (RUN-13)
+                    eff.feedback = [f for f in eff.feedback if f.track_id != payload.track_id]
+                    self._guard("bridge.apply", bridge.apply, eff)
                 self.c.world.changed()
         elif kind == "voice.outcome" and isinstance(payload, dict):
             self.c.world.voice = {"state": "idle", "last_heard": payload.get("outcome")}
