@@ -58,6 +58,7 @@ gt_detector:
   latency_ms: 150
   bbox_noise_px: 2
   rate_hz: 4
+  min_px_h: 5                        # deer-1 (≈1 m tall at ~105 m) is ≈5.7 px at detector input (WS-B D6 fix, lead-authorized)
   confusions: {deer-1: person}       # the planted false positive
   clutter:
     - {e: 120, n: 380, conf: 0.20, cls: vehicle}   # below track start 0.25

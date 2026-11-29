@@ -1,9 +1,9 @@
 """Capture Moonshine fixtures for D4 (voice §4, C66, C109).
 
 Synthesizes spoken-form command phrases with Kokoro TTS (`kokoro-onnx`, model files from the
-official kokoro-onnx GitHub release, pinned in `companion/tests/intent/capture.lock.yaml`), runs
-Moonshine (`moonshine-voice==0.1.6`, `small-streaming-en`) on the clean audio, and writes the
-transcripts as committed text fixtures:
+official kokoro-onnx GitHub release, pinned in `companion/edith_companion/voice/models.lock.yaml`
+and fetched by `./edith fetch voice`), runs Moonshine (`moonshine-voice==0.1.6`,
+`small-streaming-en`, same lock) on the clean audio, and writes the transcripts as committed text fixtures:
 
     uv run python -m edith_tools.capture_asr            # writes moonshine_captured.jsonl
 
@@ -15,45 +15,23 @@ confident command* is flagged `confident_wrong` so a human looks at it. Audio is
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 import time
-import urllib.request
 from pathlib import Path
 
 import numpy as np
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 FIX = ROOT / "companion" / "tests" / "intent" / "fixtures"
-LOCK = ROOT / "companion" / "tests" / "intent" / "capture.lock.yaml"
-MODELS = ROOT / "models" / "voice"
 
 
-def sha256(p: Path) -> str:
-    h = hashlib.sha256()
-    with p.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+def ensure_models() -> None:
+    from edith_companion.voice import models
 
-
-def ensure_models(lock: dict, fetch: bool) -> dict[str, Path]:
-    out = {}
-    MODELS.mkdir(parents=True, exist_ok=True)
-    for key, ent in lock["kokoro"]["files"].items():
-        p = MODELS / ent["name"]
-        if not p.exists():
-            if not fetch:
-                raise SystemExit(f"missing {p}; rerun with --fetch")
-            print(f"fetching {ent['url']}", file=sys.stderr)
-            urllib.request.urlretrieve(ent["url"], p)
-        got = sha256(p)
-        if got != ent["sha256"]:
-            raise SystemExit(f"sha256 mismatch for {p}: {got}")
-        out[key] = p
-    return out
+    for which in ("kokoro", "moonshine"):
+        if (why := models.missing(which)):
+            raise SystemExit(why)
 
 
 def resample(x: np.ndarray, sr: int, to: int = 16000) -> np.ndarray:
@@ -118,28 +96,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--n", type=int, default=60, help="phrases per voice")
     ap.add_argument("--voices", default="af_heart,am_michael,bf_emma")
     ap.add_argument("--out", type=Path, default=FIX / "moonshine_captured.jsonl")
-    ap.add_argument("--fetch", action="store_true", help="download missing Kokoro files")
     ap.add_argument("--relabel", action="store_true",
                     help="recompute labels from the committed transcripts (no TTS/ASR)")
     a = ap.parse_args(argv)
     if a.relabel:
         return relabel(a.out)
 
-    lock = yaml.safe_load(LOCK.read_text())
-    files = ensure_models(lock, a.fetch)
+    ensure_models()
     import moonshine_voice as mv
+    from edith_companion.voice import models
     from kokoro_onnx import Kokoro
 
     sys.path.insert(0, str(FIX.parent))
     from intent_fixtures import parse_ctx  # noqa: E402
 
-    tts = Kokoro(str(files["model"]), str(files["voices"]))
-    path, arch = mv.get_model_for_language("en", mv.ModelArch.SMALL_STREAMING)
-    model_sha = hashlib.sha256(
-        b"".join(sha256(p).encode() for p in sorted(Path(path).iterdir()) if p.is_file())
-    ).hexdigest()[:16]
-    tr = mv.Transcriber(path, arch)
-    engine = f"moonshine-voice-{lock['moonshine']['version']}/{lock['moonshine']['model']}"
+    km, kv = models.kokoro_files()
+    tts = Kokoro(str(km), str(kv))
+    tr = mv.Transcriber(str(models.moonshine_dir()), mv.ModelArch.SMALL_STREAMING)
+    model_sha = models.moonshine_model_sha()
+    engine = models.engine_id()
     ctx = parse_ctx()
     rows: list[dict] = []
     t0 = time.time()
