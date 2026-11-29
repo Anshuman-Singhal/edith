@@ -28,7 +28,7 @@ P0 means needed before the first end-to-end demo. P1 and P2 come later (PLAN §5
 | D10a | Moonshine ASR engine + audio lure suite | C · Om | ⏳ next (Claude) | `companion/edith_companion/voice/` |
 | D11 | Kotlin HUD core + desktop emulator + goldens | H · Alisha | ⏳ next (Claude) | `glasses/hud-core/`, `glasses/emulator-desktop/` |
 | D12 | Glasses Android app (input FSM, push-to-talk, stereo compositor) | G · Arjun | ⏳ next (Claude) | `glasses/app-android/` |
-| D6 | End-to-end vignette: `./edith up --headless …` passes | B · Arjun | 🟡 Claude building: voice→confirm→drone→jam path runs; alerts + expect checks in progress | `tests/e2e/` |
+| D6 | End-to-end vignette: `./edith up --headless …` passes | B · Arjun | 🟡 Claude building: full run works, 15 of 19 scenario checks pass (deer detection chain); live presenter mode `./edith up --demo` ready | `tools/edith_tools/supervisor/`, `tests/e2e/` |
 | D13b | Full self-test T5–T18 | G · Arjun | ⏳ after D12 | `glasses/selftest/` |
 | D9, D10b, D14, D16, D19 | P1: goal-2 bench, noise bake-off, TFLite export, placement bench, cost model | various | not started | — |
 | D15 | PX4 SIH runs | D · Simon | waiting for approval and a team laptop | `tools/install_px4.sh` |
