@@ -258,7 +258,7 @@ def test_final_reaches_the_safety_sink_before_a_stalled_emit():
 
 
 @pytest.mark.parametrize("reason", ["second_pointer", "slide", "cancel", "wear", "pause",
-                                    "redown", "early_up"])
+                                    "redown", "early_up", "link", "key_lost", "unknown"])
 def test_aborted_press_gives_no_final(reason):
     """GLS-2: `voice.session.stop` with a cancel reason discards the press, even after the up."""
     seen: list[str] = []

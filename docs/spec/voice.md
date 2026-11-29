@@ -95,7 +95,7 @@ D4 ships ≥400 synthetic fixtures plus ≥150 fixtures captured from real Moons
 
 **Typed confirm with real glasses (L29).** A `panel` press may propose, cancel, respond and stop, but a typed `confirm` is refused (toast `TYPED CONFIRM REFUSED · CONFIRM ON THE GLASSES, OR /TOUCH`; `confirm_rule` has no class for `panel`, so it can never confirm). The presenter confirms on the glasses or with `/touch` (companion touch). Typed text never bypasses the L28 gate for a press made on the glasses.
 
-**Aborted presses (review GLS-2).** `voice.session.stop.reason` decides whether the press is submitted. `up`, `key_up`, `cap`, `tap` (and no reason) submit it; every other reason (`second_pointer`, `slide`, `cancel`, `wear`, `redown`, `pause`, `early_up`, ...) aborts it: the VoiceService drops the ASR session without a final, and the core forgets the press, so neither a late ASR line nor the trailing `ptt_up` can confirm (`confirm_rule.SUBMIT_REASONS`). The glasses send the stop before `ptt_up`.
+**Aborted presses (review GLS-2).** `voice.session.stop.reason` decides whether the press is submitted. `up`, `key_up`, `cap` (and no reason, from headless/replay clients) submit it; every other reason, known or unknown (`second_pointer`, `slide`, `cancel`, `redown`, `wear`, `pause`, `link`, `key_lost`, `early_up`, ...; hud §11.4), aborts it: the VoiceService drops the ASR session without a final, and the core forgets the press, so neither a late ASR line nor the trailing `ptt_up` can confirm (`confirm_rule.SUBMIT_REASONS`). The glasses send the stop before `ptt_up`.
 
 A Confirmation is valid only if **all** of the following hold:
 

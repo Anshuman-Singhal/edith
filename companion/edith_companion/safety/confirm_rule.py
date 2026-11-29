@@ -45,10 +45,12 @@ DECOYS = ("conform", "confirmed", "inform", "concern", "come from", "firm", "con
           "confirm over", "confirm out")
 VOICE_METHODS = frozenset({"ptt", "bt_ptt", "text"})
 # `voice.session.stop.reason` values that end a press normally (the utterance is submitted):
-# finger up, BT key up, toggle cap, toggle closed by a tap. Every other reason (second_pointer,
-# slide, cancel, wear, redown, pause, early_up, ...) ABORTS the press: no ASR result reaches the
-# core and nothing can confirm from it (review GLS-2; voice §5).
-SUBMIT_REASONS = frozenset({None, "", "up", "key_up", "cap", "tap"})
+# `up` (release, or a toggle tapped off), `key_up` (BT key), `cap` (max press length), and no
+# reason at all (headless/replay clients). Every other reason, known or not (second_pointer,
+# slide, cancel, redown, wear, pause, link, key_lost, early_up, ...), ABORTS the press: no ASR
+# result reaches the core and nothing can confirm from it (review GLS-2; hud §11.4, voice §5;
+# mirrors the glasses' `InputFsm.SUBMIT_REASONS`).
+SUBMIT_REASONS = frozenset({None, "", "up", "key_up", "cap"})
 METHOD_CLASS = {"ptt": "voice", "bt_ptt": "voice", "text": "voice",
                 "two_finger_hold": "touch_temple", "touch_companion": "touch_companion"}
 

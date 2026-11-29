@@ -248,7 +248,8 @@ def test_panel_text_never_ends_an_open_glasses_press():
 
 
 # ------------------------------------------------------------------ GLS-2
-@pytest.mark.parametrize("reason", ["second_pointer", "slide", "cancel", "wear", "pause"])
+@pytest.mark.parametrize("reason", ["second_pointer", "slide", "cancel", "wear", "pause",
+                                    "redown", "link", "key_lost", "early_up", "tap", "bogus"])
 def test_aborted_press_never_confirms(reason):
     from edith_common.models import InputEvent, VoiceSessionStart, VoiceSessionStop
 
@@ -264,7 +265,7 @@ def test_aborted_press_never_confirms(reason):
     assert h.state(pid) == "await_confirm" and h.events("confirmation") == []
 
 
-@pytest.mark.parametrize("reason", [None, "up", "key_up", "cap", "tap"])
+@pytest.mark.parametrize("reason", [None, "up", "key_up", "cap"])
 def test_submitting_stop_reasons_still_confirm(reason):
     from edith_common.models import InputEvent, VoiceSessionStart, VoiceSessionStop
 
