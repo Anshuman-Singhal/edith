@@ -110,6 +110,7 @@ Owner: **Arjun** · Runs in: selftest APK (glasses)
 - [ ] **Procedure:** Log raw events + `TempleAction`, 20 trials per gesture; record the system "natural mode" slide direction
 - [ ] **Pass:** ≥19/20 each; keycodes and slide direction recorded
 - [ ] Check: Each gesture **≥19/20**; keycodes and the "natural mode" slide direction recorded (`t6_raw.jsonl`)
+- [ ] Check: The HUD's InputFsm replay of each prompt's raw touches recorded per slop (`per_gesture[].fsm`, GLS-11); informational, it picks `touch_slop_px`
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
@@ -122,6 +123,7 @@ Owner: **Arjun** · Runs in: selftest APK (glasses)
 - [ ] Check: Raw triple-tap event sequence logged: **3** triple-taps in `t7_raw.jsonl` (step `triple_tap`)
 - [ ] Check: DOWN → first captured audio frame p95 **≤100 ms** (cold path; TESTS.md definition)
 - [ ] Check: **0** confirm-class false triggers in 5 min of normal wear
+- [ ] Check: The HUD's InputFsm replay per step recorded (`fsm_per_step`): holds → `ptt_down`; wear → no `two_finger_hold` / `triple_tap` (informational)
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 

@@ -16,8 +16,8 @@ android {
         applicationId = "edith.selftest"
         minSdk = 29
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0-d13b"
+        versionCode = 3
+        versionName = "0.2.1-gls"
         buildConfigField("String", "GIT_REV", "\"${gitRev()}\"")
     }
     buildFeatures { buildConfig = true }
