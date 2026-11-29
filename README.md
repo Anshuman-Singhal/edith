@@ -8,6 +8,12 @@ Scope is awareness, ISR tasking, navigation and alerting. No weapons employment,
 fire control or autonomous engagement; no facial recognition or biometric identification. Every
 asset command needs an explicit human confirmation (safety stop excepted).
 
+## Start here
+
+- **Where things stand:** [docs/STATUS.md](docs/STATUS.md): what's done, what's being built, and which folders are locked
+- **Want to help?** [CONTRIBUTING.md](CONTRIBUTING.md), then pick a task in [docs/HELP_WANTED.md](docs/HELP_WANTED.md)
+- **The plan:** [docs/PLAN.md](docs/PLAN.md)
+
 ## Layout
 
 | Path | What |
@@ -26,7 +32,7 @@ asset command needs an explicit human confirmation (safety stop excepted).
 uv sync --all-extras
 ./edith doctor
 ./edith test lint && ./edith test unit
-./edith up --headless --scenario scenarios/demo_vignette.yaml --assets mock --detector gt --speed 4
+./edith up --headless --scenario scenarios/demo_vignette.yaml --assets mock --detector gt --speed 4   # works once D6 lands
 ```
 
 Glasses day one: [docs/bringup/INSTALL.md](docs/bringup/INSTALL.md) and
