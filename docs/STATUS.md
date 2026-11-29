@@ -1,0 +1,75 @@
+# Build status
+
+_Last updated 2026-11-29. Maintained by Anshuman (WS-A). Update this file in the same PR that changes a lane._
+
+## Summary
+
+The plan is finished: [PLAN.md](PLAN.md) v3, signed off by all eight reviewers in [docs/council/](council/). The build (Phase B) is about one-third done. Everything on `main` passes `./edith test lint` and `./edith test unit` (about 1,140 tests).
+
+The **glasses self-test APK is ready** for the first session with the hardware. [bringup/INSTALL.md](bringup/INSTALL.md) explains how to install it and [bringup/CHECKLIST.md](bringup/CHECKLIST.md) lists what to test. Build the APK with `./edith glasses dist --selftest`, or ask Anshuman for the copy whose hash has been checked.
+
+## Deliverables
+
+P0 means needed before the first end-to-end demo. P1 and P2 come later (PLAN §5.3).
+
+| # | What | Owner | Status | Where |
+|---|---|---|---|---|
+| D0 | uv workspace, `./edith` CLI, lints, OWNERS | A · Anshuman | ✅ on main | `pyproject.toml`, `tools/edith_tools/cli/`, `tests/lint/` |
+| D1 | Wire contracts: 31 JSON schemas, 140 fixtures, pydantic models, geo, clock | A · Anshuman | ✅ on main | `schemas/`, `common/edith_common/` |
+| D2 | Sim: MockVehicle, link shaper (jamming), scenarios + lint | D · Simon | ✅ on main | `sim/`, `scenarios/`, `common/edith_common/px4/` |
+| D4 | Voice grammar: normalizer, Lark grammar, resolver, read-back rows, 738 synthetic + 180 Moonshine fixtures | C · Om | ✅ on main | `companion/edith_companion/intent/` |
+| D8 | Perception: YOLOX, tiler, ground-plane tracker, geolocation, fusion, friendly filter | E · Anshuman | ✅ on main | `companion/edith_companion/perception/`, `ml/` |
+| D13a | Glasses bring-up kit: self-test APK (T5–T14), host peer, `bringup.sh`, install docs | G · Arjun | ✅ on main | `glasses/`, `docs/bringup/` |
+| D3a | Companion runtime: gateway, bus, event log, MAVLink adapter, supervisor | B · Arjun | 🟡 Claude building | branch `build/b-d3a` |
+| D3b | Safety core: confirm gate, safety stop, invariant monitor | C · Om | 🟡 Claude building | branch `build/c-d3b` |
+| D3c | Alert ranker + HUD projector | H · Alisha | 🟡 Claude building | branch `build/h-d3c` |
+| D5 | TAK/CoT, link monitor, outbox, fake router, teammate sim | F · Simon | 🟡 Claude building | branch `build/f-d5` |
+| D7 | Synthetic camera (RTP H.264 + frame IDs) | D · Simon | 🟡 Claude building | branch `build/d-d7` |
+| D10a | Moonshine ASR engine + audio lure suite | C · Om | ⏳ next (Claude) | `companion/edith_companion/voice/` |
+| D11 | Kotlin HUD core + desktop emulator + goldens | H · Alisha | ⏳ next (Claude) | `glasses/hud-core/`, `glasses/emulator-desktop/` |
+| D12 | Glasses Android app (input FSM, push-to-talk, stereo compositor) | G · Arjun | ⏳ next (Claude) | `glasses/app-android/` |
+| D6 | End-to-end vignette: `./edith up --headless …` passes | B · Arjun | ⏳ after D3–D5 | `tests/e2e/` |
+| D13b | Full self-test T5–T18 | G · Arjun | ⏳ after D12 | `glasses/selftest/` |
+| D9, D10b, D14, D16, D19 | P1: goal-2 bench, noise bake-off, TFLite export, placement bench, cost model | various | not started | — |
+| D15 | PX4 SIH runs | D · Simon | waiting for approval and a team laptop | `tools/install_px4.sh` |
+| D17–D23 | P2 (Gazebo, TTS, OTS, follow-me, Pareto, SALUTE) | various | not started | — |
+
+## Lanes: who may edit what right now
+
+A **locked** lane is being written by Claude right now. Don't edit those files, even on a branch, until the lane shows ✅ here. Two people editing the same file in parallel is the one way to lose work. An **open** lane belongs to its owner in [OWNERS.yaml](OWNERS.yaml), and changes go through a PR the owner reviews.
+
+| Lane (paths) | State |
+|---|---|
+| `companion/edith_companion/{gateway,bus,eventlog,world,assets,config}/`, `tools/edith_tools/{supervisor/,fake_glasses.py}`, `tools/edith_tools/commands/b.py`, `tests/e2e/` | 🔒 locked (D3a, D6) |
+| `companion/edith_companion/safety/`, `companion/tests/safety/` | 🔒 locked (D3b) |
+| `companion/edith_companion/{alerts,hud}/`, `companion/tests/{alerts,hud}/` | 🔒 locked (D3c) |
+| `companion/edith_companion/tak/`, `sim/edith_sim/teammates/`, `tools/edith_tools/cot_router.py` | 🔒 locked (D5) |
+| `sim/edith_sim/simd/` | 🔒 locked (D7) |
+| `companion/edith_companion/voice/` | 🔒 locked (D10a, next) |
+| `glasses/hud-core/`, `glasses/emulator-desktop/`, `glasses/app-android/` | 🔒 locked (D11, D12, next) |
+| `schemas/`, `common/` | 🟢 open: changes go through Anshuman ([requests/README.md](requests/README.md)) |
+| `sim/` (except simd, teammates), `scenarios/` | 🟢 open: Simon |
+| `companion/edith_companion/intent/` | 🟢 open: Om |
+| `companion/edith_companion/perception/`, `ml/`, `bench/` | 🟢 open: Anshuman |
+| `glasses/selftest/`, `glasses/platform-*/`, `docs/bringup/` | 🟢 open: Arjun |
+| `contrib/` | 🟢 open to anyone: research, data manifests, proposals ([HELP_WANTED.md](HELP_WANTED.md)) |
+
+## What runs today
+
+```bash
+uv sync --all-extras
+./edith doctor                    # add --skip-android on a Python-only machine
+./edith test lint && ./edith test unit && ./edith test contract
+./edith scenario lint scenarios/*.yaml        # demo timing limits hold at --speed 4
+./edith glasses selftest --serve              # host peer for the glasses self-test
+./edith glasses dist --selftest               # needs the Android SDK + RayNeo SDK zip
+```
+
+`./edith up` (the full companion) returns "not implemented yet" until D3a and D6 land.
+
+## Waiting on people, not code
+
+- **Glasses session 1** (Arjun lead, Om T9, Alisha T5): run the CHECKLIST G0 tests and send results back (`tools/bringup.sh --pull-only`). These answer the open hardware questions: stereo layout, temple events, mic quality.
+- **PX4:** approve it in this workspace, or run D15 on a native-Linux team laptop (the Dec 12 gate).
+- **Purchases** (PLAN §7.1): router, power bank, USB-C data cable, SPL meter, speaker, IR thermometer, BT push-to-talk button, forearm phone mount.
+- **IRB** request draft (Alisha), and interviews (Simon, guardrails in PLAN §7.1).
