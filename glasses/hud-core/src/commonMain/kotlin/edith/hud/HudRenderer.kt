@@ -357,8 +357,14 @@ class HudRenderer(val text: HudText) {
 
     private fun liveToast(st: HudState, since: Long) = st.toast?.takeIf { it.until_in_ms - since > 0 }
 
-    /** A card awaiting confirmation is never displaced by a toast; its toasts go to the toast slot (GLS-1). */
+    /** A live WARNING toast always takes the banner (hud.md §5: nothing hides a WARNING), over an open card too (R2-8). */
+    private fun warningToast(st: HudState, since: Long) = liveToast(st, since)?.takeIf { it.tier == Tier.WARNING }
+
+    /** A card awaiting confirmation is never displaced by a non-WARNING toast; those go to the toast slot (GLS-1). */
     private fun confirmable(c: ProposalView?) = c != null && (c.state == ProposalState.AWAIT_CONFIRM || c.state == ProposalState.LOCKOUT)
+
+    /** The open card is on screen (not covered by a WARNING toast): only then the confirm hint and toast slot apply. */
+    private fun cardOpen(st: HudState, since: Long) = confirmable(st.proposal) && warningToast(st, since) == null
 
     private fun DrawScope.bannerArea(fc: FrameContent, st: HudState, heading: Double, live: Live, p: Palette) {
         val since = live.sinceStateMs
@@ -371,8 +377,8 @@ class HudRenderer(val text: HudText) {
                 if (live.linkNote == null) bannerLine(fc, Tier.CAUTION, "COMPANION LOST — LOCAL ONLY", p, ago)
                 else bannerLine(fc, Tier.CAUTION, "COMPANION LOST — LOCAL ONLY", p, live.linkNote, ago)   // why first (GLS-4)
             }
-            confirmable(card) -> card(fc, card!!, since, p)
-            toast != null -> bannerLine(fc, toast.tier, toast.text, p)
+            cardOpen(st, since) -> card(fc, card!!, since, p)
+            toast != null -> bannerLine(fc, toast.tier, toast.text, p)   // a WARNING over an open card: the card stays held
             card != null -> card(fc, card, since, p)
             undo != null -> {
                 val s = "${ceil((undo.until_in_ms - since) / 1000.0).toInt()}s"
@@ -463,8 +469,9 @@ class HudRenderer(val text: HudText) {
     private fun DrawScope.bottomRow(fc: FrameContent, st: HudState, live: Live, p: Palette) {
         val c = st.proposal
         // The toast slot: a toast raised while a card awaits confirmation (TOO LOUD · TAP TO CONFIRM, NO ALERT …).
-        val slotToast = liveToast(st, live.sinceStateMs)?.takeIf { live.connected && confirmable(c) }
-        if (live.connected && st.voice.state == VoiceState.AWAIT_CONFIRM && confirmable(c)) {
+        val open = cardOpen(st, live.sinceStateMs)
+        val slotToast = liveToast(st, live.sinceStateMs)?.takeIf { live.connected && open }
+        if (live.connected && st.voice.state == VoiceState.AWAIT_CONFIRM && open) {
             hintRing(Offset(39f, 445f), p.fg)
             if (slotToast != null) {
                 txt(fc, Region.HINT, text.fitTail(slotToast.text, 16f, 555f), 16f, 52f, 451f, p.tier(slotToast.tier))

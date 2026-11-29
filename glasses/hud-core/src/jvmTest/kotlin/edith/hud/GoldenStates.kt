@@ -90,6 +90,8 @@ object GoldenStates {
             Golden("34_card_queue_no_banner", companion("11_card_queue_no_banner")),
             // BACKLOG #9: SENT with the adapter-side ETA (116 s → `SENT · ETA 2 min`).
             Golden("35_card_sent_eta", companion("12_card_sent_eta")),
+            // R2-8: a WARNING toast over a card awaiting confirmation takes the banner; the card stays held.
+            Golden("36_card_warning_toast", card.copy(toast = ToastView("D2 HOLD FAILED · NO LOITER", Tier.WARNING, 2000))),
         )
     }
 
