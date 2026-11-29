@@ -14,7 +14,7 @@ is neither alert- nor CoT-eligible (C52).
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
@@ -111,7 +111,7 @@ class Perception:
 
     def process(self, asset_id: str, meta: dict, dets: Iterable[dict],
                 frame: np.ndarray | None = None, t_ms: int | None = None) -> list[dict]:
-        feed = self.feeds.get(asset_id) or self._auto_feed(asset_id)
+        feed = self._feed_for(asset_id, meta.get("geo_quality"))
         t = int(t_ms if t_ms is not None else meta.get("t_capture_ms") or meta["t_sim_ms"])
         dets = list(dets)
         feed.last_t = max(t, feed.last_t or t)
@@ -150,8 +150,13 @@ class Perception:
             for pid in old & table.keys():
                 del table[pid]
 
-    def _auto_feed(self, asset_id: str) -> _Feed:
-        self.add_feed(FeedConfig(asset_id))
+    def _feed_for(self, asset_id: str, quality: str | None) -> _Feed:
+        """The feed, created on first sight; a FrameMeta ``geo_quality`` wins over its config
+        (a replayed feed describes itself, BACKLOG #7). A change restarts the feed's tracker."""
+        feed = self.feeds.get(asset_id)
+        if feed is None or (quality is not None and quality != feed.cfg.geo_quality):
+            cfg = feed.cfg if feed is not None else FeedConfig(asset_id)
+            self.add_feed(replace(cfg, geo_quality=quality or cfg.geo_quality))
         return self.feeds[asset_id]
 
     def _process_metric(self, feed: _Feed, meta: dict, dets: list[dict], t: int) -> list[dict]:

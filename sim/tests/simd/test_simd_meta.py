@@ -62,6 +62,35 @@ def test_meta_and_truth_validate_against_schema(tmp_path):
     lines = (tmp_path / "frame_truth_0.jsonl").read_text().splitlines()
     assert len(lines) == 5 and len(json.loads(lines[0])["objects"]) == 6
     assert r["meta"]["t_sim_ms"] == 400 and r["meta"]["pose_source"] == "sidecar"
+    assert r["meta"]["geo_quality"] == "metric"
+
+
+class _NullStream:
+    def push(self, img, k, drop=False) -> int:
+        return 1
+
+    def close(self) -> None:
+        pass
+
+
+def test_replay_feed_describes_itself_as_pseudo(tmp_path):
+    """BACKLOG #7: a replay camera's sidecar says `geo_quality: pseudo` (its pose is display-only)."""
+    import av
+    from simd_helpers import small_basemap
+
+    clip = tmp_path / "c.mp4"
+    with av.open(str(clip), "w") as c:
+        s = c.add_stream("mpeg4", rate=10)
+        s.width, s.height, s.pix_fmt = 320, 240, "yuv420p"
+        for p in [*s.encode(av.VideoFrame.from_ndarray(np.zeros((240, 320, 3), np.uint8),
+                                                        format="bgr24")), *s.encode()]:
+            c.mux(p)
+    cam = CameraFeed(asset(mode="replay", clip=str(clip)), ORIGIN, video=True, host=None,
+                     basemap=small_basemap, stream=_NullStream())
+    r = cam.step(pose_fn(), [])
+    cam.close()
+    assert FrameMeta.model_validate(r["meta"]).geo_quality == "pseudo"
+    assert r["meta_true"]["geo_quality"] == "pseudo"
 
 
 def test_sidecar_goes_out_on_5700_plus_i():

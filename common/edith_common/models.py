@@ -374,6 +374,7 @@ class FrameMeta(Model):
     h: PosInt
     pose_source: Literal["sidecar", "telemetry_interp"]
     video: Literal["on", "off"]
+    geo_quality: Literal["metric", "pseudo"] | None = None
 
 
 class TruthObject(Model):

@@ -143,6 +143,14 @@
         "on",
         "off"
       ]
+    },
+    "geo_quality": {
+      "type": "string",
+      "enum": [
+        "metric",
+        "pseudo"
+      ],
+      "description": "How the feed's geometry may be used: metric = pose_est locates contacts; pseudo = replay, pose display-only (C95). Absent: the companion's FeedConfig decides."
     }
   },
   "additionalProperties": true

@@ -126,7 +126,8 @@ class CameraFeed:
             "rel_alt_m": round(pose.rel_alt_m, 3),
             "gimbal": {"mode": self.cam.gimbal, "pitch_deg": round(g_pitch, 4), "yaw_deg": 0.0},
             "K": {k2: round(v, 3) for k2, v in self.K.items()}, "w": self.cam.w, "h": self.cam.h,
-            "pose_source": "sidecar", "video": "on" if self.video else "off"}
+            "pose_source": "sidecar", "video": "on" if self.video else "off",
+            "geo_quality": "pseudo" if self._replay is not None else "metric"}
 
     def noisy(self, pose_at: Callable[[float], Pose], t: float) -> tuple[Pose, float]:
         nz = self.nav.sample(self.rng)

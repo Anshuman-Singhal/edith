@@ -184,7 +184,10 @@ fm = V("FrameMeta", "drone1", {
     "rel_alt_m": 60.1, "gimbal": {"mode": "stabilized", "pitch_deg": -60.0, "yaw_deg": 0.0},
     "K": {"fx": 914.0, "fy": 914.0, "cx": 640.0, "cy": 360.0}, "w": 1280, "h": 720,
     "pose_source": "sidecar", "video": "on"})
+V("FrameMeta", "replay_pseudo", {**fm, "asset_id": "replay1", "geo_quality": "pseudo"})
 X("FrameMeta", "bad_gimbal_mode", fm, "gimbal.mode not in enum", set={"gimbal.mode": "locked"})
+X("FrameMeta", "bad_geo_quality", {**fm, "geo_quality": "metric"}, "geo_quality not in enum",
+  set={"geo_quality": "approx"})
 X("FrameMeta", "fx_zero", fm, "K.fx must be > 0", set={"K.fx": 0})
 
 ft = V("FrameTruth", "deer_in_view", {

@@ -52,7 +52,8 @@ AssetState     asset_id, callsign ("DRONE 1"), chip ("D1"), kind: quad|fixed_win
 FrameMeta      (UDP 5700+i) frame_id, t_capture_ms, t_sim_ms, asset_id,
                pose_est{lat, lon, alt_msl_m, alt_agl_m, roll_deg, pitch_deg, yaw_deg},   # true pose + nav_noise (C57)
                rel_alt_m (from GLOBAL_POSITION_INT.relative_alt), gimbal{mode: stabilized|body_fixed, pitch_deg, yaw_deg},
-               K{fx, fy, cx, cy}, w, h, pose_source: sidecar|telemetry_interp, video: on|off
+               K{fx, fy, cx, cy}, w, h, pose_source: sidecar|telemetry_interp, video: on|off,
+               geo_quality?: metric|pseudo (pseudo = replay; preferred over the companion's FeedConfig)
 FrameTruth     (sim-internal; runs/<ts>/frame_truth_<i>.jsonl; never sent to the companion)
                frame_id, t_sim_ms, asset_id, objects[{entity_id, cls, bbox_norm, visible_frac, range_m, lat, lon}]
 Detection      det_id, frame_id, frame_ts_ms, source{asset_id, sensor_id}, cls: person|vehicle|other,
