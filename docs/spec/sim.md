@@ -1,6 +1,6 @@
 # Simulation spec (PLAN v3)
 
-This file holds the normative detail behind [PLAN.md §3.6](../PLAN.md#36-simulation). WS-D (Simon) owns it. The exceptions are `gt_detector`, which WS-E owns, the teammate CoT publisher, which WS-F owns, and `FakeGlasses`, which WS-B owns.
+This file holds the normative detail behind [PLAN.md §3.6](../PLAN.md#36-simulation).
 
 ## 1. Shared vehicle profile (L15, C62, C90)
 
@@ -34,7 +34,7 @@ orbit_vel_mps: 5          # companion-side DO_ORBIT velocity (not a PX4 param)
 
 ## 2. `edith_common.px4` (shared by Mock, the adapter and the lint, C62)
 
-This module is owned by WS-D even though it sits under `common/`; that ownership is recorded in `docs/OWNERS.yaml`. It covers:
+It sits under `common/` because the sim, the companion and the lint all use it. It covers:
 
 - **Identity:** heartbeat `autopilot=12`, `type=2`, sysid = instance + 1. The companion uses sysid 245.
 - **Mode encoding:** `custom_mode = main<<16 | sub<<24`. The modes used are AUTO.TAKEOFF, AUTO.LOITER (4/3), AUTO.MISSION, AUTO.RTL, AUTO.LAND and **POSCTL.ORBIT (3/1)**.

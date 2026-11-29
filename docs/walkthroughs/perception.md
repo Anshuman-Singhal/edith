@@ -1,4 +1,4 @@
-# WS-E walkthrough: ML & perception (D8)
+# Walkthrough: ML and perception (D8)
 
 1. Fetch models (hash-pinned, gitignored `models/`):
    `./edith fetch models` (or `--from <dir of pre-downloaded .onnx>`).
@@ -26,4 +26,14 @@
 - Gating: Mahalanobis d² < 9.21 plus an absolute cap (40 m ground / 250 px image; fusion 25 m)
   so long-coasting tracks cannot swallow unrelated detections; the low-confidence second pass
   only extends tracks hit in the last 1.5 s.
-- Pseudo tracks skip friendly association and metric novelty (ml nb3); their geo is display-only.
+- Pseudo tracks skip friendly association and metric novelty (ml nb3); their geo is display-only,
+  and they never reach TAK (`cot_eligible`).
+- Track loss (L31): a confirmed track is lost after 8 s with no hit, or when its CE90 exceeds
+  max(50 m, 2 × its CE90 at the last hit), besides the in-view miss rule. Empty detection frames
+  are processed, and tracks on a feed silent for 5 s expire. Dismiss suppression has one owner,
+  the alert engine's disc (centred on the track at dismiss time, sticky for that track id).
+
+## In the runtime
+`companion/edith_companion/world/perception_wiring.py` feeds the pipeline from simd's
+ground-truth detections (`./edith up --detector gt`, the default) or runs tiled YOLOX-Tiny on the
+RTP video (`--detector yolox`, refused up front without `models/yolox_tiny.onnx`).

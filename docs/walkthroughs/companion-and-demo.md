@@ -1,4 +1,4 @@
-# WS-B walkthrough: companion runtime (D3a)
+# Walkthrough: companion runtime, `edith up` and the live demo (Presenter guide)
 
 ```bash
 # 1. adapter contract suite vs MockVehicle at 10x (arm→takeoff→goto→orbit→search→hold→rtl→land,

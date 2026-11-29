@@ -332,13 +332,15 @@ Full detail is in [spec/hud.md](spec/hud.md). Binding changes (L22, C65, C102, C
 
 | Module | Owner | Content |
 |---|---|---|
-| `hud-core` (KMP `commonMain` + `jvm` + `android`) | H | Protocol models, Ktor WS client, layout math, `HudRenderer`, `Glyphs.kt`, B612, lints |
+| `hud-core` (KMP `commonMain` + `jvm` + `android`) | H | Protocol models, layout math, `HudRenderer`, `HudStereoView`, `HudEventEmitter`, `Glyphs.kt`, B612, lints. No WS client (as built: the client is `CompanionLink` in `hud-session`) |
+| `input-fsm` (JVM, as built) | G | `InputFsm` (raw touches → `input.event`) and its replay; shared by `hud-session` and `selftest` (T6/T7) |
+| `hud-session` (JVM, as built) | G | `HudSession`, `CompanionLink` (OkHttp WebSocket), PTT pre-roll pipe, heading fusion, `StereoCompositor`, provisioning; shared by `app-android` and `emulator-desktop`, so the emulator runs the APK's link and input path |
 | `emulator-desktop` | H | Compose Desktop. Single-eye 640×480 and SBS 1280×480 views; see-through composite; mouse/arrow head yaw; Space = PTT; keys → InputEvent; headless `--render-fixtures` via `ImageComposeScene` (headless Skia UNVERIFIED, with a Java2D fallback) |
 | `platform-api` | G | `GlassesPlatform { display, input, mic, pose, camera, power, info }` |
 | `platform-rayneo` | G | The only module importing `com.ffalcon.*`. `BaseEventActivity` host; **`MercurySDK.init` in the flavor `Application.onCreate`** (required by the SDK; without it `BaseEventActivity` throws, [probed], C106), also in `:selftest`; voice mode; RV/fused heading; `cyttsp5_mt` right-pad id; slide direction mapped from the system "natural mode" |
 | `platform-generic` | G | AOSP phone: touchscreen, `VOICE_RECOGNITION`, phone RV, Camera2 |
-| `app-android` | G | Flavors `rayneo` / `generic`. `HudActivity` (dispatchTouchEvent → InputFsm first), `StereoCompositor`, PTT FSM with pre-roll, BT HID key, inset decoder (MJPEG, latest frame), provisioning from intent extras into SharedPreferences, `BenchActivity` (P1) |
-| `selftest` | G | Standalone `SelfTestActivity` that depends only on `platform-api`, `platform-rayneo` and OkHttp 4.12 (T5–T18), so it ships before hud-core (C74). Its peer is `./edith glasses selftest --serve` (aiohttp, no companion; `/v1/selftest` on :7400) for T9 (PCM → WAVs in `runs/bringup/<ts>/`), T11 (TCP throughput) and T13 (JPEG 320×240 at 15 fps with `frame_id`, RTT-based latency) (C104). Tests are defined normatively in [`docs/bringup/TESTS.md`](bringup/TESTS.md) |
+| `app-android` | G | Flavors `rayneo` / `generic`. `HudActivity` (dispatchTouchEvent → InputFsm first) and `AndroidParts.kt` bind `hud-session` to MotionEvent/KeyEvent, AudioRecord (PTT with pre-roll), BT HID key, rotation-vector sensors and Compose; inset decoder (MJPEG, latest frame); provisioning from intent extras into SharedPreferences; `BenchActivity` (P1) |
+| `selftest` | G | Standalone `SelfTestActivity` that depends only on `platform-api`, `platform-rayneo`, `input-fsm` and OkHttp 4.12 (T5–T18), so it ships without hud-core (C74). Its peer is `./edith glasses selftest --serve` (aiohttp, no companion; `/v1/selftest` on :7400) for T9 (PCM → WAVs in `runs/bringup/<ts>/`), T11 (TCP throughput) and T13 (JPEG 320×240 at 15 fps with `frame_id`, RTT-based latency) (C104). Tests are defined normatively in [`docs/bringup/TESTS.md`](bringup/TESTS.md) |
 
 - **Levels (L12, C43):** compileSdk **36**, targetSdk 34, minSdk 29, JVM 17. The device is very likely API 31–32 (UNVERIFIED, T0).
 - **Manifest (C45):**
@@ -371,17 +373,16 @@ Full detail is in [spec/hud.md](spec/hud.md). Binding changes (L22, C65, C102, C
 edith/                              (git: github.com/Anshuman-Singhal/edith, private, branch main — L13)
   edith                             # bash shim → uv run python -m edith_tools.cli
   pyproject.toml uv.lock            # uv workspace root; uv.lock sole writer = WS-A
-  docs/OWNERS.yaml                  # path globs → WS; lint proves no overlap and full coverage
   schemas/v1/ schemas/fixtures/ schemas/cot/
   common/edith_common/              # envelope, models, geo, clock (ScaledClock); px4/ (owned by D)
   companion/edith_companion/        # §3.1 modules
   sim/edith_sim/ sim/profiles/ sim/traces/ sim/data.lock.yaml
   ml/edith_ml/ ml/models.yaml ml/splits.yaml
   bench/edith_bench/ bench/noise.lock.yaml
-  tools/pyproject.toml tools/edith_tools/{__init__.py,cli,fetch,supervisor,commands/<ws>.py,fake_glasses.py,cot_router.py,capture_asr.py,cost_model.py}
+  tools/pyproject.toml tools/edith_tools/{__init__.py,cli,fetch,supervisor,commands/<letter>.py,fake_glasses.py,cot_router.py,capture_asr.py,cost_model.py}
   tools/{fetch_rayneo_sdk.sh,install_px4.sh,bringup.sh}
   scenarios/   glasses/   tests/{e2e,lint}/   .github/workflows/ci.yml
-  docs/{PLAN.md,spec/,council/,bringup/TESTS.md,cost/,walkthroughs/,requests/,LICENSES.md}
+  docs/{PLAN.md,STATUS.md,BACKLOG.md,spec/,council/,bringup/,walkthroughs/,voice/,LICENSES.md}
   data/ models/ runs/ dist/ glasses/platform-rayneo/libs/     # gitignored
 ```
 
@@ -395,17 +396,17 @@ edith/                              (git: github.com/Anshuman-Singhal/edith, pri
 | aiohttp · lark | 3.x at lock · **1.3.1** | |
 | pymavlink | 2.4.50 | LGPL-3.0, dynamic use |
 | pymap3d · mgrs | 3.2.0 · 1.7.1 | |
-| PyAV (`av`) | cp313 at lock | Whether the bundled FFmpeg has GPL parts is UNVERIFIED; `av.library_meta` is recorded in LICENSES.md, and encoding stays in `sim/` (C84) |
-| moonshine-voice · sherpa-onnx · vosk · kokoro-onnx | **0.1.6 · 2.0.3 · 0.3.45** · at lock | Optional extra `voice` [probed on 3.13]; Kokoro model and the 3 voices hashed in `voice/models.lock.yaml` (C107); never `piper-tts` |
-| pytak · takproto | at lock | Optional extra `tak` |
-| Pillow · fontTools | at lock | Text-fit tests on B612 |
+| PyAV (`av`) | cp313 at lock | Whether the bundled FFmpeg has GPL parts is UNVERIFIED; `av.library_meta` is recorded in LICENSES.md. Encoding stays in `sim/` (C84), but the companion decodes RTP with it, so it ships with the companion (LICENSES.md) |
+| moonshine-voice · vosk · kokoro-onnx · sounddevice | **0.1.6 · 0.3.45** · at lock · at lock | Optional extra `voice` [probed on 3.13]; Kokoro model and the 3 voices hashed in `voice/models.lock.yaml` (C107); never `piper-tts`. `sherpa-onnx==2.0.3` is added back with D10b (dropped in review round 1: never imported) |
+| takproto | at lock | Optional extra `tak` (`pytak` dropped in review round 1: never imported) |
+| Pillow | at lock | Measured text fit on B612 (`hud/textfit.py`); fontTools dropped in review round 1 |
 | D14 venv | `uv venv -p 3.12`: torch CPU, onnx2tf, tensorflow, ai-edge-litert | Separate; never in the lock |
 | PX4 SIH | 1.18.0~rc2 deb (sha256 pinned); final release if available | Approval-gated |
 | JDK / Gradle | 21 / **8.14.3 wrapper committed** | |
 | **AGP · Kotlin · CMP** | **8.13.2 · 2.2.21 · 1.9.3** | One compatible set (L12, C43) |
-| **Ktor · kotlinx.serialization · coroutines** | **3.3.3 · 1.9.0 · 1.10.2** | Ktor ≥3.4 and serialization ≥1.10 need Kotlin 2.3 |
+| **Ktor · kotlinx.serialization · coroutines** | **3.3.3 · 1.9.0 · 1.10.2** | Ktor ≥3.4 and serialization ≥1.10 need Kotlin 2.3. As built, Ktor is only the test server in `emulator-desktop` |
 | Robolectric | **4.16.1**, `@Config(sdk=[31])` | |
-| OkHttp | 4.12 | `:selftest` only (C104) |
+| OkHttp | 4.12 | `:selftest` (C104) and the `hud-session` WebSocket client |
 | Android SDK | platforms 34/35/36, build-tools 34/35/36 at `/opt/android-sdk`; `adb` from platform-tools | L12 |
 | B612 | 1.008 (OFL) | bundled TTF |
 
@@ -415,7 +416,7 @@ edith/                              (git: github.com/Anshuman-Singhal/edith, pri
 
 ```
 ./edith doctor                         # versions, SDK 36, adb on PATH, ports free (14550 must be free), Intel-mac Moonshine note
-./edith fetch models|naip|noise|visdrone-mot|rayneo-sdk [--from zip]|all   # hash-pinned per-WS lockfiles
+./edith fetch models|naip|voice|rayneo-sdk [--from zip]|all   # hash-pinned lockfiles (noise, visdrone-mot: P1)
 ./edith scenario lint scenarios/*.yaml [--beats]       # --beats: live-demo beat windows (C92)
 ./edith up --headless --scenario scenarios/demo_vignette.yaml --assets mock --detector gt --speed 4
 ./edith up --scenario scenarios/demo_live.yaml --assets px4 --detector yolox --emulator sbs --tak mesh   # speed 1
@@ -438,7 +439,7 @@ edith/                              (git: github.com/Anshuman-Singhal/edith, pri
 
 | Tier | Content | Budget here |
 |---|---|---|
-| lint | ruff; OWNERS overlap/coverage; no-binaries; truth-import; companion never imports `edith_sim`; NC-artifact packaging | <30 s |
+| lint | ruff; no-binaries; truth-import (companion never imports `edith_sim`); NC-artifact packaging; schemas; repo layout | <30 s |
 | unit | Python: normalizer, grammar, resolver, confirm rule, FSM, I1–I8, ranker, geo, tracker, CoT, outbox, scenario lint | <90 s |
 | contract | Fixtures through jsonschema; pydantic + Kotlin round-trip; adapter contract vs Mock | <90 s |
 | golden | Emulator PNGs (≥24 states × 2 views), lints | <3 min |
@@ -459,7 +460,7 @@ edith/                              (git: github.com/Anshuman-Singhal/edith, pri
 - **No binaries in git.** The banned list is APKs, AARs, model weights, datasets, archives, keystores and the RayNeo SDK.
   - A lint allowlists only the B612 TTF, `gradle-wrapper.jar`, the ≤200 KB CC0 sprites and the golden PNGs.
   - Models, data and the SDK are fetched by script with pinned hashes. The RayNeo script accepts `--from <local zip>`, because vendor URLs are tokenized.
-- **APKs are reproducible with one command:** `./edith glasses dist` → `dist/edith-rayneo-debug.apk`, `dist/edith-generic-debug.apk`, `dist/edith-selftest-rayneo-debug.apk` and `SHA256SUMS`. These files are **handed to the user directly**, so day-one bring-up needs no Gradle build on a team laptop.
+- **APKs are reproducible with one command:** `./edith glasses dist` → `dist/edith-hud-rayneo-debug.apk`, `dist/edith-hud-generic-debug.apk`, `dist/edith-selftest-rayneo-debug.apk` and `SHA256SUMS`. These files are **handed to the user directly**, so day-one bring-up needs no Gradle build on a team laptop.
 - **`docs/bringup/INSTALL.md`** covers adb on macOS, Windows and Linux, plus the provisioning command.
 
 ---
@@ -470,11 +471,11 @@ The workspace has 2 CPU, 7 GB RAM, no GPU, no Docker and no device. PX4 and apt 
 
 ### 5.1 Workstreams and exclusive file ownership (L23, C73)
 
-`docs/OWNERS.yaml` encodes the table below. `tests/lint/test_owners.py` fails if any tracked file has zero or two owners. The most specific glob wins only where this table lists it as an exception.
+Phase B was built in the eight workstreams below; the letters survive in deliverable IDs, `tools/edith_tools/commands/<letter>.py` and code comments. **Since review round 1 (2026-11-29) the repo has two maintainers, Anshuman and Claude, and the per-file ownership lint, the request files and the lane locks are retired** (see [CONTRIBUTING.md](../CONTRIBUTING.md); open work is in [BACKLOG.md](BACKLOG.md)). The human owners below are the people to ask about an area.
 
 | WS | Phase B builder | Human owner | Exclusive write |
 |---|---|---|---|
-| **A** Contracts & repo | architect | **Anshuman** | `pyproject.toml`, `uv.lock` (sole writer), `edith`, `schemas/`, `common/` (except `common/edith_common/px4/`), `tools/pyproject.toml`, `tools/edith_tools/__init__.py`, `tools/edith_tools/{cli,fetch}/`, `tools/edith_tools/commands/__init__.py`, `tests/lint/`, `.github/`, `.gitignore`, `README.md`, `docs/{OWNERS.yaml,LICENSES.md,PLAN.md,spec/interfaces.md}`, `docs/council/**` (C107) |
+| **A** Contracts & repo | architect | **Anshuman** | `pyproject.toml`, `uv.lock`, `edith`, `schemas/`, `common/` (except `common/edith_common/px4/`), `tools/pyproject.toml`, `tools/edith_tools/__init__.py`, `tools/edith_tools/{cli,fetch}/`, `tools/edith_tools/commands/__init__.py`, `tests/lint/`, `.github/`, `.gitignore`, `README.md`, `docs/{LICENSES.md,PLAN.md,spec/interfaces.md}`, `docs/council/**` (C107) |
 | **B** Companion runtime & integration | architect | **Arjun** | `companion/pyproject.toml`, `companion/edith_companion/{__init__.py,__main__.py,gateway,bus,eventlog,world,assets,config}/`, `companion/tests/` (except the C/E/F/H subdirs), `tools/edith_tools/{supervisor/,fake_glasses.py}`, `tests/e2e/`, `bench/edith_bench/pareto/` |
 | **C** Voice, intent & safety | voice | **Om** | `companion/edith_companion/{voice,intent,safety}/`, `companion/tests/{voice,intent,safety}/`, `bench/edith_bench/goal1/`, `bench/noise.lock.yaml`, `tools/edith_tools/capture_asr.py`, `docs/spec/voice.md` |
 | **D** Sim | sim | **Simon** | `sim/` (except `gt_detector.py` and `teammates/`), `common/edith_common/px4/`, `scenarios/`, `tools/install_px4.sh`, `docs/spec/sim.md` |
@@ -483,12 +484,10 @@ The workspace has 2 CPU, 7 GB RAM, no GPU, no Docker and no device. PX4 and apt 
 | **G** Glasses platform | platform | **Arjun** | `glasses/{settings.gradle.kts,build.gradle.kts,gradle.properties,gradlew*,gradle/}`, `glasses/{platform-api,platform-rayneo,platform-generic,app-android,selftest}/` (incl. `platform-rayneo/sdk.lock`), `tools/{fetch_rayneo_sdk.sh,bringup.sh}`, `docs/bringup/` (incl. `TESTS.md`) |
 | **H** HUD | hud | **Alisha** | `glasses/{hud-core,emulator-desktop}/`, `companion/edith_companion/{alerts,hud}/`, `companion/tests/{alerts,hud}/`, `docs/spec/hud.md` |
 
-**Rules:**
-- **Dependencies.** A declares every §4.2 dependency in D0. Additions are requested in `docs/requests/<ws>.md`; each WS owns its own file, and A merges the request into the lockfile.
-- **Schemas.** Schema changes go through A. Other workstreams add fixtures under `schemas/fixtures/*/<their type>/` via request.
-- **CLI.** Each WS owns `tools/edith_tools/commands/<ws>.py`; A creates the stubs in D0.
-- **Walkthroughs.** Each WS owns `docs/walkthroughs/<ws>.md`: one runnable walkthrough, used for the Dec 17 handoff (C83).
-- **Workload.** Anshuman owns 2 of 8 workstreams. Integration lead moves to Arjun.
+**Rules (as of review round 1):**
+- **Dependencies.** The root `pyproject.toml` pins every third-party version once; each member lists what it imports. A dependency is added in the commit that first imports it.
+- **Schemas.** A schema change updates `schemas/v1/`, `edith_common/models.py` and the fixtures together (`./edith test contract`).
+- **Walkthroughs.** `docs/walkthroughs/<topic>.md` (repo, companion-and-demo, voice, sim, perception, tak, hud, glasses): one runnable walkthrough per area, used for the Dec 17 handoff (C83).
 
 ### 5.2 Order
 
@@ -507,7 +506,7 @@ The glasses arrive around Nov 30. **Session 1 needs only the selftest APK**, so 
 
 | # | P | WS | Deliverable | Acceptance tests (run here) |
 |---|---|---|---|---|
-| **D0** | P0 | A | uv workspace with every §4.2 dependency declared (UNVERIFIED wheels as extras); `./edith` CLI with all subcommands (stubs allowed); ruff; `.gitignore`; `docs/OWNERS.yaml`; lint suite; LICENSES.md; commit pushed to `origin main` | `./edith doctor` → exit 0 and prints Python 3.13, Java 21, Gradle 8.14.3, "Android SDK platforms 34,35,36; build-tools 36.0.0", adb path. `uv sync --all-extras` → 0. `ruff check .` → 0. `./edith test unit` (Python only) → 0. `git check-ignore data/x models/x runs/x dist/x glasses/platform-rayneo/libs/x` → all ignored. `./edith test lint` → owners (no overlap, full coverage), no-binaries and truth-import lints pass. `git ls-remote origin main` matches local HEAD |
+| **D0** | P0 | A | uv workspace with every §4.2 dependency declared (UNVERIFIED wheels as extras); `./edith` CLI with all subcommands (stubs allowed); ruff; `.gitignore`; ownership file; lint suite; LICENSES.md; commit pushed to `origin main` | `./edith doctor` → exit 0 and prints Python 3.13, Java 21, Gradle 8.14.3, "Android SDK platforms 34,35,36; build-tools 36.0.0", adb path. `uv sync --all-extras` → 0. `ruff check .` → 0. `./edith test unit` (Python only) → 0. `git check-ignore data/x models/x runs/x dist/x glasses/platform-rayneo/libs/x` → all ignored. `./edith test lint` → ownership (no overlap, full coverage; retired in review round 1), no-binaries and truth-import lints pass. `git ls-remote origin main` matches local HEAD |
 | **D1** | P0 | A | Schemas v1 for every type in [interfaces §3–4](spec/interfaces.md#3-websocket-messages-7400-v1ws); ≥1 valid + ≥1 invalid fixture per type; pydantic models; `edith_common.geo` (ENU/LLA/MGRS, bearing, clock, range, CE90 helpers, hae); `ScaledClock` | `./edith test contract` → every valid fixture passes and every invalid one fails (≥50 fixtures); pydantic round-trip is byte-stable. Geo: ENU↔LLA <0.01 m; ENU→MGRS→ENU <1 m; `clock(62°)=="2 o'clock"`; origin → `16TCK6100236799`. ScaledClock: two processes started with the same env agree within 5 ms at speed 4 |
 | **D13a** | P0 | G | **G0-critical bring-up kit:** `fetch_rayneo_sdk.sh [--from zip]` → local m2 repo + POM; `:selftest` module (T5, T6, T7, T9, T13, T14 implemented); `./edith glasses selftest --serve` host peer (C104); `docs/bringup/TESTS.md` (normative T0–T18); `bringup.sh` (T0–T4 host-side; `adb install -r -g` with debug-key reinstall; provisioning `am start --es ws --es token --es peer`; pull results; `--tier g0`); `CHECKLIST.md`; `INSTALL.md`; `./edith glasses dist --selftest` | With the sample zip (`--from` or URL): sha256 matches `sdk.lock`; the POM lists the 7 dependency groups; `xr2-platform.jks` absent. `./gradlew :selftest:assembleRayneoDebug` succeeds; `aapt2 dump badging` shows minSdk 29 and landscape; `aapt2 dump xmltree --file AndroidManifest.xml` shows mercury meta-data=true, `networkSecurityConfig` and no WRITE_SETTINGS (C106). The registry, **generated from TESTS.md**, holds 19 tests (T0–T4 in bringup.sh, T5–T18 in the APK), each with a pass criterion and a `g0` tag on T0/T5/T6/T7/T9/T13/T14. A JVM test runs the selftest T13 and T9 clients against `selftest --serve` on localhost, and the result JSON validates. `bringup.sh --dry-run --tier g0` with a fake-adb shim writes `docs/bringup/dryrun.json` valid against its schema. `dist/edith-selftest-rayneo-debug.apk` + `SHA256SUMS` produced. Without the SDK: `./gradlew help :platform-api:assemble` succeeds and prints the warning. **Done** when the user has received the selftest APK + `SHA256SUMS` and confirmed the hash, by Nov 29 (C108) |
 | **D2** | P0 | D | `sim/profiles/quad_sim.yaml` (incl. `COM_FAIL_ACT_T`, `MPC_ACC_HOR`); `edith_common.px4` (incl. delayed-hold failsafe and `plan_search`); scenario loader v2 + scenario runner with the FakeGlasses seams + **`edith scenario lint [--beats]`** with the per-predicate bound table; seeded mover; GT logger; **MockVehicle** (§2/§6 of the sim spec, reads the profile, DLL failsafe only when armed and airborne); **linkshaper** (MAVLink, `tak`, `video` windows, wire log); `scenarios/demo_vignette.yaml` (+ `demo_jam.yaml`, `demo_scout.yaml`, `demo_live.yaml`) | `pytest sim -q` passes. In-process Mock, same seed twice → identical sha256 of mover + jam + Mock trace. Mock heartbeat `autopilot=12, type=2`; orbit → `POSCTL.ORBIT`; reposition → LOITER; RTL → LAND → disarm; armed and idle disarms at 10 s; disarmed Mock takes no DLL action; armed in air + silence → AUTO.LOITER for `COM_FAIL_ACT_T` → AUTO.RTL, which persists after the link returns, and a hold is then accepted; corners are trapezoidal. `edith scenario lint scenarios/*.yaml` → 0, reproducing the sim §7 bounds at speed 4 (scout 5.2, ovw 24.2, orb2 12, RTL 25 s); the committed infeasible copy → non-zero naming the expect; `lint --beats scenarios/demo_live.yaml` → 0. Linkshaper: 0 packets pass in-window; the wire log records every message with direction and class |
@@ -707,7 +706,7 @@ Staying inside the DoDD 3000.09 exclusions depends on never adding effects.
 | 8 | Integration slip; no skeleton by Jan 19 | **Arjun** | M | H | Frozen contracts; e2e green in CI; Friday integrations; load rebalanced (C73) |
 | 9 | Perceived as weapons, a toy, or China-dependent; export slip | Simon | M | H | Unknown-only, no effect verbs, no pursuit, scope guard, boundary slide, portability, interview guardrails |
 | 10 | PX4 misbehaves or never runs here | **Simon** | M | M | Mock carries CI via the shared profile (incl. the `COM_FAIL_ACT_T` delayed hold) + trace diff with a DLL case; Dec 12 demo-laptop gate (Simon; Arjun supplies the laptop); version frozen after Mar 5 (C89, C108) |
-| **11** | **The team can't maintain ~20k lines of council-written code** | Anshuman | M | H | One owner per path; per-WS runnable walkthroughs; 1-hour handoffs by Dec 17; tests as documentation; no codegen |
+| **11** | **The team can't maintain ~20k lines of council-written code** | Anshuman | M | H | Two maintainers (Anshuman + Claude) since review round 1; per-area runnable walkthroughs (`docs/walkthroughs/`); 1-hour handoffs by Dec 17; tests as documentation; no codegen |
 
 **Watch list:**
 - magnetometer heading error;

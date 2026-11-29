@@ -1,10 +1,11 @@
 ## What
-<!-- One topic per PR. Which HELP_WANTED task or deliverable? -->
+<!-- One topic per PR. Which deliverable or docs/BACKLOG.md item? -->
 
-## Lane check
-- [ ] I didn't touch any 🔒 locked lane in docs/STATUS.md
-- [ ] New files have exactly one owner in docs/OWNERS.yaml (`./edith test lint` passes)
+## Checks
+- [ ] `./edith test lint` and `./edith test unit` pass
 - [ ] No binaries (audio/video/images/models/APKs) committed
+- [ ] Schema change? `schemas/v1/`, `edith_common/models.py` and fixtures updated together
+- [ ] docs/STATUS.md / docs/BACKLOG.md updated if this closes or opens something
 
 ## Tested
 <!-- Commands you ran: ./edith test lint, ./edith test unit, ... -->
