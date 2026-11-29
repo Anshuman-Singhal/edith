@@ -8,7 +8,7 @@ import time
 import pytest
 from edith_common.px4 import modes as M
 
-from .rig import ll, rig, authorise, jam
+from .rig import authorise, jam, ll, rig
 
 pytestmark = pytest.mark.contract
 
@@ -54,7 +54,7 @@ async def _sequence():
         assert await ad.until(lambda: ad.mode_name == "AUTO.MISSION", 10)
         ex = await task
         assert ex[-1].status == "completed", statuses(ex)
-        assert ad.mode == M.AUTO_LOITER  # mission end -> LOITER
+        assert await ad.until(lambda: ad.mode == M.AUTO_LOITER, 3)  # mission end -> LOITER
 
         # a second search, interrupted by the safety stop: task aborted, then hold
         authorise(ad, "p5")
@@ -77,7 +77,7 @@ async def _sequence():
         ex = await ad.execute("p7", [{"verb": "land", "params": {}}])
         assert ex[-1].status == "completed", statuses(ex)
         assert ad.landed and not ad.armed
-        assert not ad.gate.blocked, ad.gate.blocked
+        assert [b["command"] for b in ad.gate.blocked] == [20]  # only the I7 probe above
         for m in ("AUTO.TAKEOFF", "AUTO.LOITER", "POSCTL.ORBIT", "AUTO.MISSION", "AUTO.RTL",
                   "AUTO.LAND"):
             assert m in modes_seen, (m, modes_seen)

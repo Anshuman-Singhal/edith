@@ -14,7 +14,6 @@ import pytest
 from edith_common.clock import ScaledClock
 from edith_common.geo import SCENARIO_ORIGIN, enu_to_lla
 from edith_common.ports import port
-
 from edith_companion.assets import AssetAdapter
 from edith_companion.config import AssetConfig
 
