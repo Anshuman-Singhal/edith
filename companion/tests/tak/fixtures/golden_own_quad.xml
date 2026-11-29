@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<event version="2.0" uid="EDITH-companion-01-D1" type="a-f-A-M-H-Q" how="m-g" time="2026-11-18T11:06:40.000Z" start="2026-11-18T11:06:40.000Z" stale="2026-11-18T11:07:10.000Z">
+<point lat="40.0698649" lon="-88.6302344" hae="237.0" ce="5.0" le="9999999.0"/>
+<detail>
+<contact callsign="DRONE 1"/>
+<track course="53.1" speed="5.00"/>
+<remarks>EXERCISE DRONE 1 own UAS</remarks>
+</detail>
+</event>
