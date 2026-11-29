@@ -1,0 +1,42 @@
+# Test copy of the parts of scenarios/demo_vignette.yaml that the intent layer reads (sim §5, §7).
+# WS-D authors the real file; tests also run against it when it exists (test_vignette.py).
+# Aliases cover Moonshine/Kokoro misrecognitions seen in the D4 captures (requested in docs/requests/c.md).
+version: 2
+origin: {lat: 40.0700, lon: -88.6300, alt_msl: 210.0, geoid_n_m: -33.0}
+operator: {path: [{t: 0, e: -20, n: -15, heading: 2}]}
+teammates:
+  - {callsign: VIKING 1-2, uid: EDITH-SIM-tm-2, path: [{t: 0, e: -120, n: 40}, {t: 360, e: -60, n: 100}]}
+  - {callsign: VIKING 1-3, uid: EDITH-SIM-tm-3, path: [{t: 0, e: 90, n: -60}]}
+assets:
+  - {id: drone1, callsign: DRONE 1, instance: 0, spawn: {e: 0, n: 0}}
+  - {id: drone2, callsign: DRONE 2, instance: 1, spawn: {e: 8, n: 0}}
+gazetteer:
+  - name: NAI 1
+    e: 0
+    n: 250
+    area_m: 300
+    aliases: [n a i one, nai one, nay one, and i one, an i one, and eye one, n i one, named area one, NAI-1, and I-1, nye one, n a i i one]
+  - name: NAI 2
+    e: 380
+    n: -120
+    area_m: 300
+    aliases: [n a i two, nai two, nay two, and i two, an i two, and eye two, n i two, named area two, NAI-2, and I-2, nye two, n a i i two]
+  - name: CP 3
+    e: 0
+    n: 0
+    aliases: [checkpoint three, check point three, c p three, see p three, CP-3]
+events:
+  - {id: scout,    t: 30,  say: "drone one scout nai one",
+     cmd: {asset: drone1, steps: [takeoff, search], target: {named: NAI 1}}}
+  - {id: scout_ok, on: {card_shown: scout}, after_s: 2, say: "confirm"}
+  - {id: ovw,      t: 40,  say: "drone two overwatch my position radius one five zero",
+     cmd: {asset: drone2, steps: [takeoff, observe], target: {self: true}, radius_m: 150}}
+  - {id: ovw_ok,   on: {card_shown: ovw}, after_s: 2, say: "confirm"}
+  - {id: orb2,     t: 60,  say: "drone one orbit nai two",
+     cmd: {asset: drone1, steps: [orbit], target: {named: NAI 2}}}
+  - {id: dism,     on: {alert_shown: {gt_entity: deer-1}}, after_s: 3, say: "dismiss"}
+  - {id: watch,    on: {alert_shown: {gt_entity: veh-7}},  after_s: 3, say: "watch"}
+  - {id: mark,     on: {event: watch}, after_s: 3, say: "mark"}
+  - {id: jam,      t: 300, jam: {duration_s: 25, links: ["mavlink:drone2", "tak:*"]}}
+  - {id: atk,      t: 340, say: "drone one attack the vehicle"}
+  - {id: stop,     t: 350, touch: triple_tap}
