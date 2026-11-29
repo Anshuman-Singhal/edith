@@ -21,3 +21,19 @@
 - why: while a card is open with no banner alert underneath, a queued CAUTION's `+N` has
   nowhere to go (the queue lives only on `alert`). Today the engine keeps the covered banner
   alert in `HudState.alert` with its queue, which covers the D3c case.
+
+## 2026-11-29 · WS-H → WS-G · version catalog entries for hud-core / emulator-desktop (D11)
+- what: add to `glasses/gradle/libs.versions.toml`: `compose-multiplatform = "1.9.3"`,
+  `skiko = "0.9.22.2"`, `ktor = "3.3.3"` and libraries `compose-runtime`, `compose-ui`,
+  `compose-foundation` (`org.jetbrains.compose.*:*`), `compose-desktop` (`org.jetbrains.compose.desktop:desktop-jvm-<os>`),
+  `skiko-runtime-linux-x64`, `ktor-client-core|websockets|okhttp`, `ktor-server-cio|websockets` (tests).
+- why: the pins currently live as `val`s at the top of `glasses/hud-core/build.gradle.kts` and
+  `glasses/emulator-desktop/build.gradle.kts`; I will switch to the catalog once it has them.
+- also: the agent proxy here intermittently 404s `repo.maven.apache.org` and Gradle caches the miss.
+  Consider listing `https://maven-central.storage-download.googleapis.com/maven2` before
+  `mavenCentral()` in `settings.gradle.kts` (I used a scratch `-I` init script via `EDITH_GRADLE`).
+- blocking: no.
+
+## 2026-11-29 · WS-H → WS-A · `HudState.proposal.eta_s?` (optional, not blocking)
+- what: an optional `eta_s` on the proposal for the `SENT · ETA 2 min` card state (hud.md §6).
+  Without it the glasses show `SENT · <CALLSIGN>`.
