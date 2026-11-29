@@ -38,12 +38,17 @@ class LinkTest {
         fun nextOf(type: String): JsonObject { while (true) { val m = next(); if (m["type"]!!.jsonPrimitive.content == type) return m } }
     }
 
-    @After fun tearDown() { server.shutdown() }
+    private val peers = listOf(Peer(), Peer())
+
+    @After fun tearDown() {
+        peers.forEach { p -> runCatching { p.ws?.close(1000, null) } }
+        http.dispatcher.cancelAll()
+        runCatching { server.shutdown() }   // open upgraded sockets can outlive the test briefly
+    }
 
     private val state = HudStateFixture.withCard
 
     @Test fun helloTokenFirstThenReconnectReEmitsCardShown() {
-        val peers = listOf(Peer(), Peer())
         peers.forEach { server.enqueue(MockResponse().withWebSocketUpgrade(it)) }
         server.start()
         val url = "ws://127.0.0.1:${server.port}/v1/ws"

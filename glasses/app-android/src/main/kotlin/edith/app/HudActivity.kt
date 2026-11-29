@@ -189,7 +189,8 @@ class HudActivity : HudHost() {
         s.composition = comp
         val now = SystemClock.uptimeMillis()
         val live = Live(
-            headingDeg = s.fusion.pose(now)?.headingDeg,
+            // live heading only with an absolute reference; otherwise the companion's operator heading
+            headingDeg = s.fusion.pose(now)?.takeIf { it.headingUncDeg < 90 }?.headingDeg,
             sinceStateMs = if (st == null) 0 else now - s.stateRxMono,
             connected = s.connected,
             insetFrame = decoder.frameFor(st?.inset?.stream),
