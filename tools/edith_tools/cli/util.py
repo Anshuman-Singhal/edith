@@ -6,16 +6,9 @@ import os
 import subprocess
 from pathlib import Path
 
+from edith_common.paths import repo_root
 
-def repo_root() -> Path:
-    env = os.environ.get("EDITH_ROOT")
-    if env:
-        return Path(env).resolve()
-    p = Path(__file__).resolve()
-    for parent in p.parents:
-        if (parent / "edith").is_file() and (parent / "pyproject.toml").is_file():
-            return parent
-    return Path.cwd()
+__all__ = ["android_home", "repo_root", "run", "run_retry_429"]
 
 
 def android_home() -> Path | None:

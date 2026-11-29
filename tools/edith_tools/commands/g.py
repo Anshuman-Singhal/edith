@@ -41,19 +41,10 @@ import wave
 from datetime import UTC, datetime
 from pathlib import Path
 
+from edith_common.paths import repo_root
+
 # --------------------------------------------------------------------------------------------
 # paths
-
-
-def repo_root() -> Path:
-    env = os.environ.get("EDITH_ROOT")
-    if env:
-        return Path(env).resolve()
-    here = Path(__file__).resolve()
-    for parent in here.parents:
-        if (parent / "glasses").is_dir() and (parent / "docs" / "bringup").is_dir():
-            return parent
-    return Path.cwd()
 
 
 ROOT = repo_root()

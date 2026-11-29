@@ -21,8 +21,9 @@ import time
 from pathlib import Path
 
 import numpy as np
+from edith_common.paths import repo_root
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = repo_root()
 FIX = ROOT / "companion" / "tests" / "intent" / "fixtures"
 
 

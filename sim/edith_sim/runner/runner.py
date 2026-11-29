@@ -8,11 +8,12 @@ The runner is the only thing that executes ``say`` / ``touch``, and it resolves
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
+
+from edith_common.io import read_jsonl as _read_jsonl
 
 from edith_sim.scenario.model import Event, Scenario
 
@@ -28,24 +29,6 @@ class GlassesPort(Protocol):
 
 class LinkControl(Protocol):
     def jam(self, t_s: float, duration_s: float, links: list[str]) -> None: ...
-
-
-def _read_jsonl(path: Path) -> list[dict]:
-    """Read complete lines only: a partial last line (writer mid-write) is ignored."""
-    if not path.exists():
-        return []
-    out = []
-    text = path.read_text()
-    lines = text.split("\n")
-    if not text.endswith("\n"):
-        lines = lines[:-1]
-    for ln in lines:
-        if ln.strip():
-            try:
-                out.append(json.loads(ln))
-            except json.JSONDecodeError:
-                continue
-    return out
 
 
 class AlertJoin:

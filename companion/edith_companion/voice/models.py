@@ -7,27 +7,16 @@ Nothing here downloads: callers ask `missing()` and skip with its reason when fi
 from __future__ import annotations
 
 import hashlib
-import os
 from functools import cache
 from pathlib import Path
 
 import yaml
+from edith_common.paths import repo_root
 
 __all__ = ["LOCK", "lock", "repo_root", "moonshine_dir", "kokoro_files", "missing",
            "moonshine_model_sha", "engine_id"]
 
 LOCK = Path(__file__).with_name("models.lock.yaml")
-
-
-def repo_root() -> Path:
-    env = os.environ.get("EDITH_ROOT")
-    if env:
-        return Path(env)
-    here = Path(__file__).resolve()
-    for p in here.parents:
-        if (p / "edith").is_file() and (p / "pyproject.toml").is_file():
-            return p
-    return here.parents[3]
 
 
 @cache

@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal
 
-import yaml
 from edith_common.geo import Origin
+from edith_common.io import load_yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -192,24 +192,6 @@ class Scenario(BaseModel):
             if g.name.lower() == low or low in (a.lower() for a in g.aliases):
                 return g
         raise KeyError(f"unknown gazetteer name {name!r}")
-
-
-class _Loader(yaml.SafeLoader):
-    """YAML 1.2-style booleans: only true/false. Scenario keys use `on:` and `video: off`,
-    which YAML 1.1 would turn into booleans."""
-
-
-_Loader.yaml_implicit_resolvers = {
-    k: [(tag, rx) for tag, rx in v if tag != "tag:yaml.org,2002:bool"]
-    for k, v in yaml.SafeLoader.yaml_implicit_resolvers.items()
-}
-_Loader.add_implicit_resolver(
-    "tag:yaml.org,2002:bool",
-    __import__("re").compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF"))
-
-
-def load_yaml(text: str):
-    return yaml.load(text, Loader=_Loader)  # noqa: S506 - SafeLoader subclass
 
 
 def load_scenario(path: str | Path) -> Scenario:
