@@ -89,6 +89,11 @@ class CameraFeed:
         self._meta_dest = (host, port("frame_meta", self.i)) if host else None
         self.renderer: Renderer | None = None
         self.stream = stream
+        self._replay = None
+        if video and self.cam.mode == "replay" and self.cam.clip:
+            from edith_sim.simd.replay import ReplayClip
+
+            self._replay = ReplayClip(self.cam.clip, self.cam.w, self.cam.h)
         if video:
             bm = basemap or (lambda: load_basemap(origin, seed))
             self.renderer = Renderer(self.cam.w, self.cam.h, bm, seed, noise_sigma)
@@ -158,7 +163,9 @@ class CameraFeed:
         self.stats["frames"] += 1
         out = {"meta": meta, "meta_true": meta_true, "truth": truth}
         if self.video and k % self.stride == 0:
-            img = self.renderer.render(view, seen, barcode_id=k if self.barcode else None)
+            img = self._replay.next_frame() if self._replay else None
+            if img is None:
+                img = self.renderer.render(view, seen, barcode_id=k if self.barcode else None)
             drop = self.jammed(t)
             n = self.stream.push(img, k, drop=drop)
             self.stats["encoded"] += 1
