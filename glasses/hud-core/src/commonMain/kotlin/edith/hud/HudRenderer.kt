@@ -441,7 +441,7 @@ class HudRenderer(val text: HudText) {
         val t = partial ?: heard
         if (t != null) {
             val alpha = if (partial != null) 1f else (1f - live.sinceStateMs.toFloat() / HudLayout.TRANSCRIPT_FADE_MS).coerceIn(0.3f, 1f)
-            txt(fc, Region.TRANSCRIPT, text.fitHead(t, 16f, 348f), 16f, 260f, 451f, p.fg, alpha)
+            txt(fc, Region.TRANSCRIPT, text.fitHead(t, 16f, 340f), 16f, 260f, 451f, p.fg, alpha)
         } else if (st.quiet) {
             txt(fc, Region.TRANSCRIPT, "QUIET · banners held", 16f, 260f, 451f, p.fg, 0.7f)
         }
