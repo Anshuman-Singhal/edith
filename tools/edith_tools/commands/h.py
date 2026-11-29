@@ -45,6 +45,8 @@ COMMANDS = {"emulator": cmd_emulator, "replay-goldens": cmd_replay_goldens}
 
 
 def main(argv: list[str]) -> int:
+    if argv and argv[0] == "hud":  # routed as `./edith hud ...`
+        argv = argv[1:]
     if not argv or argv[0] in ("-h", "--help") or argv[0] not in COMMANDS:
         print(__doc__)
         return 0 if argv and argv[0] in ("-h", "--help") else 2

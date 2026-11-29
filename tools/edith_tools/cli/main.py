@@ -19,6 +19,7 @@ USAGE = """usage: ./edith <command> [args]
   glasses build|test|golden|emulator|dist|install --ip <ip>|selftest [--serve]|pull
   sim record-px4
   cost ...
+  hud emulator|replay-goldens
   ci
 
 See docs/PLAN.md §4.3.

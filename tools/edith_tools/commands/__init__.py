@@ -14,6 +14,7 @@ ROUTES: dict[str, str] = {
     "sim": "d",       # record-px4
     "glasses": "g",   # gradle, dist, install, selftest --serve
     "cost": "f",      # cost model
+    "hud": "h",       # emulator, replay-goldens
 }
 
 BENCH_ROUTES: dict[str, str] = {
