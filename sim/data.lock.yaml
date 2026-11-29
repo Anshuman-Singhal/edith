@@ -1,0 +1,23 @@
+# WS-D NAIP basemap lockfile (PLAN §3.6, D7, C93). `./edith fetch naip` downloads these into the
+# gitignored data/naip/raw/; simd then resamples them onto the scenario ENU grid
+# (data/naip/site.jpg + site.json, `./edith sim naip-prepare`, or automatically on first use).
+# Without data/naip simd uses its procedural basemap; CI and the D7 goldens never need data/.
+# Source: USDA FSA NAIP 2025 Illinois, 0.6 m 4-band quarter-quads (Piatt County site around
+# 40.0700 N 88.6300 W), served anonymously by the Microsoft Planetary Computer blob store
+# (STAC ids il_m_4008859_ne_16_060_20250914, il_m_4008860_nw_16_060_20250914). sha256 computed
+# on download 2026-11-29. `utm` = upper-left corner + pixel size from the STAC proj:transform.
+artifacts:
+  - name: naip_il_4008859_ne_2025
+    url: https://naipeuwest.blob.core.windows.net/naip/v002/il/2025/il_060cm_2025/40088/m_4008859_ne_16_060_20250914.tif
+    sha256: 6201a77feeb75e5295a9789fe65ff7db54a449adac14b14d87099e980b7a7e29
+    dest: data/naip/raw/m_4008859_ne_16_060_20250914.tif
+    license: Public domain (USDA FSA NAIP)
+    ship: false
+    utm: {zone: 16, x0: 356070.0, y0: 4443009.0, mpp: 0.6}
+  - name: naip_il_4008860_nw_2025
+    url: https://naipeuwest.blob.core.windows.net/naip/v002/il/2025/il_060cm_2025/40088/m_4008860_nw_16_060_20250914.tif
+    sha256: 502433a82115eb066e443ec10402dc7b65077dc8b09d12b3d3bb1e8be8c10ca7
+    dest: data/naip/raw/m_4008860_nw_16_060_20250914.tif
+    license: Public domain (USDA FSA NAIP)
+    ship: false
+    utm: {zone: 16, x0: 361401.0, y0: 4442910.0, mpp: 0.6}

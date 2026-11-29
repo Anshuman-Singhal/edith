@@ -80,10 +80,12 @@ class Entity(_M):
 
 
 class Clutter(_M):
+    id: str | None = None
     e: float
     n: float
     conf: float
     cls: Literal["vehicle", "person", "other"] = "other"
+    h_m: float | None = None
 
 
 class GtDetector(_M):
@@ -92,6 +94,7 @@ class GtDetector(_M):
     latency_ms: float = 150.0
     bbox_noise_px: float = 2.0
     rate_hz: float = 4.0
+    min_px_h: float = 8.0
     confusions: dict[str, str] = Field(default_factory=dict)
     clutter: list[Clutter] = Field(default_factory=list)
 
