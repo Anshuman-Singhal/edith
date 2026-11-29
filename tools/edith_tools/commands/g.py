@@ -4,11 +4,12 @@
     glasses selftest [bringup.sh args]      # run tools/bringup.sh (default --tier g0)
     glasses install [--ip IP] [--serial S]  # bringup.sh --install-only
     glasses pull [--serial S]               # bringup.sh --pull-only
-    glasses build [--generic]               # :selftest:assembleRayneoDebug (+ D12 app when present)
-    glasses test                            # registry check + JVM tests + APK build + aapt2 checks
+    glasses build [--generic]               # :selftest:assembleRayneoDebug + :app-android (D12) both flavors
+    glasses test                            # registry check + JVM/Robolectric tests + APKs + aapt2 + dex checks
     glasses golden                          # WS-H goldens (when hud-core exists)
-    glasses dist [--selftest] [--no-build]  # dist/edith-selftest-rayneo-debug.apk + dist/SHA256SUMS
-    glasses check-apk <apk>                 # aapt2 manifest checks (C106)
+    glasses dist [--selftest] [--no-build] [--rebuild-selftest]
+                                            # dist/edith-hud-{rayneo,generic}-debug.apk (+ selftest) + SHA256SUMS
+    glasses check-apk <apk> [--generic]     # aapt2 manifest checks (C106) + com.ffalcon dex check
     glasses registry [--check]              # regenerate registry.json + CHECKLIST.md from TESTS.md
     glasses validate --schema S FILE...     # JSON Schema validation (results/dryrun)
 
@@ -59,6 +60,8 @@ REGISTRY_JSON = BRINGUP / "registry" / "registry.json"
 CHECKLIST_MD = BRINGUP / "CHECKLIST.md"
 SELFTEST_APK_NAME = "edith-selftest-rayneo-debug.apk"
 SELFTEST_PKG = "edith.selftest"
+HUD_PKG = "edith.glasses"            # app-android applicationId (generic flavor: edith.glasses.generic)
+HUD_APK_NAMES = {"rayneo": "edith-hud-rayneo-debug.apk", "generic": "edith-hud-generic-debug.apk"}
 
 
 def _ts() -> str:
@@ -770,6 +773,23 @@ def selftest_apk(flavor: str = "rayneo") -> Path:
     return GLASSES / f"selftest/build/outputs/apk/{flavor}/debug/selftest-{flavor}-debug.apk"
 
 
+def hud_apk(flavor: str) -> Path:
+    return GLASSES / f"app-android/build/outputs/apk/{flavor}/debug/app-android-{flavor}-debug.apk"
+
+
+def has_hud_app() -> bool:
+    return (GLASSES / "app-android/build.gradle.kts").is_file()
+
+
+def dex_has_ffalcon(apk: Path) -> bool:
+    """True if any classes*.dex in the APK references a `com.ffalcon` type (vendor SDK)."""
+    import zipfile
+
+    with zipfile.ZipFile(apk) as z:
+        return any(b"Lcom/ffalcon/" in z.read(n) for n in z.namelist()
+                   if re.fullmatch(r"classes\d*\.dex", n))
+
+
 def aapt2() -> Path:
     home = _android_home()
     if home:
@@ -820,6 +840,9 @@ def check_apk(apk: Path, expect_mercury: bool = True) -> list[tuple[str, bool, s
     ]
     checks.insert(3, ("xmltree mercury meta-data=true", meta_true if expect_mercury else True,
                       "com.rayneo.mercury.app" if expect_mercury else "not required"))
+    ff = dex_has_ffalcon(apk)
+    checks.append(("dex com.ffalcon classes " + ("present (rayneo)" if expect_mercury else "absent (generic)"),
+                   ff == expect_mercury, f"com.ffalcon in dex: {ff}"))
     return checks
 
 
@@ -874,7 +897,7 @@ def cmd_build(argv: list[str]) -> int:
         print("glasses build: RayNeo SDK absent (tools/fetch_rayneo_sdk.sh --from <zip>); building generic only")
     if a.generic or not tasks:
         tasks.append(":selftest:assembleGenericDebug")
-    if (GLASSES / "app-android/build.gradle.kts").is_file():
+    if has_hud_app():
         tasks += [":app-android:assembleRayneoDebug"] if has_rayneo_sdk() else []
         tasks += [":app-android:assembleGenericDebug"]
     return gradle(tasks)
@@ -891,13 +914,25 @@ def cmd_test(argv: list[str]) -> int:
         tasks.append(":emulator-desktop:test")
     fl = "Rayneo" if has_rayneo_sdk() else "Generic"
     tasks += [f":selftest:test{fl}DebugUnitTest", f":selftest:assemble{fl}Debug"]  # Robolectric sdk 31
+    if has_hud_app():
+        # JVM + Robolectric tests run once (rayneo when the SDK is present); both APKs are built
+        # so the com.ffalcon dex check covers both flavors (D12).
+        tasks += [f":app-android:test{fl}DebugUnitTest", ":app-android:assembleGenericDebug"]
+        if has_rayneo_sdk():
+            tasks.append(":app-android:assembleRayneoDebug")
     rc = gradle(tasks)
     if rc:
         return rc
-    if has_rayneo_sdk():
-        return _report_checks(selftest_apk("rayneo"), True)
-    print("glasses test: RayNeo SDK absent; aapt2 checks run on the generic selftest APK")
-    return _report_checks(selftest_apk("generic"), False)
+    apks = [(selftest_apk("rayneo"), True)] if has_rayneo_sdk() else [(selftest_apk("generic"), False)]
+    if has_hud_app():
+        apks += [(hud_apk("rayneo"), True)] if has_rayneo_sdk() else []
+        apks.append((hud_apk("generic"), False))
+    if not has_rayneo_sdk():
+        print("glasses test: RayNeo SDK absent; aapt2 checks run on the generic APKs only")
+    bad = 0
+    for apk, mercury in apks:
+        bad += _report_checks(apk, mercury)
+    return 1 if bad else 0
 
 
 def cmd_golden(argv: list[str]) -> int:
@@ -907,40 +942,59 @@ def cmd_golden(argv: list[str]) -> int:
     return gradle(["golden", *argv])
 
 
+def merge_sums(old: str, entries: dict[str, str]) -> str:
+    """SHA256SUMS text: `entries` (name -> sha) replace same-named lines; other lines are kept."""
+    keep = {}
+    for line in old.splitlines():
+        parts = line.split(None, 1)
+        if len(parts) == 2:
+            keep[parts[1].lstrip("*").strip()] = parts[0]
+    keep.update(entries)
+    order = [SELFTEST_APK_NAME, *HUD_APK_NAMES.values()]
+    names = [n for n in order if n in keep] + sorted(n for n in keep if n not in order)
+    return "".join(f"{keep[n]}  {n}\n" for n in names)
+
+
 def cmd_dist(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="edith glasses dist")
     ap.add_argument("--selftest", action="store_true", help="only the selftest APK (D13a)")
     ap.add_argument("--no-build", action="store_true", help="package already-built APKs")
+    ap.add_argument("--rebuild-selftest", action="store_true",
+                    help="rebuild the selftest APK even if dist/ already has one (its hash then changes)")
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
     a = ap.parse_args(argv)
     if not has_rayneo_sdk():
         print("glasses dist: needs the RayNeo SDK: tools/fetch_rayneo_sdk.sh --from <sample zip>", file=sys.stderr)
         return 1
-    wants = [(selftest_apk("rayneo"), SELFTEST_APK_NAME, ":selftest:assembleRayneoDebug")]
+    # The selftest APK already handed to the user (C108) keeps its bytes and hash unless asked.
+    keep_selftest = (a.out / SELFTEST_APK_NAME).is_file() and not a.selftest and not a.rebuild_selftest
+    wants = [] if keep_selftest else [(selftest_apk("rayneo"), SELFTEST_APK_NAME, ":selftest:assembleRayneoDebug", True)]
     if not a.selftest:
-        app = GLASSES / "app-android"
-        if (app / "build.gradle.kts").is_file():
+        if has_hud_app():
             for fl in ("rayneo", "generic"):
-                wants.append((app / f"build/outputs/apk/{fl}/debug/app-android-{fl}-debug.apk",
-                              f"edith-{fl}-debug.apk", f":app-android:assemble{fl.capitalize()}Debug"))
+                wants.append((hud_apk(fl), HUD_APK_NAMES[fl], f":app-android:assemble{fl.capitalize()}Debug",
+                              fl == "rayneo"))
         else:
-            print("glasses dist: app-android (D12) not built yet; packaging the selftest APK only")
-    if not a.no_build:
-        rc = gradle([t for _, _, t in wants])
+            print("glasses dist: app-android (D12) not present; packaging the selftest APK only")
+    if not a.no_build and wants:
+        rc = gradle([t for _, _, t, _ in wants])
         if rc:
             return rc
-    for src, _, _ in wants:
-        if _report_checks(src, expect_mercury="rayneo" in src.name):
+    for src, _, _, mercury in wants:
+        if _report_checks(src, expect_mercury=mercury):
             print(f"glasses dist: aapt2 checks failed for {src}", file=sys.stderr)
             return 1
     a.out.mkdir(parents=True, exist_ok=True)
-    lines = []
-    for src, name, _ in wants:
+    entries = {}
+    for src, name, _, _ in wants:
         dst = a.out / name
         shutil.copyfile(src, dst)
-        lines.append(f"{sha256_file(dst)}  {name}")
+        entries[name] = sha256_file(dst)
+    if keep_selftest:
+        entries[SELFTEST_APK_NAME] = sha256_file(a.out / SELFTEST_APK_NAME)
+        print(f"glasses dist: kept the existing {SELFTEST_APK_NAME} (--rebuild-selftest to rebuild)")
     sums = a.out / "SHA256SUMS"
-    sums.write_text("\n".join(lines) + "\n")
+    sums.write_text(merge_sums(sums.read_text() if sums.is_file() else "", entries))
     print(f"glasses dist: wrote {sums}:")
     print(sums.read_text(), end="")
     return 0

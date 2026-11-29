@@ -111,3 +111,20 @@ tools/bringup.sh --pull-only
 On the glasses the results live in `/sdcard/Android/data/edith.selftest/files/results/`.
 `results.json` follows [`results.schema.json`](results.schema.json); `bringup.sh` validates it
 after pulling. Send the whole `runs/bringup/` folder to Arjun (WS-G owner).
+
+## 7. The HUD app (after the selftest session)
+
+`dist/edith-hud-rayneo-debug.apk` is the real HUD (D12); check its line in `SHA256SUMS` as in §3.
+Start the companion on the laptop first (`./edith up ...`), then:
+
+```bash
+tools/bringup.sh --hud --token <companion token>          # installs and provisions in one go
+# or by hand:
+adb install -r -g dist/edith-hud-rayneo-debug.apk
+adb shell am start -n edith.glasses/edith.app.HudActivity --es ws ws://<laptop IP>:7400/v1/ws --es token <token>
+```
+
+The address and token are remembered, so later you can just open "EDITH HUD" from the launcher.
+If the HUD shows `COMPANION LOST — LOCAL ONLY`, the glasses cannot reach the laptop: same Wi-Fi,
+right IP, companion running. If the picture looks squashed or doubled, re-provision with
+`--es eyes sbs` or `--es eyes mono` (T5 says which one the glasses need).

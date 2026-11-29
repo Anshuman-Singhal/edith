@@ -117,3 +117,36 @@ def test_standalone_module_runs():
     p = subprocess.run([sys.executable, "-m", "edith_tools.commands.g", "--help"], capture_output=True, text=True,
                        cwd=ROOT, env={"PYTHONPATH": str(ROOT / "tools"), "PATH": "/usr/bin:/bin"})
     assert p.returncode == 0 and "selftest --serve" in p.stdout
+
+
+def test_bringup_dry_run_hud_provisions_ws_and_token(tmp_path):
+    out = tmp_path / "hud.json"
+    p = subprocess.run(["bash", str(ROOT / "tools/bringup.sh"), "--dry-run", "--hud", "--token", "tk",
+                        "--out", str(out)], capture_output=True, text=True, cwd=ROOT)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert g.validate_file(ROOT / "docs/bringup/bringup.schema.json", out) == []
+    doc = json.loads(out.read_text())
+    assert doc["package"] == g.HUD_PKG and doc["ok"] is True
+    prov = next(s for s in doc["steps"] if s["id"] == "provision")
+    assert prov["status"] == "pass" and "ws://192.0.2.10:7400/v1/ws" in prov["detail"]
+
+
+def test_merge_sums_keeps_selftest_and_replaces_hud_lines():
+    old = f"{'a' * 64}  {g.SELFTEST_APK_NAME}\n{'b' * 64}  edith-hud-generic-debug.apk\n"
+    new = g.merge_sums(old, {"edith-hud-generic-debug.apk": "c" * 64, "edith-hud-rayneo-debug.apk": "d" * 64})
+    assert new.splitlines() == [f"{'a' * 64}  {g.SELFTEST_APK_NAME}", f"{'d' * 64}  edith-hud-rayneo-debug.apk",
+                                f"{'c' * 64}  edith-hud-generic-debug.apk"]
+    assert g.merge_sums("", {}) == ""
+
+
+def test_dex_ffalcon_check(tmp_path):
+    import zipfile
+
+    for name, body, want in (("r.apk", b"dex\n035\x00...Lcom/ffalcon/mercury/android/sdk/MercurySDK;", True),
+                             ("g.apk", b"dex\n035\x00...Ledith/platform/generic/GenericPlatform;", False)):
+        apk = tmp_path / name
+        with zipfile.ZipFile(apk, "w") as z:
+            z.writestr("classes.dex", b"dex\n035\x00")
+            z.writestr("classes2.dex", body)
+            z.writestr("res/raw/x.bin", b"Lcom/ffalcon/")       # not dex: ignored
+        assert g.dex_has_ffalcon(apk) is want

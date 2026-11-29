@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PLAN §3.8 manifest (C45, C106): permissions exactly CAMERA, RECORD_AUDIO, INTERNET,
+     ACCESS_NETWORK_STATE (androidx adds <pkg>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION); no
+     WRITE_SETTINGS, no multicast; landscape; keepScreenOn is set on the window in HudActivity;
+     brightness only through window.attributes.screenBrightness. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:name=".HudApp"
+        android:allowBackup="false"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:label="EDITH HUD"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:theme="@style/Theme.Edith.Hud">
+        <meta-data android:name="com.rayneo.mercury.app" android:value="true" />
+        <activity
+            android:name=".HudActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

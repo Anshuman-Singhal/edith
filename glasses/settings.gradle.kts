@@ -1,6 +1,15 @@
 // E.D.I.T.H. glasses build (WS-G). PLAN §3.8, §4.2; C44, C74.
+// Google's Maven Central mirror is searched before repo.maven.apache.org: the agent proxy here
+// intermittently 404s Central and Gradle caches the miss (docs/requests/h.md). Same artifacts.
+val centralMirror = "https://maven-central.storage-download.googleapis.com/maven2"
+
 pluginManagement {
-    repositories { google(); mavenCentral(); gradlePluginPortal() }
+    repositories {
+        google()
+        maven("https://maven-central.storage-download.googleapis.com/maven2") { name = "centralMirror" }
+        mavenCentral()
+        gradlePluginPortal()
+    }
 }
 
 // The RayNeo Mercury SDK is never committed. tools/fetch_rayneo_sdk.sh builds this local
@@ -13,6 +22,7 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        maven(centralMirror) { name = "centralMirror" }
         mavenCentral()
         if (hasRayneoSdk) {
             maven(uri("platform-rayneo/libs/m2")) { content { includeGroup("com.ffalcon") } }
