@@ -90,3 +90,29 @@ def test_monte_carlo_ce90_calibration():
     frac = inside / total
     print(f"MC CE90 coverage {frac:.3f} over {total}")
     assert 0.87 <= frac <= 0.93
+
+
+@pytest.mark.parametrize("h", [1.0, 0.0, -1.5])
+def test_camera_on_or_below_the_pad_gives_no_fix(h):
+    """PER-11: h ≤ 0 collapses every fix onto the drone or mirrors it behind; < 2 m is refused."""
+    K = geo.Intrinsics.from_hfov(1280, 720, 70.0)
+    pose = geo.CamPose.stabilized(0.0, 0.0, h, 0.0, -60.0)
+    assert geo.locate(pose, K, 640, 600) is None
+    assert geo.locate(geo.CamPose.stabilized(0.0, 0.0, 2.0, 0.0, -60.0), K, 640, 600) is not None
+
+
+@pytest.mark.parametrize("mode", ["stabilized", "body_fixed"])
+def test_simd_view_and_perception_share_one_camera_model(mode):
+    """S2: simd renders with the same rotation the companion geolocates with."""
+    from edith_common.geo import SCENARIO_ORIGIN
+    from edith_sim.simd.geometry import Pose, View, intrinsics
+
+    lat, lon = geo.enu_to_latlon(12.0, -30.0, SCENARIO_ORIGIN)
+    pose = Pose(0.0, lat, lon, SCENARIO_ORIGIN.alt_msl_m + 60, 60.0, 12.0, -4.0, 33.0)
+    k = intrinsics(1280, 720, 70.0)
+    v = View.from_pose(pose, SCENARIO_ORIGIN, mode, -55.0, 5.0, k, 1280, 720)
+    meta = {"pose_est": {"lat": lat, "lon": lon, "alt_msl_m": pose.alt_msl_m, "yaw_deg": 33.0,
+                         "pitch_deg": -4.0, "roll_deg": 12.0}, "rel_alt_m": 60.0,
+            "gimbal": {"mode": mode, "pitch_deg": -55.0, "yaw_deg": 5.0}}
+    cp = geo.pose_from_meta(meta, SCENARIO_ORIGIN)
+    assert np.allclose(cp.R, v.R) and np.allclose(cp.centre, v.C, atol=1e-6)
