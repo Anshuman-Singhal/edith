@@ -9,3 +9,5 @@ allow:
     max_kb: 400
   - glob: "glasses/**/src/main/res/mipmap-*/*.png"
     max_kb: 64
+  - glob: "sim/tests/simd/goldens/*.png"
+    max_kb: 400

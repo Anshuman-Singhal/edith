@@ -24,7 +24,7 @@ P0 means needed before the first end-to-end demo. P1 and P2 come later (PLAN §5
 | D3b | Safety core: confirm gate, safety stop, invariant monitor | C · Om | ✅ on main | `companion/edith_companion/safety/` |
 | D3c | Alert ranker + HUD projector | H · Alisha | ✅ on main | `companion/edith_companion/{alerts,hud}/` |
 | D5 | TAK/CoT, link monitor, outbox, fake router, teammate sim | F · Simon | ✅ on main | `companion/edith_companion/tak/`, `tools/edith_tools/cot_router.py` |
-| D7 | Synthetic camera (RTP H.264 + frame IDs) | D · Simon | 🟡 Claude building | branch `build/d-d7` |
+| D7 | Synthetic camera (RTP H.264 + frame IDs, NAIP or procedural basemap) | D · Simon | ✅ on main | `sim/edith_sim/simd/` |
 | D10a | Moonshine ASR engine + audio lure suite | C · Om | ⏳ next (Claude) | `companion/edith_companion/voice/` |
 | D11 | Kotlin HUD core + desktop emulator + goldens | H · Alisha | ⏳ next (Claude) | `glasses/hud-core/`, `glasses/emulator-desktop/` |
 | D12 | Glasses Android app (input FSM, push-to-talk, stereo compositor) | G · Arjun | ⏳ next (Claude) | `glasses/app-android/` |
@@ -44,7 +44,7 @@ A **locked** lane is being written by Claude right now. Don't edit those files, 
 | `companion/edith_companion/safety/`, `companion/tests/safety/` | 🟢 open: Om |
 | `companion/edith_companion/{alerts,hud}/`, `companion/tests/{alerts,hud}/` | 🟢 open: Alisha |
 | `companion/edith_companion/tak/`, `sim/edith_sim/teammates/`, `tools/edith_tools/cot_router.py` | 🟢 open: Simon |
-| `sim/edith_sim/simd/` | 🔒 locked (D7) |
+| `sim/edith_sim/simd/` | 🟢 open: Simon |
 | `companion/edith_companion/voice/` | 🔒 locked (D10a, next) |
 | `glasses/hud-core/`, `glasses/emulator-desktop/`, `glasses/app-android/` | 🔒 locked (D11, D12, next) |
 | `schemas/`, `common/` | 🟢 open: changes go through Anshuman ([requests/README.md](requests/README.md)) |
