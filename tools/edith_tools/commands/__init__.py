@@ -10,6 +10,7 @@ from __future__ import annotations
 # top-level command -> module letter (PLAN §4.3)
 ROUTES: dict[str, str] = {
     "up": "b",        # supervisor
+    "stop": "b",      # HOLD ALL on a running companion (POST /ui/stop, SAF-11)
     "scenario": "d",  # scenario lint
     "sim": "d",       # record-px4
     "glasses": "g",   # gradle, dist, install, selftest --serve
