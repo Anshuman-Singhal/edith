@@ -92,7 +92,7 @@
   suite is INVALID. The P1 Vosk AND-agreement (prototyped: `suites lures --and-agreement`) leaves 1
   confirm and FRR 42 %. Details: voice §7.1, `runs/voice/lures-*.json`.
 - options: (a) keep the bar and treat 5/0 dB as out of Moonshine-small's envelope (bar on clean +
-  10 dB: 0 confirms / 342 lure presses, FRR 11 %); (b) bring the sherpa-onnx zipformer + hotwords
+  10 dB: 0/342 lure confirms in the final run but 1/342 (`confer`) in the first, FRR 11 %); (b) bring the sherpa-onnx zipformer + hotwords
   bake-off (D10b) forward; (c) add `confer` and `confirm over|out` to the Vosk decoy list (C48)
   and require AND-agreement; (d) a noise gate: refuse voice confirm when the press SNR estimate is
   <5 dB and ask for touch confirm. "Confirm, over/out" carry confirm intent, so these two are a
