@@ -97,6 +97,7 @@ class Evaluator:
             votes.pop(None, None)
             if votes:
                 self.track_ent[tid] = votes.most_common(1)[0][0]
+        self.last_entry: float | None = None
         self.alert_track = {_b(r)["alert_id"]: _b(r).get("track_id")
                             for r in self.kind("alert.created")}
 
@@ -126,8 +127,10 @@ class Evaluator:
                 if r["kind"] == "fov_enter":
                     enter = r["t"]
                 elif r["kind"] == "fov_exit" and r["t"] - r["t_enter"] >= need:
+                    self.last_entry = r["t_enter"]
                     return r["t_enter"] + need
             if enter != {} and self.end - enter >= need:
+                self.last_entry = enter
                 return enter + need
             return None
         if a["gt"] == "asset_mode":
@@ -237,6 +240,8 @@ class Evaluator:
         return [(r, _b(r)) for r in self.kind("alert.created") if lo <= r["_t"] <= hi]
 
     def p_alert(self, spec, lo, hi, during):
+        # an alert raised during the dwell itself (faster than the anchor) also satisfies it
+        lo = min(lo, self.last_entry) if self.last_entry is not None else lo
         shown = {_b(_b(r)).get("ref") for r in self.kind("glasses.hud.event")
                  if _b(_b(r)).get("kind") == "alert_shown"}
         for _r, b in self._alerts(lo, hi):
@@ -320,10 +325,12 @@ class Evaluator:
             if not (lo <= r["_t"] <= hi + 10):
                 continue
             tm = _iso_ms(r.get("time"))
-            if tm is not None and r["t_ms"] - tm > 2000 * 1:
+            if tm is not None and r["t_ms"] - tm > 1000:
                 late.append(r)
         uids = {str(r.get("uid")) for r in late}
-        times = [_iso_ms(r.get("time")) or 0 for r in late]
+        per_uid: dict[str, list[float]] = {}
+        for r in late:  # replay order per uid (step 3 re-sends live tracks with old times)
+            per_uid.setdefault(str(r.get("uid")), []).append(_iso_ms(r.get("time")) or 0)
         fails = []
         if spec.get("flushed") and not late:
             fails.append("nothing flushed")
@@ -332,8 +339,10 @@ class Evaluator:
         for want in spec.get("flushed_uids_include", []):
             if not any(u.endswith(f"-{want}") for u in uids):
                 fails.append(f"{want} not flushed")
-        if spec.get("order_preserved") and times != sorted(times):
+        if spec.get("order_preserved") and any(v != sorted(v) for v in per_uid.values()):
             fails.append("order not preserved")
+        if spec.get("original_time") and not late:
+            fails.append("no original-time replays")
         return not fails, "; ".join(fails) or f"{len(late)} flushed"
 
     def p_intent(self, spec, lo, hi, during):
@@ -355,6 +364,7 @@ class Evaluator:
         for i, ex in enumerate(expects):
             preds = {k: v for k, v in ex.items() if k not in ANCHOR_KEYS}
             during = False
+            self.last_entry = None
             if "global" in ex:
                 lo, hi = 0.0, self.end
                 if isinstance(ex["global"], dict):

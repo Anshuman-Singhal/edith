@@ -68,6 +68,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--duration", type=float, default=None, help="sim seconds, then exit")
     ap.add_argument("--token", default="edith-dev")
     ap.add_argument("--dry-run", action="store_true", help="validate + write the plan only")
+    ap.add_argument("--demo", action="store_true",
+                    help="live terminal demo: type utterances, watch the panel (speed 1)")
+    ap.add_argument("--script", action="store_true",
+                    help="with --demo: play the scenario with narration instead of typing")
+    ap.add_argument("--t0-delay-s", type=float, default=None, help=argparse.SUPPRESS)
     return ap
 
 
@@ -92,6 +97,13 @@ def px4_endpoint_allowed(endpoint: str, registry: Path = LAUNCHER_REGISTRY) -> t
 
 def validate(a: argparse.Namespace, registry: Path = LAUNCHER_REGISTRY) -> argparse.Namespace:
     """Apply the clock/safety rules; raise `Refusal` for a refused combination."""
+    if getattr(a, "demo", False):
+        # The terminal demo is a headless session (no glasses; FakeGlasses types for the
+        # presenter), so text injection is on and glasses/emulator are refused (C87).
+        a.headless = True
+        a.scenario = a.scenario or "scenarios/demo_vignette.yaml"
+        if a.speed is None:
+            a.speed = 1.0
     if a.assets == "px4":
         if a.speed not in (None, 1.0):
             print(f"edith up: --assets px4 forces --speed 1 (was {a.speed})", file=sys.stderr)
@@ -218,6 +230,7 @@ class Supervisor:
             p.log = self.run_dir / "logs" / f"{p.name}.log"
             fh = p.log.open("w")
             p.popen = subprocess.Popen(p.argv, env=env, stdout=fh, stderr=subprocess.STDOUT,
+                                       stdin=subprocess.DEVNULL,
                                        cwd=self.root)
 
     def _cpu_sampler(self):
@@ -304,12 +317,16 @@ class Supervisor:
                 cpu = self._cpu_sampler()
                 summary["scenario"] = asyncio.run(self.run_scenario())
                 summary["cpu_peak_pct"] = cpu()
+                if self.args.demo and not self.args.script:
+                    return 0
                 time.sleep(1.0)  # let the last log lines land
                 ex = evaluate_run(self.run_dir, self.t0_ns, summary["scenario"]["fired"],
                                   self.args.duration or self.scenario.duration_s,
                                   self.scenario.expect,
                                   getattr(self.relay, "_t0", None))
                 summary["expects"] = ex
+                summary["t0_ns"] = self.t0_ns
+                summary["relay_t0_ns"] = getattr(self.relay, "_t0", None)
                 for r in ex["results"]:
                     print(f"  expect {r['i']:2d} {'PASS' if r['ok'] else 'FAIL'}  "
                           f"{r['detail'][:150]}", flush=True)
@@ -369,6 +386,16 @@ class Supervisor:
                          [self.run_dir / f"gt_dets_{a.instance}.jsonl" for a in sc.assets])
         runner = ScenarioRunner(sc, fg, links=self, join=join, headless=self.args.headless)
         self.runner = runner
+        scripted = not (self.args.demo and not self.args.script)
+        panel = panel_task = inter_task = None
+        if self.args.demo:
+            from edith_tools.demo import NARRATION, DemoPanel, interactive
+
+            panel = DemoPanel(fg, self.run_dir, self.t0_ns)
+            panel_task = asyncio.create_task(panel.run())
+            if not scripted:
+                inter_task = asyncio.create_task(interactive(self, panel))
+        narrated: set[str] = set()
         assets = {a.id: a.instance for a in sc.assets}
         taps = {aid: MavTap(i, bind=False) for aid, i in assets.items()}
         socks, parsers = {}, {}
@@ -413,7 +440,7 @@ class Supervisor:
                                     modes[aid] = name
                                     gt("asset_mode", now, asset=aid, mode=name,
                                        armed=bool(m.base_mode & 128))
-                                    if now >= 0:
+                                    if now >= 0 and scripted:
                                         runner.on_gt("asset_mode", asset=aid, mode=name)
                             elif typ == "GLOBAL_POSITION_INT":
                                 alts[aid] = m.relative_alt / 1000.0
@@ -439,14 +466,24 @@ class Supervisor:
                             if k not in fov_since:
                                 fov_since[k] = tf
                                 gt("fov_enter", tf, asset=aid, entity=eid)
-                            runner.on_gt("entity_in_fov", asset=aid, entity=eid,
-                                         dwell_s=tf - fov_since[k])
+                            if scripted:
+                                runner.on_gt("entity_in_fov", asset=aid, entity=eid,
+                                             dwell_s=tf - fov_since[k])
                         for k in [k for k in fov_since if k[0] == aid and k[1] not in seen]:
                             gt("fov_exit", tf, asset=aid, entity=k[1], t_enter=fov_since.pop(k))
                     if f.gt is not None:
                         f.gt.pump(self.clock.now_ms())
-                runner.tick(now)
-                if now >= dur:
+                if scripted:
+                    runner.tick(now)
+                    if panel is not None:
+                        for eid in [e for e in runner.fired if e not in narrated]:
+                            narrated.add(eid)
+                            ev = next((e for e in sc.events if e.id == eid), None)
+                            said = f'  [operator says: "{ev.say}"]' if ev and ev.say else ""
+                            panel.narrate(NARRATION.get(eid, eid) + said)
+                    if now >= dur:
+                        break
+                elif inter_task is not None and inter_task.done():
                     break
                 await asyncio.sleep(0.01)
             await fg.flush()
@@ -454,6 +491,9 @@ class Supervisor:
             for (aid, eid), t_in in fov_since.items():
                 gt("fov_exit", dur, asset=aid, entity=eid, t_enter=t_in)
             gt_fh.close()
+            for t in (panel_task, inter_task):
+                if t is not None:
+                    t.cancel()
             if tm_task is not None:
                 tm_task.cancel()
             await fg.close()
