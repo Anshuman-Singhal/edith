@@ -1,9 +1,7 @@
 package edith.app.core
 
-import kotlin.math.abs
-
-fun wrap360(d: Double): Double { val r = d % 360.0; return if (r < 0) r + 360.0 else if (r >= 360.0) 0.0 else r }
-fun wrap180(d: Double): Double { val r = wrap360(d + 180.0) - 180.0; return r }
+import edith.hud.HudGeo.wrap180
+import edith.hud.HudGeo.wrap360
 
 data class Pose(
     val yawDeg: Double, val pitchDeg: Double, val rollDeg: Double,
@@ -69,10 +67,4 @@ class HeadingFusion(
     }
 
     private fun unc(x: Double) = x.coerceIn(0.0, 180.0)
-
-    companion object {
-        /** Mean of two headings (wrap-safe), for tests and smoothing. */
-        fun circularMean(a: Double, b: Double): Double = wrap360(a + wrap180(b - a) / 2)
-        fun angDist(a: Double, b: Double): Double = abs(wrap180(a - b))
-    }
 }

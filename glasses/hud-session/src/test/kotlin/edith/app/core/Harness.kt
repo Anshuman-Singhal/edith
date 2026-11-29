@@ -27,9 +27,11 @@ class FakeTransport(override var connected: Boolean = true) : Transport {
 
 class FakeMic : MicControl {
     override var isOpen = false
+    override var error: String? = null
+    var failOpen: String? = null
     var opens = 0
     var closes = 0
-    override fun open() { isOpen = true; opens++ }
+    override fun open() { isOpen = true; opens++; error = failOpen }
     override fun close() { isOpen = false; closes++ }
 }
 

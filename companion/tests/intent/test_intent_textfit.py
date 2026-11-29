@@ -3,25 +3,29 @@
 from __future__ import annotations
 
 import pytest
-from edith_companion.intent import interpret
-from edith_companion.intent.resolver import resolve
-from edith_companion.intent.textfit import (
+from edith_companion.hud.textfit import (
     ALERT_LABELS_BEARING,
     ALERT_LABELS_PLAIN,
-    BANNER_ROW1_MAX_PX,
-    BANNER_ROW2_MAX_PX,
+    CARD_MAX,
+    CARD_PX,
     FLOOD_LABELS,
-    READBACK_MAX_PX,
-    ROW_PX,
+    QUEUE_RESERVE_PX,
+    ROW1_MAX,
+    ROW1_PX,
+    ROW2_BUDGET,
+    ROW2_MAX,
+    ROW2_PX,
     banner_row1,
-    find_b612_bold,
+    has_font,
     queue_suffix_px,
     width_px,
 )
+from edith_companion.intent import interpret
+from edith_companion.intent.resolver import resolve
 from intent_fixtures import load_jsonl, parse_ctx, resolve_ctx
 
 pytestmark = pytest.mark.skipif(
-    find_b612_bold() is None,
+    not has_font(),
     reason="B612-Bold.ttf not found: set EDITH_B612_TTF or bundle it under glasses/hud-core/",
 )
 
@@ -47,11 +51,11 @@ def _all_rows():
 def test_every_readback_row_fits():
     rows = _all_rows()
     assert len(rows) > 600
-    worst = max(rows, key=lambda t: width_px(t, ROW_PX["card"]))
-    bad = [(t, round(width_px(t, ROW_PX["card"]))) for t in set(rows)
-           if width_px(t, ROW_PX["card"]) > READBACK_MAX_PX]
+    worst = max(rows, key=lambda t: width_px(t, CARD_PX))
+    bad = [(t, round(width_px(t, CARD_PX))) for t in set(rows)
+           if width_px(t, CARD_PX) > CARD_MAX]
     assert not bad, bad[:10]
-    assert width_px(worst, ROW_PX["card"]) <= READBACK_MAX_PX
+    assert width_px(worst, CARD_PX) <= CARD_MAX
 
 
 def test_banner_row1_sweep():
@@ -62,14 +66,14 @@ def test_banner_row1_sweep():
         for hour in range(12):
             for rng in RANGES:
                 row = banner_row1(label, hour * 30.0, rng)
-                w = width_px(row, ROW_PX["row1"])
+                w = width_px(row, ROW1_PX)
                 worst = max(worst, (w, row))
                 n += 1
     for label in ALERT_LABELS_PLAIN:
         row = banner_row1(label, None, None)
-        worst = max(worst, (width_px(row, ROW_PX["row1"]), row))
+        worst = max(worst, (width_px(row, ROW1_PX), row))
     assert n == (len(ALERT_LABELS_BEARING) + len(FLOOD_LABELS)) * 12 * 25
-    assert worst[0] <= BANNER_ROW1_MAX_PX, worst
+    assert worst[0] <= ROW1_MAX, worst
 
 
 def test_banner_row1_composition():
@@ -92,5 +96,13 @@ ROW2_TEMPLATES = (
 @pytest.mark.parametrize("queue", [0, 9, 99])
 def test_banner_row2_with_queue(queue):
     for row in ROW2_TEMPLATES:
-        w = width_px(row, ROW_PX["row2"]) + (queue_suffix_px(queue) if queue else 0)
-        assert w <= BANNER_ROW2_MAX_PX, (row, queue, round(w))
+        w = width_px(row, ROW2_PX) + (queue_suffix_px(queue) if queue else 0)
+        assert w <= ROW2_BUDGET, (row, queue, round(w))
+
+
+def test_queue_reserve_covers_measured_suffix():
+    """The projector fits row 2 at ROW2_MAX with a fixed queue reserve; the reserve must cover
+    the widest measured `+N` suffix so both checks agree (one budget, hud §3)."""
+    assert queue_suffix_px(99) <= QUEUE_RESERVE_PX
+    assert ROW2_MAX + QUEUE_RESERVE_PX == ROW2_BUDGET
+    assert all(width_px(r, ROW2_PX) <= ROW2_MAX for r in ROW2_TEMPLATES)

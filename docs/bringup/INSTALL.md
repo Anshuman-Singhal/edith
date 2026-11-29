@@ -132,6 +132,41 @@ adb shell am start -n edith.glasses/edith.app.HudActivity --es ws ws://<laptop I
 ```
 
 The address and token are remembered, so later you can just open "EDITH HUD" from the launcher.
-If the HUD shows `COMPANION LOST — LOCAL ONLY`, the glasses cannot reach the laptop: same Wi-Fi,
-right IP, companion running. If the picture looks squashed or doubled, re-provision with
-`--es eyes sbs` or `--es eyes mono` (T5 says which one the glasses need).
+
+**If something looks wrong**, the HUD says why:
+
+| On the HUD | Meaning | Fix |
+|---|---|---|
+| `COMPANION LOST` + `NOT PROVISIONED` | no address/token yet | `tools/bringup.sh --hud --token <token>` |
+| `COMPANION LOST` + `AUTH REFUSED · 4401 bad token` | wrong token; the HUD stops retrying | re-provision with the token `./edith up` printed |
+| `COMPANION LOST` + `AUTH REFUSED · 4403 …` | the companion runs with typed text injection (`--demo` presenter) | restart the companion without it |
+| `COMPANION LOST` + `LINK -1 ConnectException …` | the glasses cannot reach the laptop | same Wi-Fi, right IP, companion running |
+| `COMPANION LOST` + `BAD HUD.STATE · …` | connected, but the HUD cannot read the companion's state (version mismatch) | rebuild both from the same commit |
+| `MIC ERR` in the voice row | the microphone did not open (permission, source) | `adb shell pm grant edith.glasses android.permission.RECORD_AUDIO`; try `--extra mic_source=MIC` |
+
+Add `--extra debug=true` for a debug overlay (input source, touch slop, mic source, the last
+input classifications), and read logcat: `adb logcat -s edith.hud edith.input edith.link edith.mic`.
+
+**Device overrides.** Every device guess can be changed without a rebuild, and `bringup.sh`
+remembers them in `runs/bringup/hud_overrides.json` and sends them again on every `--hud`
+(a reinstall wipes the app's own copy):
+
+```bash
+tools/bringup.sh --hud --token <token> --extra eyes=sbs --extra touch_slop_px=30
+tools/bringup.sh --hud --token <token> --extra touch_slop_px=      # k= removes an override
+```
+
+| Key | Default | When to change it |
+|---|---|---|
+| `eyes` (`auto\|sbs\|mono`), `dx` | auto (window aspect ≥2.5 ⇒ SBS), 0 | picture squashed or doubled (T5) |
+| `touch_slop_px` | max(system slop, 15 px = the SDK's tap/slide threshold) | holds turn into slides, or slides into holds: T6/T7 `fsm` replay shows which slop works |
+| `slide_axes` (`auto\|x\|xy`) | X3: `x` (pad reports X only; slide up/down from the vendor), phone: `xy` | slide down never arrives |
+| `slide_invert` | false | slide forward/back swapped (T6 natural mode) |
+| `input_source` (`auto\|raw\|sdk`) | auto | no raw touches reach the app |
+| `ptt` (`hold\|toggle\|bt_key`), `hold_ms`, `tap_gap_ms`, `max_press_ms` | hold, 300, 300, 8000 | T7 decides |
+| `mic_source`, `audio_source_record` | VOICE_RECOGNITION, voice_recognition | `MIC ERR` or poor audio (T9) |
+| `pose_remap` (`ar\|none\|<a>,<b>` of x,-x,y,-y,z,-z), `declination_deg` | ar (= x,z), 0 | wrong clock positions in the banner (T8) |
+| `temple_confirm` | false | true only after T7 passes (the companion's gate) |
+| `key_gestures` | false | use ENTER/DEL keys as taps (debug only) |
+| `click_sound_type` | -1 (untouched) | SDK click recorded into the pre-roll |
+

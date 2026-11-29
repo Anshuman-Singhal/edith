@@ -34,15 +34,11 @@ class LatestFrameQueue<T : Any> {
         lock.notifyAll()
     }
 
-    fun poll(): T? = synchronized(lock) { item.also { item = null } }
-
-    /** Blocks up to [timeoutMs] for an item. */
+    /** Blocks up to [timeoutMs] for an item (0: take whatever is there). */
     fun take(timeoutMs: Long): T? = synchronized(lock) {
         if (item == null && timeoutMs > 0) lock.wait(timeoutMs)
         item.also { item = null }
     }
-
-    fun clear() = synchronized(lock) { item = null }
 }
 
 /** Fixed-size window of samples for p95s (decode ms, frame intervals). */
@@ -50,5 +46,4 @@ class Window(private val n: Int = 64) {
     private val xs = ArrayDeque<Double>()
     @Synchronized fun add(x: Double) { xs.addLast(x); while (xs.size > n) xs.removeFirst() }
     @Synchronized fun p95(): Double = edith.platform.Stats.percentile(xs.toList(), 95.0) ?: 0.0
-    @Synchronized fun clear() = xs.clear()
 }

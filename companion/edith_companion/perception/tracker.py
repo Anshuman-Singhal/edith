@@ -12,6 +12,11 @@ conf ≥ 0.25 detections (which may also start tracks); ByteTrack-style second p
 0.10 ≤ conf < 0.25 detections against the still-unmatched tracks (never starts tracks).
 Confirmation: ≥3 hits in the last 5 in-view updates with mean hit conf ≥ τ_c
 (person 0.30, vehicle 0.35).
+
+Loss (L31): a tentative track after 3 consecutive in-view misses; a confirmed one after 7, or
+8 s with no hit (in view or not), or (ground space) once its CE90 exceeds
+max(50 m, 2 × its CE90 at the last hit), so a coasting estimate cannot drift far from where
+the object was last seen. ``expire(t)`` applies the same rules without a frame.
 """
 
 from __future__ import annotations
@@ -22,12 +27,15 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .geo import ce90_from_cov
+
 GATE_D2 = 9.21
 CONF_FLOOR = 0.10
 TRACK_START = 0.25
 TAU_C = {"person": 0.30, "vehicle": 0.35, "other": 0.35}
 WINDOW = 5
 CONFIRM_HITS = 3
+CE_COAST_MIN_M = 50.0
 
 
 @dataclass
@@ -39,7 +47,6 @@ class Meas:
     R: np.ndarray            # 2×2
     t_ms: int
     bbox_norm: tuple[float, float, float, float] | None = None
-    extra: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -51,7 +58,7 @@ class TrackerParams:
                                                       "other": 5.0})
     max_misses_tentative: int = 2               # consecutive in-view misses
     max_misses_confirmed: int = 6
-    max_coast_s: float = 20.0                   # since last hit (also covers out-of-view)
+    max_coast_s: float = 8.0                    # since last hit (also covers out-of-view)
     max_gate: float = 40.0                      # absolute innovation cap (m or px)
     low_pass_max_age_ms: int = 1500             # 2nd pass only for recently-hit tracks
 
@@ -82,25 +89,14 @@ class KTrack:
         self.confirmed_ms: int | None = None
         self.lost = False
         self.det_ids: list[str] = [m.det_id]
-        self.last_meas = m
-        self.hits_total = 1
+        self.ce_hit = ce90_from_cov(self.P[:2, :2])   # CE90 right after the last hit
         self._check_confirm(m.t_ms)
 
     # ------------------------------------------------------------------ kalman
     def predict(self, t_ms: int) -> None:
-        dt = (t_ms - self.t_ms) / 1000.0
-        if dt <= 0:
-            return
-        F = np.eye(4)
-        F[0, 2] = F[1, 3] = dt
-        q = self.p.accel_sigma.get(self.cls, 2.0) ** 2
-        Q1 = q * np.array([[dt ** 3 / 3, dt ** 2 / 2], [dt ** 2 / 2, dt]])
-        Q = np.zeros((4, 4))
-        Q[np.ix_([0, 2], [0, 2])] = Q1
-        Q[np.ix_([1, 3], [1, 3])] = Q1
-        self.x = F @ self.x
-        self.P = F @ self.P @ F.T + Q
-        self.t_ms = t_ms
+        if t_ms > self.t_ms:
+            self.x, self.P = self.predicted(t_ms)
+            self.t_ms = t_ms
 
     def predicted(self, t_ms: int) -> tuple[np.ndarray, np.ndarray]:
         """(x, P) predicted to t_ms without mutating the track."""
@@ -130,9 +126,8 @@ class KTrack:
         self._record(True, m.conf, m.t_ms)
         self.last_ms = m.t_ms
         self.misses = 0
-        self.hits_total += 1
         self.det_ids = (self.det_ids + [m.det_id])[-32:]
-        self.last_meas = m
+        self.ce_hit = ce90_from_cov(self.P[:2, :2])
 
     def warp(self, Hm: np.ndarray) -> None:
         """Apply an image homography (prev → cur) to the position, velocity and covariance."""
@@ -178,6 +173,18 @@ class KTrack:
     @property
     def pos(self) -> np.ndarray:
         return self.x[:2]
+
+    def is_lost(self, t_ms: int, P: np.ndarray | None = None) -> bool:
+        """The loss rules at ``t_ms`` (``P`` = the covariance predicted to then)."""
+        p = self.p
+        if self.misses > (p.max_misses_confirmed if self.confirmed else p.max_misses_tentative):
+            return True
+        if (t_ms - self.last_ms) / 1000.0 > p.max_coast_s:
+            return True
+        if self.confirmed and p.space == "ground":
+            P = self.P if P is None else P
+            return ce90_from_cov(P[:2, :2]) > max(CE_COAST_MIN_M, 2.0 * self.ce_hit)
+        return False
 
 
 class Tracker:
@@ -242,16 +249,23 @@ class Tracker:
                 t.miss(t_ms)
         for m in left_hi:
             self.tracks.append(KTrack(m, self.p))
-        keep = []
-        for t in self.tracks:
-            limit = self.p.max_misses_confirmed if t.confirmed else self.p.max_misses_tentative
-            if t.misses > limit or (t_ms - t.last_ms) / 1000.0 > self.p.max_coast_s:
-                t.lost = True
-                self.lost.append(t)
-            else:
-                keep.append(t)
-        self.tracks = keep
+        self._drop([t for t in self.tracks if t.is_lost(t_ms)])
         return self.tracks
+
+    def expire(self, t_ms: int) -> None:
+        """The loss rules at ``t_ms`` without a frame (a feed that went quiet)."""
+        self._drop([t for t in self.tracks if t.is_lost(t_ms, t.predicted(t_ms)[1])])
+
+    def _drop(self, gone: list[KTrack]) -> None:
+        for t in gone:
+            t.lost = True
+        self.lost.extend(gone)
+        self.tracks = [t for t in self.tracks if not t.lost]
+
+    def drain_lost(self) -> list[KTrack]:
+        """Tracks lost since the last call (the caller reports each once)."""
+        out, self.lost = self.lost, []
+        return out
 
 
 def pixel_sigma(bbox_w_px: float, bbox_h_px: float) -> float:

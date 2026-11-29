@@ -45,7 +45,8 @@ if (hasRayneoSdk) {
     )
 }
 
-// Later workstreams slot in when their directories exist (WS-H: hud-core, emulator-desktop; D12: app-android).
-for (name in listOf("hud-core", "emulator-desktop", "app-android")) {
+// Later workstreams slot in when their directories exist (WS-H: hud-core, emulator-desktop; D12: app-android;
+// S1: input-fsm + hud-session, the pure-JVM core shared by the APK, the emulator and the selftest).
+for (name in listOf("input-fsm", "hud-core", "hud-session", "emulator-desktop", "app-android")) {
     if (file("$name/build.gradle.kts").isFile) include(":$name")
 }

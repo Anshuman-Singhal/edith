@@ -139,6 +139,12 @@ fun HudState.toJsonElement(): JsonObject {
 
 fun HudState.toJson(): String = toJsonElement().toString()
 
+/** `head.pose` 10 Hz (interfaces §3). */
+@Serializable data class HeadPose(
+    val yaw_deg: Double, val pitch_deg: Double, val roll_deg: Double, val heading_deg: Double,
+    val heading_unc_deg: Double, val source: String,
+)
+
 // ---- hud.event (C48, C105) and the envelope ----
 
 @Serializable enum class HudEventKind {

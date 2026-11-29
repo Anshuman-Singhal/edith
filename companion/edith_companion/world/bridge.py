@@ -8,6 +8,9 @@
   (row 2 from `alerts.row2`) and clears them on recovery.
 - Engine `Effects`: feedback → bus `feedback.<verb>` (TAK `on_feedback` consumes it);
   `invalidate_card` → bus `safety.invalidate` (the safety FSM, D3b, acts on it).
+- `offer` logs `alert.created` only when the engine made a new alert; producers re-offer a
+  live ref on every update (position, range, escalation), which is not a new alert.
+- `last_state` is the last projected `HudState` (perception streams the inset's video).
 """
 
 from __future__ import annotations
@@ -52,6 +55,7 @@ def world_view(world, now_ms: int) -> WorldView:
         proposal_phase=getattr(world, "proposal_phase", None),
         voice=VoiceView(v.get("state", "idle"), v.get("partial"), v.get("last_heard")),
         toast=toast,
+        feeds=tuple(world.feeds),
     )
 
 
@@ -64,6 +68,7 @@ class HudBridge:
         self.now_ms = 0
         self.world = None
         self.safety = None  # SafetyCore: its hud_proposal() is the card block (D3b owns timing)
+        self.last_state: HudState | None = None
         bus.subscribe("glasses.hud.event", self._on_hud_event)
 
     def apply(self, eff: Effects) -> Effects:
@@ -80,13 +85,16 @@ class HudBridge:
         self.apply(self.engine.on_hud_event(ev, max(self.now_ms, ev.ts_ms)))
 
     def offer(self, alert: Alert, now_ms: int, track=None) -> Effects:
-        if self.world is not None:
-            self.world.alerts[alert.alert_id] = alert
-        self.bus.publish("alert.created", {"alert_id": alert.alert_id,
-                                           "track_id": alert.ref.track_id,
-                                           "alert_kind": alert.kind, "tier": alert.tier})
-        eff = self.apply(self.engine.offer(alert, now_ms, track))
-        self.bus.publish("hud.dirty", None)
+        eff = self.engine.offer(alert, now_ms, track)
+        if eff.alert_id is not None and self.world is not None:
+            self.world.alerts[eff.alert_id] = alert.model_copy(update={"alert_id": eff.alert_id})
+        if eff.created:
+            self.bus.publish("alert.created", {"alert_id": alert.alert_id,
+                                               "track_id": alert.ref.track_id,
+                                               "alert_kind": alert.kind, "tier": alert.tier})
+        self.apply(eff)
+        if not eff.noop:
+            self.bus.publish("hud.dirty", None)
         return eff
 
     def project(self, world, now_ms: int, seq: int) -> HudState:
@@ -100,6 +108,7 @@ class HudBridge:
             if hp is not None and phase and phase not in ("await_confirm", "lockout"):
                 hp["state"] = phase
             hs = hs.model_copy(update={"proposal": HudProposal(**hp) if hp else None})
+        self.last_state = hs
         return hs
 
 

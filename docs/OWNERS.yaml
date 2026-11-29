@@ -157,6 +157,8 @@ workstreams:
       - glasses/platform-rayneo/**
       - glasses/platform-generic/**
       - glasses/app-android/**
+      - glasses/input-fsm/**
+      - glasses/hud-session/**
       - glasses/selftest/**
       - tools/fetch_rayneo_sdk.sh
       - tools/bringup.sh

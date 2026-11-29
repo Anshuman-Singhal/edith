@@ -1,12 +1,17 @@
 package edith.app.core
 
+import edith.hud.HudGeo.wrap180
+import edith.hud.Slot
+import edith.hud.HudGeo.wrap360
 import edith.platform.PowerSample
 import edith.platform.StereoLayout
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,11 +50,14 @@ class CompositorTest {
     }
 }
 
+private fun circularMean(a: Double, b: Double): Double = wrap360(a + wrap180(b - a) / 2)
+private fun angDist(a: Double, b: Double): Double = kotlin.math.abs(wrap180(a - b))
+
 class HeadingFusionTest {
     @Test fun wrapsAcrossNorth() {
         assertEquals(350.0, wrap360(-10.0), 1e-9); assertEquals(0.0, wrap360(360.0), 1e-9)
         assertEquals(-10.0, wrap180(350.0), 1e-9); assertEquals(10.0, wrap180(370.0), 1e-9)
-        assertEquals(0.0, HeadingFusion.angDist(HeadingFusion.circularMean(350.0, 10.0), 0.0), 1e-9)
+        assertEquals(0.0, angDist(circularMean(350.0, 10.0), 0.0), 1e-9)
         val f = HeadingFusion(tauS = 1.0)
         var t = 0L
         repeat(200) { i ->                                                   // head turning through north
@@ -61,7 +69,7 @@ class HeadingFusionTest {
             assertTrue(p.headingDeg >= 0 && p.headingDeg < 360)
         }
         val p = f.pose(t)!!
-        assertTrue("fused ${p.headingDeg} near ${wrap360(350.0 + 19.9)}", HeadingFusion.angDist(p.headingDeg, 9.9) < 1.0)
+        assertTrue("fused ${p.headingDeg} near ${wrap360(350.0 + 19.9)}", angDist(p.headingDeg, 9.9) < 1.0)
         assertEquals("fused", p.source)
     }
 
@@ -74,7 +82,7 @@ class HeadingFusionTest {
             f.onRv(90.0, 4.0, t)
         }
         val p = f.pose(t)!!
-        assertTrue("drift corrected: ${p.headingDeg}", HeadingFusion.angDist(p.headingDeg, 90.0) < 1.5)
+        assertTrue("drift corrected: ${p.headingDeg}", angDist(p.headingDeg, 90.0) < 1.5)
         assertEquals(4.0, p.headingUncDeg, 0.1)
         for (i in 0 until 150) { t += 20; f.onGameRv(wrap360(10.0 + 0.5 * t / 1000.0), 0.0, 0.0, t) }   // rv lost 3 s
         val q = f.pose(t + 60_000)!!                                         // a minute later
@@ -90,9 +98,9 @@ class HeadingFusionTest {
 class LatestFrameQueueTest {
     @Test fun keepsOnlyTheNewest() {
         val q = LatestFrameQueue<Int>()
-        assertNull(q.poll())
+        assertNull(q.take(0))
         q.offer(1); q.offer(2); q.offer(3)
-        assertEquals(3, q.poll()); assertNull(q.poll())
+        assertEquals(3, q.take(0)); assertNull(q.take(0))
         assertEquals(2L, q.dropped); assertEquals(3L, q.offered)
         val t = Thread { Thread.sleep(50); q.offer(9) }.apply { start() }
         assertEquals(9, q.take(2000)); t.join()
@@ -103,9 +111,9 @@ class LatestFrameQueueTest {
         val s = session()
         for (i in 1..3) s.onBinary(BinFrame.pack(buildJsonObject { put("stream", "video.down/drone1"); put("seq", i); put("ts_ms", 1); put("codec", "jpeg") }, byteArrayOf(i.toByte())))
         s.onBinary(BinFrame.pack(buildJsonObject { put("stream", "audio.down"); put("seq", 1); put("ts_ms", 1); put("codec", "pcm_s16le") }, byteArrayOf()))
-        val (h, p) = s.inset.poll()!!
+        val (h, p) = s.inset.take(0)!!
         assertEquals(3, p[0].toInt()); assertEquals("video.down/drone1", h["stream"]!!.jsonPrimitive.content)
-        assertNull(s.inset.poll())
+        assertNull(s.inset.take(0))
     }
 }
 
@@ -135,6 +143,16 @@ class WireTest {
         assertEquals("""{"win_w":2400,"win_h":1080,"eye_w":2400,"eye_h":1080,"eyes":"mono"}""", h["display"].toString())
         assertEquals("""{"ptt":"toggle","temple_confirm":false}""", h["input"].toString())
     }
+
+    /** The emulator and the APK send the same hello (S1); its keys match the D1 fixture. */
+    @Test fun helloMatchesFixtureShape() {
+        val root = java.io.File(System.getProperty("edith.repoRoot") ?: "../..")
+        val fixture = kotlinx.serialization.json.Json.parseToJsonElement(
+            java.io.File(root, "schemas/fixtures/valid/sys.hello/fake.json").readText()).jsonObject
+        val mine = Wire.hello(AppConfig(), Wire.Device("emulator-desktop", "edith/emulator", 0, role = "emulator"), null)
+        assertEquals(fixture.keys.filterNot { it.startsWith("_") }.toSet(), mine.keys)
+        assertEquals("emulator", mine["role"]!!.jsonPrimitive.content)
+    }
 }
 
 class AppConfigTest {
@@ -148,5 +166,30 @@ class AppConfigTest {
         assertEquals(30, AppConfig.fromMap(mapOf("fps" to "60")).fps)            // vendor ≤30 fps
         assertEquals("", AppConfig.merge(stored, mapOf("reset" to "true")).ws)
         assertTrue(c.provisioned)
+    }
+
+    /** GLS-16: the hello never advertises temple confirm until provisioning says so (after T7). */
+    @Test fun templeConfirmIsOffByDefault() {
+        assertFalse(AppConfig().templeConfirm)
+        val h = Wire.hello(AppConfig(), Wire.Device("x", "fp", 31), null)
+        assertEquals("false", h["input"]!!.jsonObject["temple_confirm"]!!.jsonPrimitive.content)
+        assertTrue(AppConfig.fromMap(mapOf("temple_confirm" to "true")).templeConfirm)
+    }
+
+    /** GLS-10: every device guess has an override; device defaults (SDK slop, X-only pad) apply unless overridden. */
+    @Test fun deviceGuessesAreOverridable() {
+        val d = AppConfig()
+        assertEquals(15f, d.fsm(15f, xOnlyPad = true).slopPx)
+        assertFalse(d.fsm(15f, xOnlyPad = true).rawVerticalSlides)
+        assertTrue(d.fsm(8f, xOnlyPad = false).rawVerticalSlides)
+        val o = AppConfig.fromMap(mapOf("touch_slop_px" to "40", "slide_axes" to "xy", "pose_remap" to "-y,x",
+            "key_gestures" to "true", "debug" to "1", "max_press_ms" to "6000"))
+        assertEquals(40f, o.fsm(15f, true).slopPx)
+        assertTrue(o.fsm(15f, true).rawVerticalSlides)
+        assertEquals("-y,x", o.poseRemap)
+        assertEquals("ar", AppConfig.fromMap(mapOf("pose_remap" to "x,-x")).poseRemap)   // invalid pair → default
+        assertEquals(6000L, o.fsm(15f, true).maxPressMs)
+        assertTrue(o.keyGestures && o.debug)
+        assertEquals(o, AppConfig.fromMap(o.toMap()))
     }
 }

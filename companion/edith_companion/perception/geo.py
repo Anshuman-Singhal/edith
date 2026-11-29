@@ -1,13 +1,8 @@
 """Pixel → ground geolocation with CE90 (PLAN §3.5 Geolocation, C57, C96; sim spec §4).
 
-Conventions (shared with simd, sim spec §4):
-- World frame: ENU metres from the scenario origin; the ground is the home-elevation plane
-  z = 0 and the camera sits at z = h = ``rel_alt_m``.
-- Optical frame: x right, y down, z forward. Pixel (u, v) → ray (u−cx)/fx, (v−cy)/fy, 1.
-- ``gimbal.mode = stabilized`` (default): camera pitch is relative to the horizon, camera yaw is
-  body yaw + gimbal yaw, body roll/pitch are ignored. ``body_fixed``: the gimbal angles are
-  relative to the body and the body attitude (yaw, pitch, roll) applies.
-- Rays less than 5° below the horizon are rejected.
+Conventions: ``edith_common.camera`` (shared with simd and gt_detector, sim spec §4). Rays less
+than 5° below the horizon are rejected, and so is a camera less than 2 m above home (on the pad,
+or baro noise below it), which would collapse or mirror every fix.
 
 CE90: the ground point's 2×2 covariance is propagated from the pose/pixel error budget
 (camera pitch and roll σ_rp, yaw σ_yaw, height σ_alt, pixel σ_px incl. the box term) with a
@@ -22,10 +17,18 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
+from edith_common.camera import (
+    M_NED_TO_ENU,
+    axes_ned,
+    cam_R,
+    cam_R_from_meta,
+    centre_from_meta,
+    world_to_pixel,
+)
 from edith_common.geo import Origin, enu_to_lla, lla_to_enu
 
 MIN_DEPRESSION_DEG = 5.0
-_M_NED_TO_ENU = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]])
+MIN_H_M = 2.0
 
 
 @dataclass(frozen=True)
@@ -47,27 +50,6 @@ class Intrinsics:
         return Intrinsics(self.fx * sx, self.fy * sy, self.cx * sx, self.cy * sy, w, h)
 
 
-def _axes_ned(yaw_deg: float, pitch_deg: float, roll_deg: float = 0.0) -> np.ndarray:
-    """Columns (right, down, forward) of a camera with the given yaw/pitch/roll, in NED."""
-    y, p, r = (math.radians(a) for a in (yaw_deg, pitch_deg, roll_deg))
-    f = np.array([math.cos(y) * math.cos(p), math.sin(y) * math.cos(p), -math.sin(p)])
-    r0 = np.array([-math.sin(y), math.cos(y), 0.0])
-    d0 = np.cross(f, r0)
-    rr = math.cos(r) * r0 + math.sin(r) * d0
-    dd = -math.sin(r) * r0 + math.cos(r) * d0
-    return np.column_stack([rr, dd, f])
-
-
-def _c_nb(yaw_deg: float, pitch_deg: float, roll_deg: float) -> np.ndarray:
-    """Body (FRD) → NED direction cosine matrix, Rz(yaw)·Ry(pitch)·Rx(roll)."""
-    y, p, r = (math.radians(a) for a in (yaw_deg, pitch_deg, roll_deg))
-    cz, sz, cy, sy, cx, sx = math.cos(y), math.sin(y), math.cos(p), math.sin(p), math.cos(r), math.sin(r)
-    rz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1.0]])
-    ry = np.array([[cy, 0, sy], [0, 1.0, 0], [-sy, 0, cy]])
-    rx = np.array([[1.0, 0, 0], [0, cx, -sx], [0, sx, cx]])
-    return rz @ ry @ rx
-
-
 def _rot(axis: np.ndarray, ang: float) -> np.ndarray:
     a = axis / np.linalg.norm(axis)
     k = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
@@ -86,13 +68,13 @@ class CamPose:
     @classmethod
     def stabilized(cls, e: float, n: float, h: float, yaw_deg: float, pitch_deg: float,
                    roll_deg: float = 0.0) -> CamPose:
-        return cls(e, n, h, _M_NED_TO_ENU @ _axes_ned(yaw_deg, pitch_deg, roll_deg))
+        return cls(e, n, h, M_NED_TO_ENU @ axes_ned(yaw_deg, pitch_deg, roll_deg))
 
     @classmethod
     def body_fixed(cls, e: float, n: float, h: float, body_yaw: float, body_pitch: float,
                    body_roll: float, gimbal_pitch: float, gimbal_yaw: float = 0.0) -> CamPose:
-        r_ned = _c_nb(body_yaw, body_pitch, body_roll) @ _axes_ned(gimbal_yaw, gimbal_pitch)
-        return cls(e, n, h, _M_NED_TO_ENU @ r_ned)
+        return cls(e, n, h, cam_R("body_fixed", body_yaw, body_pitch, body_roll, gimbal_pitch,
+                                  gimbal_yaw))
 
     @property
     def centre(self) -> np.ndarray:
@@ -126,10 +108,8 @@ def pixel_to_ground(pose: CamPose, K: Intrinsics, u: float, v: float) -> np.ndar
 
 def ground_to_pixel(pose: CamPose, K: Intrinsics, e: float, n: float,
                     z: float = 0.0) -> tuple[float, float] | None:
-    p = pose.R.T @ (np.array([e, n, z]) - pose.centre)
-    if p[2] <= 1e-6:
-        return None
-    return float(K.fx * p[0] / p[2] + K.cx), float(K.fy * p[1] / p[2] + K.cy)
+    px = world_to_pixel(pose.R, pose.centre, K.fx, K.fy, K.cx, K.cy, e, n, z)
+    return None if px is None else px[:2]
 
 
 def in_frame(pose: CamPose, K: Intrinsics, e: float, n: float, margin_px: float = 0.0) -> bool:
@@ -209,6 +189,8 @@ class GeoFix:
 def locate(pose: CamPose, K: Intrinsics, u: float, v: float, box_h_px: float = 0.0,
            noise: GeoNoise = GeoNoise()) -> GeoFix | None:  # noqa: B008 (frozen)
     """Geolocate pixel (u, v) (box bottom-centre) with a CE90 from the error budget."""
+    if pose.h < MIN_H_M:
+        return None
     g0 = pixel_to_ground(pose, K, u, v)
     if g0 is None:
         return None
@@ -241,15 +223,8 @@ def intrinsics_from_meta(meta: dict) -> Intrinsics:
 
 def pose_from_meta(meta: dict, origin: Origin) -> CamPose:
     """Camera pose from a FrameMeta dict (pose_est + rel_alt_m + gimbal)."""
-    pe = meta["pose_est"]
-    e, n, _ = lla_to_enu(pe["lat"], pe["lon"], pe.get("alt_msl_m", origin.alt_msl_m), origin)
-    h = float(meta.get("rel_alt_m", pe.get("alt_agl_m", 0.0)))
-    g = meta.get("gimbal") or {}
-    gp, gy = float(g.get("pitch_deg", -60.0)), float(g.get("yaw_deg", 0.0))
-    if g.get("mode", "stabilized") == "body_fixed":
-        return CamPose.body_fixed(e, n, h, pe["yaw_deg"], pe.get("pitch_deg", 0.0),
-                                  pe.get("roll_deg", 0.0), gp, gy)
-    return CamPose.stabilized(e, n, h, float(pe["yaw_deg"]) + gy, gp)
+    e, n, h = centre_from_meta(meta, origin)
+    return CamPose(float(e), float(n), float(h), cam_R_from_meta(meta))
 
 
 def enu_to_latlon(e: float, n: float, origin: Origin) -> tuple[float, float]:

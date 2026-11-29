@@ -5,6 +5,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -120,6 +121,58 @@ class PttSessionTest {
         assertEquals("bt_ptt", tr.texts("voice.session.start").single().body["trigger"]!!.jsonPrimitive.content)
         assertEquals(5, tr.audio().size)
         assertFalse(mic.isOpen)
+    }
+
+    /** GLS-2: a cancelled press says why in voice.session.stop and drops the buffered audio. */
+    @Test fun cancelledPressStopsWithReasonAndDropsBufferedAudio() {
+        val s = session(clock = clock, mic = mic, tr = tr)
+        s.touch(Touch(TouchAction.DOWN, 10_000, 1))
+        s.frames(10_000, 10_300)
+        s.tickTo(10_300)
+        val sent = tr.audio().size
+        s.pipe.onFrame(frameAt(10_300))                           // one more live frame in flight
+        s.touch(Touch(TouchAction.POINTER_DOWN, 10_320, 2))       // second finger: abort
+        assertEquals("second_pointer", tr.texts("voice.session.stop").single().body["reason"]!!.jsonPrimitive.content)
+        s.pipe.onFrame(frameAt(10_340))                           // after the abort nothing more goes up
+        assertEquals(sent + 1, tr.audio().size)
+        assertEquals(0, s.pipe.ringSize())
+        assertFalse(mic.isOpen)
+        assertFalse(InputFsm.submits("second_pointer"))
+    }
+
+    /** GLS-3: a hold past 8 s is closed (reason cap) and the mic released. */
+    @Test fun holdPttIsCappedAndTheMicReleased() {
+        val s = session(clock = clock, mic = mic, tr = tr)
+        s.touch(Touch(TouchAction.DOWN, 10_000, 1)); s.tickTo(10_300)
+        s.tickTo(18_300)
+        assertEquals("cap", tr.texts("voice.session.stop").single().body["reason"]!!.jsonPrimitive.content)
+        assertFalse(mic.isOpen)
+        assertEquals(listOf("ptt_down", "ptt_up"), tr.kinds())
+    }
+
+    /** GLS-4: a mic that failed to open shows MIC ERR and never starts a voice session. */
+    @Test fun micFailureSuppressesTheVoiceSessionAndShows() {
+        mic.failOpen = "RECORD_AUDIO not granted"
+        val s = session(clock = clock, mic = mic, tr = tr)
+        s.touch(Touch(TouchAction.DOWN, 10_000, 1)); s.tickTo(10_400)
+        assertTrue(tr.texts("voice.session.start").isEmpty())
+        assertEquals("RECORD_AUDIO not granted", s.live(clock.t, null, null).micError)
+        s.touch(Touch(TouchAction.UP, 10_500, 1))
+        assertTrue(tr.texts("voice.session.stop").isEmpty())
+    }
+
+    /** GLS-15: losing the link closes the press and releases the mic (on the next tick, UI thread). */
+    @Test fun linkLossResetsInputAndVoice() {
+        val s = session(clock = clock, mic = mic, tr = tr)
+        s.touch(Touch(TouchAction.DOWN, 10_000, 1)); s.tickTo(10_300)
+        assertTrue(s.fsm.pttOpen && mic.isOpen)
+        tr.connected = false
+        s.onClosed(1006, "EOFException")
+        assertTrue(s.fsm.pttOpen)                                 // nothing touched off the UI thread
+        s.tickTo(10_320)
+        assertFalse(s.fsm.pttOpen)
+        assertFalse(mic.isOpen)
+        assertNull(s.voiceSessionId)
     }
 
     @Test fun pauseReleasesMicAndClosesSession() {

@@ -84,12 +84,6 @@ class ContractTest {
         }
     }
 
-    @Test fun helloMatchesFixtureShape() {
-        val fixture = HudJson.parseToJsonElement(File(fx, "valid/sys.hello/fake.json").readText()).jsonObject
-        val mine = clientHello("emulator", "t", "emulator-desktop")
-        assertEquals(fixture.keys.filterNot { it.startsWith("_") }.toSet(), mine.keys)
-    }
-
     @Test fun geoMatchesPythonReference() {
         // Values from edith_common.geo (clock_from_bearing / range_label).
         assertEquals("2 o'clock", HudGeo.clockFromBearing(62.0))

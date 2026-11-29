@@ -6,9 +6,13 @@
 #   tools/bringup.sh --install-only         install / reinstall only (T3)
 #   tools/bringup.sh --dry-run --tier g0    everything against docs/bringup/fake-adb;
 #                                           writes docs/bringup/dryrun.json (schema-validated)
-#   tools/bringup.sh --hud --token T [--peer-ip IP]
+#   tools/bringup.sh --hud --token T [--peer-ip IP] [--extra k=v ...]
 #                                           install + provision the HUD app (D12) instead:
-#                                           am start --es ws ws://IP:7400/v1/ws --es token T
+#                                           am start --es ws ws://IP:7400/v1/ws --es token T --es k v …
+#                                           --extra overrides (AppConfig keys, e.g. touch_slop_px=30,
+#                                           slide_axes=xy, pose_remap=-y,x, temple_confirm=true; k= drops
+#                                           one) are kept in runs/bringup/hud_overrides.json and re-sent
+#                                           on every --hud provisioning, so a reinstall keeps them.
 # Options: --serial S, --apk PATH, --peer ws://ip:7400/v1/selftest, --peer-ip IP, --port N,
 #          --token T, --wifi IP (T2 via that IP), --sample-apk PATH (vendor sample for T3),
 #          --out FILE (record path), --benchmark-model BIN --model M.tflite (T18 host side,
@@ -25,6 +29,8 @@ REMOTE_RESULTS="/sdcard/Android/data/$PKG/files/results"
 TIER="g0" DRY=0 SERIAL="" APK="" PEER="" PEER_IP="" PORT=7400 TOKEN="" WIFI="" SAMPLE_APK="" OUT=""
 BENCH_BIN="" BENCH_MODEL=""
 MODE="full" HUD=0 LABEL="selftest"
+HUD_EXTRAS=()
+HUD_OVERRIDES="${EDITH_HUD_OVERRIDES:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -44,7 +50,8 @@ while [[ $# -gt 0 ]]; do
     --pull-only) MODE="pull"; shift ;;
     --install-only) MODE="install"; shift ;;
     --hud) HUD=1; MODE="install"; shift ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    --extra) HUD_EXTRAS+=("$2"); shift 2 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "bringup: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -68,6 +75,7 @@ else
   OUT="${OUT:-$RUN_DIR/bringup.json}"
 fi
 mkdir -p "$RUN_DIR"
+[[ -n "$HUD_OVERRIDES" ]] || HUD_OVERRIDES="$( [[ $DRY -eq 1 ]] && echo "$RUN_DIR" || echo "$ROOT/runs/bringup")/hud_overrides.json"
 STEPS="$RUN_DIR/steps.tsv"; : > "$STEPS"
 PROV_CMD="" PULL_DEST="" PULL_OK=0 APK_SHA=""
 
@@ -285,14 +293,42 @@ provision_hud() {
     elif command -v ip >/dev/null; then PEER_IP="$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
     else PEER_IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"; fi
   fi
-  local ws="ws://$PEER_IP:$PORT/v1/ws" extras=()
+  local ws="ws://$PEER_IP:$PORT/v1/ws" extras=() k v
   [[ -n "$PEER_IP" ]] && extras+=(--es ws "$ws")
   [[ -n "$TOKEN" ]] && extras+=(--es token "$TOKEN")
+  # Device overrides (GLS-10): merge --extra into the saved set, then send all of them. The token
+  # is never saved; ws/token come from --peer-ip/--token.
+  local merged
+  merged="$(python3 -I - "$HUD_OVERRIDES" "${HUD_EXTRAS[@]}" <<'PY'
+import json, os, re, sys
+path, given = sys.argv[1], sys.argv[2:]
+saved = {}
+if os.path.isfile(path):
+    try:
+        saved = {k: str(v) for k, v in json.load(open(path)).items()}
+    except (ValueError, AttributeError):
+        print(f"bringup: ignoring unreadable {path}", file=sys.stderr)
+for kv in given:
+    k, sep, v = kv.partition("=")
+    if not sep or not re.fullmatch(r"[a-z][a-z0-9_]*", k) or k in ("ws", "token", "reset"):
+        sys.exit(f"bringup: --extra wants key=value with an AppConfig key (not ws/token/reset): {kv!r}")
+    if v == "":
+        saved.pop(k, None)
+    else:
+        saved[k] = v
+if given:
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    json.dump(dict(sorted(saved.items())), open(path, "w"), indent=2)
+for k, v in sorted(saved.items()):
+    print(f"{k}\t{v}")
+PY
+)" || { step provision Provision fail "bad --extra"; return 1; }
+  while IFS=$'\t' read -r k v; do [[ -n "$k" ]] && extras+=(--es "$k" "$v"); done <<<"$merged"
   PROV_CMD="adb shell am start -n $ACT ${extras[*]}"
   local out; out="$(sh_ am start -n "$ACT" "${extras[@]}")"
   if grep -qiE "error|exception" <<<"$out"; then step provision Provision fail "$out"; return 1; fi
   if [[ -z "$TOKEN" || -z "$PEER_IP" ]]; then step provision Provision warn "HUD launched without ws/token: pass --token T (companion token) and --peer-ip IP"
-  else step provision Provision pass "HUD launched with ws $ws and token"; fi
+  else step provision Provision pass "HUD launched with ws $ws and token${merged:+ + overrides from ${HUD_OVERRIDES#$ROOT/}}"; fi
 }
 
 # ---- pull ---------------------------------------------------------------------------------

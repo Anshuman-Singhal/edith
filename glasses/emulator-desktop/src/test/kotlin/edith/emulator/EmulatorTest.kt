@@ -13,10 +13,8 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 import java.io.File
 import java.net.ServerSocket
 import java.util.Collections
@@ -40,10 +38,16 @@ class EmulatorTest {
         tmp.deleteRecursively()
     }
 
-    /** Fake companion on /v1/ws: the emulator connects as `emulator` for 10 s, renders ≥15 snapshots, and card_shown arrives only after the card is in a drawn frame. */
+    /**
+     * Fake companion on /v1/ws: the emulator (the APK's HudSession + CompanionLink + InputFsm, S1)
+     * connects as `emulator` for 10 s and renders ≥15 snapshots; card_shown arrives only after the
+     * card is in a drawn frame; keys go through InputFsm (H = two pointers held → two_finger_hold
+     * with the drawn card's ctx; Space hold → ptt_down + voice session); `sys.ping` is answered.
+     */
     @Test fun connectsToCompanionAndEmitsCardShownFromDrawPass() {
         val port = ServerSocket(0).use { it.localPort }
         val received = Collections.synchronizedList(mutableListOf<Pair<String, String>>())
+        val bodies = Collections.synchronizedList(mutableListOf<Pair<String, kotlinx.serialization.json.JsonObject>>())
         val states = goldens.map { HudState.parse(it.readText()) }
         val card = states.first { it.proposal != null && it.toast == null }
         val server = embeddedServer(CIO, port = port, host = "127.0.0.1") {
@@ -54,10 +58,8 @@ class EmulatorTest {
                         var seq = 0L; var k = 0
                         while (true) {
                             val st = if (k++ < 40) states[0] else card // idle for ~4 s, then the card
-                            send(Frame.Text(buildJsonObject {
-                                put("v", 1); put("type", "hud.state"); put("id", "x-$seq"); put("ts_ms", 1795000000000 + seq)
-                                put("src", "companion-01"); put("seq", seq++); put("body", st.toJsonElement())
-                            }.toString()))
+                            send(Frame.Text(envelope("hud.state", seq++, st.toJsonElement().toString())))
+                            if (k == 20) send(Frame.Text(envelope("sys.ping", seq++, """{"t0_ms":42}""")))
                             delay(100)
                         }
                     }
@@ -65,17 +67,37 @@ class EmulatorTest {
                         val o = HudJson.parseToJsonElement(f.readText()).jsonObject
                         val type = o["type"]!!.jsonPrimitive.content
                         val body = o["body"]!!.jsonObject
-                        received += type to (body["kind"] ?: body["role"])!!.jsonPrimitive.content
+                        bodies += type to body
+                        (body["kind"] ?: body["role"])?.let { received += type to it.jsonPrimitive.content }
                     }
                 }
             }
         }.start(wait = false)
         try {
-            val n = headlessConnect("ws://127.0.0.1:$port/v1/ws", "test-token", 10.0, null)
+            val n = headlessConnect("ws://127.0.0.1:$port/v1/ws", "test-token", 10.0, null) { emu, t ->
+                when {
+                    t in 6000..6100 -> emu.key(EmuKey.H, true)          // card on screen by now
+                    t in 7300..7400 -> emu.key(EmuKey.H, false)
+                    t in 8000..8100 -> emu.key(EmuKey.SPACE, true)
+                    t in 8600..8700 -> emu.key(EmuKey.SPACE, false)
+                }
+            }
             assertTrue(n >= 15, "rendered $n snapshots")
         } finally { server.stop(100, 500) }
         val got = received.toList()
         assertEquals("sys.hello" to "emulator", got.first())
         assertEquals(1, got.count { it == ("hud.event" to "card_shown") }, got.toString())
+        val inputs = bodies.filter { it.first == "input.event" }.map { it.second }
+        val two = inputs.single { it["kind"]!!.jsonPrimitive.content == "two_finger_hold" }
+        assertTrue(two["duration_ms"]!!.jsonPrimitive.content.toLong() >= 1000, two.toString())
+        assertEquals(card.proposal!!.proposal_id, two["ctx"]!!.jsonObject["proposal_id"]!!.jsonPrimitive.content)
+        assertEquals(listOf("two_finger_hold", "ptt_down", "ptt_up"), inputs.map { it["kind"]!!.jsonPrimitive.content })
+        val types = bodies.map { it.first }
+        assertTrue(types.indexOf("voice.session.start") in 0 until types.indexOf("voice.session.stop"), types.toString())
+        assertEquals("42", bodies.first { it.first == "sys.pong" }.second["t0_ms"]!!.jsonPrimitive.content)
+        assertTrue(types.contains("head.pose"))
     }
+
+    private fun envelope(type: String, seq: Long, body: String) =
+        """{"v":1,"type":"$type","id":"x-$seq","ts_ms":${1795000000000 + seq},"src":"companion-01","seq":$seq,"body":$body}"""
 }

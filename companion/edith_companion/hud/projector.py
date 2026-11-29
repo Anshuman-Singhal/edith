@@ -9,7 +9,8 @@ Rules (each is a D3c test):
 - **I6.** Every machine-sourced track is drawn `unknown` (entity kind and caret style) whatever
   its `affiliation` field says; only `affiliation_src=human` can yield `hostile` (red) or
   `friend`. Friend-associated tracks (`assoc_friend_uid`) are not drawn: the friend's own PLI
-  symbol stands for them (C52). Dismissed tracks are not drawn. Row 2 of a track alert says
+  symbol stands for them (C52). Dismissed and tentative (`new`) tracks are not drawn (a single
+  low-confidence hit is not a contact). Row 2 of a track alert says
   `UNKNOWN` for machine tracks.
 - **Mini-map.** Relative ENU metres (north-up; the glasses rotate heading-up). Entities outside
   `map_range_m` are left off the map (they keep their tape caret). ≤12 symbols; beyond that the
@@ -224,7 +225,7 @@ class HudProjector:
                              stale=age >= STALE_MS))
         for t in w.tracks:
             age = max(0, now - t.last_seen_ms)
-            if (t.status == "dismissed" or t.assoc_friend_uid is not None
+            if (t.status in ("new", "dismissed") or t.assoc_friend_uid is not None
                     or age >= REMOVE_MS):
                 continue
             kind = track_kind(t)

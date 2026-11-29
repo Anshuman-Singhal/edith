@@ -1,4 +1,5 @@
-// :selftest — standalone bring-up APK (D13a + D13b: T5–T18 and the additions; C74, C104). Flavors: `rayneo` (only when the local
+// :selftest — standalone bring-up APK (D13a + D13b: T5–T18 and the additions; C74, C104). Besides
+// platform-api/-rayneo and OkHttp it uses only :input-fsm (pure Kotlin, no hud-core), to replay T6/T7. Flavors: `rayneo` (only when the local
 // Mercury repo exists, C44) and `generic` (any Android phone; for dev and CI without the SDK).
 plugins {
     alias(libs.plugins.android.application)
@@ -15,8 +16,8 @@ android {
         applicationId = "edith.selftest"
         minSdk = 29
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0-d13b"
+        versionCode = 3
+        versionName = "0.2.1-gls"
         buildConfigField("String", "GIT_REV", "\"${gitRev()}\"")
     }
     buildFeatures { buildConfig = true }
@@ -47,6 +48,7 @@ dependencies {
     implementation(project(":platform-api"))
     implementation(project(":platform-generic"))
     implementation(project(":selftest-proto"))
+    implementation(project(":input-fsm"))   // T6/T7 replay raw touches through the HUD's InputFsm (GLS-11)
     implementation(libs.okhttp)
     implementation(libs.appcompat)
     implementation(libs.lifecycle.runtime.ktx)

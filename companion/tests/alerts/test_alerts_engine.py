@@ -234,3 +234,62 @@ def test_gesture_dismiss_undo_and_slide_back():
     assert [(f.verb, f.method) for f in eff.feedback] == [("dismiss", "gesture")]
     assert eng.slide_back(T0 + 8100).noop
     assert eng.suppressed(track("t1"), T0 + 8100)
+
+
+# ---------------------------------------------------------------- review round 1 (PER-3/5/7)
+def test_ttl_runs_from_first_display_after_a_long_queue():
+    """PER-5: an alert queued 610 s behind a card is shown, not retired 0.5 s later."""
+    eng = AlertEngine()
+    eng.set_card_open(True, T0)
+    eng.offer(alert("q", "tq"), T0, track("tq"))
+    assert eng.set_card_open(False, T0 + 610_000).shown == "q"
+    eng.tick(T0 + 610_500)
+    assert _cur(eng, T0 + 610_500) == "q"
+    eng.tick(T0 + 610_000 + 600_001)
+    assert _cur(eng, T0 + 1_300_000) is None
+
+
+def test_reoffer_updates_in_place_keeping_id_and_ttl_and_moves_the_disc():
+    """PER-7: re-offers keep the alert (same id, created/expiry) but move the dismiss disc and
+    the closure reference to where the track is when the operator dismisses it."""
+    eng = AlertEngine()
+    eff = eng.offer(alert("a", "t1", rng=300.0), T0, track("t1", n=300.0))
+    assert eff.created and eff.alert_id == "a"
+    shown(eng, T0)
+    eff = eng.offer(alert("b", "t1", rng=200.0, now=T0 + 5_000), T0 + 5_000,
+                    track("t1", n=200.0))
+    assert not eff.created and eff.alert_id == "a"
+    v = eng.view(T0 + 5_000).current
+    assert (v.alert_id, v.range_m, v.created_ms) == ("a", 200.0, T0)
+    eng.respond("dismiss", T0 + 6_000)
+    t = T0 + 7_000
+    assert eng.suppressed(track("t9", n=205.0), t)           # disc at the dismiss-time position
+    assert not eng.suppressed(track("t9", n=290.0), t)       # not where it was first offered
+    assert eng.offer(alert("c", "t1", rng=150.0), t, track("t1", n=150.0)).suppressed  # 25 %
+    assert eng.has(alert("x", "t1").ref) is False
+
+
+def test_escalation_in_place_flashes_and_invalidates_the_card():
+    """PER-3: a CAUTION contact that closes inside 150 m becomes the WARNING (same alert id);
+    it invalidates an open card even though it was already on the banner."""
+    eng = AlertEngine()
+    eng.offer(alert("a", "t1"), T0, track("t1"))
+    shown(eng, T0)
+    eng.set_card_open(True, T0 + 1_000)
+    eff = eng.offer(alert("z", "t1", tier="warning", rng=120.0), T0 + 2_000,
+                    track("t1", n=120.0))
+    v = eng.view(T0 + 2_000)
+    assert (v.current.alert_id, v.current.tier) == ("a", "warning")
+    assert eff.invalidate_card and not v.card_open and not eff.created
+    assert v.flash_until_ms == T0 + 2_000 + 2_000
+
+
+def test_escalated_flood_member_stands_on_its_own():
+    eng = AlertEngine()
+    for i in range(4):
+        eng.offer(alert(f"a{i}", f"t{i}", now=T0 + i), T0 + i, track(f"t{i}", e=40.0 * i))
+    assert eng.view(T0 + 10).is_flood
+    eng.offer(alert("w", "t2", tier="warning", rng=100.0), T0 + 20, track("t2", n=100.0))
+    v = eng.view(T0 + 20)
+    assert (v.current.alert_id, v.current.tier, v.is_flood) == ("a2", "warning", False)
+    assert v.queue["caution"] == 1
