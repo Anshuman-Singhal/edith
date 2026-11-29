@@ -210,6 +210,78 @@ def test_malformed_command_never_kills_the_vehicle(vl, monkeypatch):
     assert any(x.get_type() == "HEARTBEAT" for x in L.recv())
 
 
+@pytest.mark.parametrize("label", ["orbit_r_inf", "orbit_r_absurd", "orbit_vel_inf",
+                                   "reposition_alt_inf", "reposition_alt_absurd",
+                                   "reposition_speed_inf", "takeoff_alt_inf", "change_speed_inf",
+                                   "param_nan", "param_inf", "mission_alt_inf"])
+def test_non_finite_or_absurd_params_never_freeze_the_vehicle(vl, label):
+    """R2-5: ±inf (and absurd finite values) are DENIED / refused; the position stays finite
+    and telemetry keeps flowing."""
+    v, L = vl
+    v.telemetry_on = True
+    t = fly_up(v, L)
+    lat, lon = lla(v, 100, 0)
+    inf, alt = math.inf, v.origin.alt_msl_m + 60
+    cmds = {
+        "orbit_r_inf": E.orbit(L.mav, 1, lat, lon, alt, inf),
+        "orbit_r_absurd": E.orbit(L.mav, 1, lat, lon, alt, 1e12),
+        "orbit_vel_inf": E.orbit(L.mav, 1, lat, lon, alt, 50, inf),
+        "reposition_alt_inf": E.reposition(L.mav, 1, lat, lon, inf),
+        "reposition_alt_absurd": E.reposition(L.mav, 1, lat, lon, 1e9),
+        "reposition_speed_inf": E.reposition(L.mav, 1, lat, lon, alt, inf),
+        "takeoff_alt_inf": E.takeoff(L.mav, L.tsys, inf),
+        "change_speed_inf": E.change_speed(L.mav, 1, inf),
+    }
+    mode0, cruise0 = v.mode, v.cruise
+    if label in cmds:
+        assert L.command(cmds[label], t) == E.RESULT_DENIED
+        assert (v.mode, v.cruise) == (mode0, cruise0)
+    elif label.startswith("param"):
+        bad = math.nan if label == "param_nan" else inf
+        L.send(E.param_set(L.mav, 1, "MPC_ACC_HOR", bad), t)
+        pv = [m for m in L.recv() if m.get_type() == "PARAM_VALUE"]
+        assert pv and pv[0].param_value == 3.0 and v.p["MPC_ACC_HOR"] == 3.0
+    else:
+        item = E.MissionItem(0, E.CMD_NAV_WAYPOINT, E.FRAME_GLOBAL_INT, int(lat * 1e7),
+                             int(lon * 1e7), inf)
+        assert L.upload([item], t) != E.MISSION_ACCEPTED and v.mission == []
+    # whatever was accepted, flying on keeps a finite position and live telemetry
+    assert L.command(E.reposition(L.mav, 1, lat, lon, alt), t + 1) == 0
+    L.recv()
+    for k in range(t + 1, t + 10):
+        L.heartbeat(k)
+    assert all(math.isfinite(x) for x in (v.e, v.n, v.u, v.v))
+    assert sum(m.get_type() == "GLOBAL_POSITION_INT" for m in L.recv()) >= 50
+    assert not any(x["ev"] == "handler_error" for x in v.trace)
+
+
+def test_non_finite_state_holds_at_last_good_position(vl):
+    """R2-5 backstop: whatever made the state non-finite, the vehicle holds where it last was
+    finite and keeps sending telemetry."""
+    v, L = vl
+    v.telemetry_on = True
+    t = fly_up(v, L)
+    good = (v.e, v.n, v.u)
+    v._target = (math.nan, 0.0, 60.0)
+    L.recv()
+    for k in range(t, t + 3):
+        L.heartbeat(k)
+    assert (v.e, v.n, v.u) == good and v.mode == M.AUTO_LOITER
+    assert any(x["ev"] == "nonfinite_state" for x in v.trace)
+    assert sum(m.get_type() == "GLOBAL_POSITION_INT" for m in L.recv()) >= 20
+
+
+def test_arm_denied_never_for_a_high_origin():
+    """The altitude bound applies to altitude-carrying commands only (arm sends alt 0)."""
+    from edith_common.geo import Origin
+
+    v = MockVehicle(load_profile(), origin=Origin(39.74, -104.99, 1609.0), seed=1)
+    L = InProcLink(v)
+    L.heartbeat(0)
+    assert L.command(E.arm(L.mav, L.tsys), 0) == 0
+    assert L.command(E.takeoff(L.mav, L.tsys, 1609.0 + 60), 0) == 0
+
+
 def test_orbit_reports_tangential_velocity_clockwise(vl):
     """STK-10: in an orbit the reported velocity is along the motion (not at the centre), and
     a positive radius orbits clockwise as in PX4."""
