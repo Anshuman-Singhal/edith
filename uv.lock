@@ -338,11 +338,17 @@ name = "edith-companion"
 version = "0.1.0"
 source = { editable = "companion" }
 dependencies = [
+    { name = "aiohttp" },
     { name = "edith-common" },
+    { name = "pymavlink" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "edith-common", editable = "common" }]
+requires-dist = [
+    { name = "aiohttp", specifier = ">=3.11,<4" },
+    { name = "edith-common", editable = "common" },
+    { name = "pymavlink", specifier = "==2.4.50" },
+]
 
 [[package]]
 name = "edith-ml"
@@ -375,14 +381,18 @@ name = "edith-tools"
 version = "0.1.0"
 source = { editable = "tools" }
 dependencies = [
+    { name = "aiohttp" },
     { name = "edith-common" },
     { name = "edith-companion" },
+    { name = "pymavlink" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "aiohttp", specifier = ">=3.11,<4" },
     { name = "edith-common", editable = "common" },
     { name = "edith-companion", editable = "companion" },
+    { name = "pymavlink", specifier = "==2.4.50" },
 ]
 
 [[package]]

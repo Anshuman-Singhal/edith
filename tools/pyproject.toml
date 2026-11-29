@@ -2,7 +2,7 @@
 name = "edith-tools"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["edith-common", "edith-companion"]
+dependencies = ["edith-common", "edith-companion", "aiohttp>=3.11,<4", "pymavlink==2.4.50"]
 
 [build-system]
 requires = ["hatchling>=1.25"]

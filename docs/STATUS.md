@@ -20,7 +20,7 @@ P0 means needed before the first end-to-end demo. P1 and P2 come later (PLAN §5
 | D4 | Voice grammar: normalizer, Lark grammar, resolver, read-back rows, 738 synthetic + 180 Moonshine fixtures | C · Om | ✅ on main | `companion/edith_companion/intent/` |
 | D8 | Perception: YOLOX, tiler, ground-plane tracker, geolocation, fusion, friendly filter | E · Anshuman | ✅ on main | `companion/edith_companion/perception/`, `ml/` |
 | D13a | Glasses bring-up kit: self-test APK (T5–T14), host peer, `bringup.sh`, install docs | G · Arjun | ✅ on main | `glasses/`, `docs/bringup/` |
-| D3a | Companion runtime: gateway, bus, event log, MAVLink adapter, supervisor | B · Arjun | 🟡 Claude building | branch `build/b-d3a` |
+| D3a | Companion runtime: gateway, bus, event log, MAVLink adapter, supervisor | B · Arjun | ✅ on main | `companion/edith_companion/{gateway,bus,eventlog,world,assets}/`, `tools/edith_tools/supervisor/` |
 | D3b | Safety core: confirm gate, safety stop, invariant monitor | C · Om | ✅ on main | `companion/edith_companion/safety/` |
 | D3c | Alert ranker + HUD projector | H · Alisha | ✅ on main | `companion/edith_companion/{alerts,hud}/` |
 | D5 | TAK/CoT, link monitor, outbox, fake router, teammate sim | F · Simon | ✅ on main | `companion/edith_companion/tak/`, `tools/edith_tools/cot_router.py` |
@@ -28,7 +28,7 @@ P0 means needed before the first end-to-end demo. P1 and P2 come later (PLAN §5
 | D10a | Moonshine ASR engine + audio lure suite | C · Om | ⏳ next (Claude) | `companion/edith_companion/voice/` |
 | D11 | Kotlin HUD core + desktop emulator + goldens | H · Alisha | ⏳ next (Claude) | `glasses/hud-core/`, `glasses/emulator-desktop/` |
 | D12 | Glasses Android app (input FSM, push-to-talk, stereo compositor) | G · Arjun | ⏳ next (Claude) | `glasses/app-android/` |
-| D6 | End-to-end vignette: `./edith up --headless …` passes | B · Arjun | ⏳ after D3–D5 | `tests/e2e/` |
+| D6 | End-to-end vignette: `./edith up --headless …` passes | B · Arjun | 🟡 Claude building: full run works, 15 of 19 scenario checks pass (deer detection chain); live presenter mode `./edith up --demo` ready | `tools/edith_tools/supervisor/`, `tests/e2e/` |
 | D13b | Full self-test T5–T18 | G · Arjun | ⏳ after D12 | `glasses/selftest/` |
 | D9, D10b, D14, D16, D19 | P1: goal-2 bench, noise bake-off, TFLite export, placement bench, cost model | various | not started | — |
 | D15 | PX4 SIH runs | D · Simon | waiting for approval and a team laptop | `tools/install_px4.sh` |
@@ -65,7 +65,7 @@ uv sync --all-extras
 ./edith glasses dist --selftest               # needs the Android SDK + RayNeo SDK zip
 ```
 
-`./edith up` (the full companion) returns "not implemented yet" until D3a and D6 land.
+`./edith up --headless --scenario scenarios/demo_vignette.yaml --assets mock --detector gt --speed 4` runs the voice-tasking path end to end (scout, overwatch, jam → RTL, rejected "attack", triple-tap all-hold); alerts and the pass/fail expect checks land with D6.
 
 ## Waiting on people, not code
 
