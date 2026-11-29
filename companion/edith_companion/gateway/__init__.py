@@ -19,6 +19,10 @@ WS rules:
 - `sys.ping` 1 Hz both ways; pongs echo `t0_ms` and add `t1_ms`/`t2_ms`. RTT only.
 - `hud.state` on change at ≤10 Hz plus a 2 Hz heartbeat (wall clock: glasses rates are wall).
 - Binary frames use `edith_common.binframe`; `audio.up` is forwarded only inside a PTT window.
+  Downlink `video.*` frames go only to sessions that render video (`glasses`, `emulator`), are
+  coalesced to the latest frame per stream and are sent last: control and text frames first
+  (FIFO), then the latest `hud.state`, then video (runtime review R2-4), so a slow link drops
+  video frames and never freezes the HUD.
 - Liveness (review RUN-2, SAF-4): every session has its own writer task and a bounded send queue
   (`hud.state` is coalesced to the latest one), so one client that stops reading never delays
   another client, the HUD loop or a broadcast. A send that takes longer than
@@ -86,6 +90,7 @@ CLOSE_REFUSED_ROLE = 4403
 CLOSE_SLOW = 4408
 CLOSE_REPLACED = 4409
 REPLACED_ROLES = ("glasses", "emulator")   # a reconnect of the same device replaces it (L33)
+VIDEO_ROLES = ("glasses", "emulator")      # sessions that draw the inset video
 PROTO = [1]
 PTT_DOWN = {"ptt_down": "ptt", "bt_ptt_down": "bt_ptt"}
 PTT_UP = {"ptt_up": "ptt", "bt_ptt_up": "bt_ptt"}
@@ -110,6 +115,7 @@ class Session:
     hud_sent: int = 0
     outq: deque = field(default_factory=deque)           # str | bytes frames, in order
     hud_raw: str | None = None                           # latest hud.state, not yet sent
+    video: dict[str, bytes] = field(default_factory=dict)  # latest frame per video stream
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     writer: asyncio.Task | None = None
     dead: bool = False
@@ -225,10 +231,12 @@ class Gateway:
                 s.wake.clear()
                 while not s.dead:
                     hud = False
-                    if s.outq:
+                    if s.outq:                       # control/text: first, in order
                         frame = s.outq.popleft()
-                    elif s.hud_raw is not None:
+                    elif s.hud_raw is not None:      # then the latest HUD
                         frame, s.hud_raw, hud = s.hud_raw, None, True
+                    elif s.video:                    # video last, oldest stream first
+                        frame = s.video.pop(next(iter(s.video)))
                     else:
                         break
                     send = s.ws.send_bytes if isinstance(frame, bytes) else s.ws.send_str
@@ -247,6 +255,7 @@ class Gateway:
             return
         s.dead = True
         s.outq.clear()
+        s.video.clear()
         self.stats["slow_closed"] += 1
         log.warning("closing session %s (%s): %s", s.session_id, s.role, why)
         self.bus.publish("gateway.slow_client", {"session_id": s.session_id, "role": s.role,
@@ -294,8 +303,14 @@ class Gateway:
 
     async def send_binary(self, header: dict, payload: bytes) -> None:
         frame = binframe.pack(header, payload)
+        stream = str(header.get("stream", ""))
         for s in list(self.sessions.values()):
-            self._enqueue(s, frame)
+            if not stream.startswith("video."):
+                self._enqueue(s, frame)
+            elif s.role in VIDEO_ROLES and not (s.dead or s.ws.closed):
+                s.video.pop(stream, None)            # coalesce: only the latest frame
+                s.video[stream] = frame
+                s.wake.set()
 
     def hud_state(self):
         return self.projector.project(self.world, self.clock.now_ms(), next(self._hud_seq))

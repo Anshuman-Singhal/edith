@@ -286,3 +286,71 @@ def test_a_reconnect_of_the_same_device_closes_the_replaced_session(tmp_path):
             await gw.stop()
 
     run(go())
+
+
+# ------------------------------------------------------------------ runtime R2-4
+class _SlowWs:
+    """A WebSocket on a ~20 KiB/s link: every send takes len/20 KiB seconds."""
+
+    closed = False
+
+    def __init__(self):
+        self.sent: list[str | bytes] = []
+
+    async def _wire(self, frame):
+        await asyncio.sleep(len(frame) / 20_480)
+        self.sent.append(frame)
+
+    send_str = send_bytes = _wire
+
+
+def test_video_never_starves_hud_state_on_a_slow_link(tmp_path):
+    """`video.down` at 10 fps × 6.6 KiB on a 20 KiB/s link: hud.state keeps flowing (≥2 Hz
+    target, checked with a wide margin), video is coalesced, the session is never killed."""
+    from edith_companion.gateway import Session
+
+    cfg, _bus, _w, gw = _gw(tmp_path, token="tok-" + "b" * 20)
+
+    async def go():
+        ws = _SlowWs()
+        s = Session("s1", "glasses", ws, None)
+        gw.sessions["s1"] = s
+        s.writer = asyncio.create_task(gw._writer(s))
+        jpg = bytes(6_600)
+        t0 = time.monotonic()
+        i = 0
+        while time.monotonic() - t0 < 2.0:
+            await gw.send_binary({"stream": "video.down/drone1", "seq": i, "ts_ms": 0,
+                                  "codec": "jpeg"}, jpg)
+            if i % 5 == 0:
+                await gw.push_hud()                       # the 2 Hz heartbeat
+            i += 1
+            await asyncio.sleep(0.1)
+        await asyncio.sleep(0.4)
+        s.writer.cancel()
+        return ws, s, i
+
+    ws, s, n_video = asyncio.run(go())
+    huds = [f for f in ws.sent if isinstance(f, str)]
+    vids = [f for f in ws.sent if isinstance(f, bytes)]
+    assert len(huds) >= 3, (len(huds), len(vids))         # every heartbeat got out (4 sent)
+    assert len(vids) < n_video and not s.dead and not s.outq
+    assert gw.stats["slow_closed"] == 0
+
+
+def test_video_goes_only_to_sessions_that_draw_it(tmp_path):
+    from edith_companion.gateway import Session
+
+    _cfg, _bus, _w, gw = _gw(tmp_path, token="tok-" + "c" * 20)
+
+    async def go():
+        for sid, role in (("a", "glasses"), ("b", "fake")):
+            gw.sessions[sid] = Session(sid, role, _SlowWs(), None)
+        await gw.send_binary({"stream": "video.down/drone1", "seq": 0, "ts_ms": 0,
+                              "codec": "jpeg"}, b"x")
+        await gw.send_binary({"stream": "video.down/drone1", "seq": 1, "ts_ms": 0,
+                              "codec": "jpeg"}, b"y")
+        return gw.sessions
+
+    ss = asyncio.run(go())
+    assert list(ss["a"].video) == ["video.down/drone1"] and not ss["b"].video
