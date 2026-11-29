@@ -11,7 +11,16 @@ uv run pytest companion/tests/gateway companion/tests/assets companion/tests/tes
 ./edith up --headless --speed 4 --dry-run               # prints the process plan
 ./edith up --headless --speed 4 --n-assets 2 --duration 20
 curl -s localhost:7401/healthz                          # while it runs
+# 4. the headless vignette (D6 in progress): FakeGlasses says/confirms over the real WS,
+#    SafetyCore dispatches, Mock flies, linkshaper jams D2, triple-tap holds both (~95 s wall)
+./edith up --headless --scenario scenarios/demo_vignette.yaml --assets mock --detector gt --speed 4
+jq -c 'select(.kind|test("safety.proposal.transition|safety.safety_stop|asset.mode|asset.link"))' runs/<ts>/events.jsonl
 ```
+
+D6 status: scout → AUTO.MISSION, overwatch → POSCTL.ORBIT, orb2 → expired (0 MOTION),
+jam → D2 `lost` at ~20 s and AUTO.RTL after the 5 s hold, "attack" → REJECTED, triple-tap →
+ALL HOLD. Not yet: perception alerts (needs D7 simd FrameMeta/FrameTruth for gt_detector), TAK
+router-flush and teammate expects (teammate sim not started), and the expect evaluator.
 
 Module map: `gateway` (WS :7400 `/v1/ws`, HTTP :7401), `bus` (pub/sub), `eventlog`
 (`runs/<ts>/events.jsonl`), `world` (model + `MinimalHudProjector`), `config`, `assets`
