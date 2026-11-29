@@ -259,12 +259,13 @@ def test_final_reaches_the_safety_sink_before_a_stalled_emit():
 
 @pytest.mark.parametrize("reason", ["second_pointer", "slide", "cancel", "wear", "pause",
                                     "redown", "early_up", "link", "key_lost", "unknown"])
-def test_aborted_press_gives_no_final(reason):
-    """GLS-2: `voice.session.stop` with a cancel reason discards the press, even after the up."""
-    seen: list[str] = []
+def test_aborted_press_final_is_marked_aborted(reason):
+    """GLS-2/L32: a `voice.session.stop` with a cancel reason finalizes the press at once and
+    marks it `aborted` (the sink then applies only a stop), even with a trailing ptt_up."""
+    seen = []
 
     async def go():
-        svc, rec = make([["confirm"]], on_final=lambda r: seen.append(r.text))
+        svc, rec = make([["confirm"]], on_final=seen.append)
         await svc.on_session_start(VoiceSessionStart(session_id="s", trigger="ptt"))
         for i in range(5):
             await svc.on_audio(frame(i))
@@ -276,13 +277,15 @@ def test_aborted_press_gives_no_final(reason):
         return rec, svc
 
     rec, svc = asyncio.run(go())
-    assert rec.of("voice.final") == [] and seen == []
-    assert svc.stats["aborted"] == 1
+    assert [(r.text, r.aborted) for r in seen] == [("confirm", True)]
+    assert len(rec.of("voice.final")) == 1 and svc.stats["aborted"] == 1
 
 
-def test_abort_after_up_still_discards():
+def test_abort_after_up_still_marks_aborted():
+    seen = []
+
     async def go():
-        svc, rec = make([["confirm"]], tail_ms=150)
+        svc, rec = make([["confirm"]], tail_ms=150, on_final=seen.append)
         await svc.on_session_start(VoiceSessionStart(session_id="s", trigger="ptt"))
         await svc.on_audio(frame(0))
         await svc.on_press_end()
@@ -290,6 +293,56 @@ def test_abort_after_up_still_discards():
                                                    reason="second_pointer"))
         await asyncio.sleep(0.3)
         await svc.close()
-        return rec
 
-    assert asyncio.run(go()).of("voice.final") == []
+    asyncio.run(go())
+    assert [r.aborted for r in seen] == [True]
+
+
+def test_abort_open_finalizes_open_presses_as_aborted():
+    """The glasses session dropped mid-press: the press still reaches the sink, stop-only."""
+    seen = []
+
+    async def go():
+        svc, rec = make([["abort abort"]], on_final=seen.append)
+        await svc.on_session_start(VoiceSessionStart(session_id="s", trigger="ptt"))
+        for i in range(5):
+            await svc.on_audio(frame(i))
+        svc.abort_open()
+        await svc.drain(2)
+        await svc.close()
+
+    asyncio.run(go())
+    assert [(r.text, r.aborted) for r in seen] == [("abort abort", True)]
+
+
+@pytest.mark.parametrize("reason", ["up", "second_pointer", "slide", "cancel", "wear"])
+@pytest.mark.parametrize("text,stops", [("abort abort", 1), ("confirm", 0),
+                                        ("drone one return to base", 0)])
+def test_safety_sink_on_an_aborted_press_stops_but_never_confirms(reason, text, stops):
+    """R2-2 (L32): a spoken STOP in an aborted press still stops; a confirm or a command from
+    it never applies (`scratchpad/review/safety/r2/abort_stop.py`)."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "safety"))
+    from _c_safety import Harness
+
+    h = Harness()
+    pid = h.open_card("drone1", "orbit")
+
+    async def go():
+        svc, _rec = make([[text]], on_final=safety_sink(h.core))
+        await svc.on_session_start(VoiceSessionStart(session_id="s", trigger="ptt"))
+        for i in range(10):
+            await svc.on_audio(frame(i))
+        await svc.on_session_stop(VoiceSessionStop(session_id="s", trigger="ptt", reason=reason))
+        await svc.on_press_end()
+        await asyncio.sleep(0.3)
+        await svc.close()
+
+    asyncio.run(go())
+    want = stops if reason != "up" else int(text == "abort abort")
+    assert len(h.events("safety_stop")) == want
+    assert h.events("confirmation") == []
+    if text != "abort abort":
+        assert h.state(pid) == "await_confirm"

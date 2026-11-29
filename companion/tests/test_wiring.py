@@ -258,3 +258,115 @@ def test_asr_load_failure_is_reported(tmp_path, monkeypatch):
     run(go())
     assert "onnxruntime is broken" in seen[0]["reason"]
     assert comp.world.toast["text"] == "VOICE DOWN · USE TOUCH"
+
+
+def test_stops_from_any_session_promotion_and_replacement(tmp_path):
+    """R2-1 / L33 (`scratchpad/review/safety/r2/latency.py`): the original glasses keep their
+    stops while a newer session is active; a confirm or command from them never applies; when
+    the newer (active) one closes the original is promoted, not left disconnected."""
+    pytest.importorskip("edith_sim.mock.vehicle")
+
+    async def go():
+        async with Rig(tmp_path) as r:
+            stops = []
+            r.comp.bus.subscribe("safety.safety_stop", lambda _t, m: stops.append(m))
+            ad = r.comp.adapters["drone1"]
+            fg = await r.glasses()
+            s1 = r.core.active_session
+            await _until(lambda: "drone1" in r.comp.world.assets and ad.home is not None, 10,
+                         "drone1 telemetry + home")
+            pid = await r.card(fg, "drone one scout nai one")
+            await asyncio.sleep(0.2)
+            fg.say("confirm")
+            await fg.flush()
+            await _until(lambda: r.core.proposals[pid].state == "dispatched", 5, "dispatch")
+            await _until(lambda: not r.comp.world.assets["drone1"].landed, 20, "airborne")
+            fg2 = await r.glasses()                                # a 2nd client: active
+            s2 = r.core.active_session
+            assert s2 != s1
+            n = len(r.out)
+            fg.touch("triple_tap")                                 # from the non-active s1
+            await fg.flush()
+            await _until(lambda: len(stops) == 1, 3, "triple-tap stop from s1")
+            await _until(lambda: any(x["cls"] == "SAFE" for x in r.out[n:]), 3, "hold on wire")
+            fg.say("abort abort")                                  # spoken (text) stop from s1
+            await fg.flush()
+            await _until(lambda: len(stops) == 2, 3, "voice stop from s1")
+            pid2 = await r.card(fg2, "drone one orbit nai two")
+            await asyncio.sleep(0.2)
+            fg.say("confirm")                                      # never from s1
+            await fg.flush()
+            fg.say("drone one return to base")
+            await fg.flush()
+            await asyncio.sleep(0.3)
+            assert r.core.proposals[pid2].state == "await_confirm" and r.core.live.id == pid2
+            await fg2.close()                                      # the active one closes
+            await _until(lambda: r.core.active_session == s1, 3, "s1 promoted")
+            assert r.core.connected
+            assert r.core.proposals[pid2].state == "invalidated"   # I4
+            pid3 = await r.card(fg, "drone one orbit nai two")
+            await asyncio.sleep(0.2)
+            fg.say("confirm")
+            await fg.flush()
+            await _until(lambda: r.core.proposals[pid3].state == "dispatched", 5, "s1 confirms")
+            await fg.close()
+            await _until(lambda: not r.core.connected, 3, "I4")
+            assert not r.comp.safety.monitor.violations
+
+    run(go(), 60)
+
+
+def test_audio_stop_from_an_aborted_press_on_a_non_active_session(tmp_path, monkeypatch):
+    """R2-1 + R2-2 on the shipped voice path: per-session VoiceService → safety_sink. An
+    aborted press on a non-active session still stops; its confirm never applies."""
+    from edith_common import binframe
+    from edith_companion.voice import asr, models
+
+    scripts = [["abort abort"], ["confirm"]]
+    monkeypatch.setattr(models, "missing", lambda name: None)
+    monkeypatch.setattr(asr.LazyEngine, "moonshine", classmethod(
+        lambda cls: cls(lambda: asr.ScriptedEngine(scripts, words_every_ms=20),
+                        name="scripted", profile="written")))
+    monkeypatch.setenv("EDITH_ASR", "auto")
+    cfg = CompanionConfig(ws_port=0, http_port=0, run_dir=tmp_path, perception=False,
+                          tak="off", hud="real", token="t-" + "x" * 20)
+    comp = Companion(cfg, clock=ScaledClock(time.time_ns(), 1.0))
+    stops, finals, ignored = [], [], []
+    comp.bus.subscribe("safety.safety_stop", lambda _t, m: stops.append(m))
+    comp.bus.subscribe("voice.final", lambda _t, m: finals.append(m))
+    comp.bus.subscribe("voice.ignored", lambda _t, m: ignored.append(m))
+
+    async def press(fg, vs, reason, seq0):
+        fg.enqueue("input.event", {"kind": "ptt_down", "gesture_seq": seq0, "pointer_count": 1,
+                                   "held_ms": 300, "ctx": {}})
+        fg.enqueue("voice.session.start", {"session_id": vs, "trigger": "ptt"})
+        await fg.flush()
+        for i in range(10):
+            await fg.send_binary(binframe.pack(
+                {"stream": "audio.up", "seq": i, "ts_ms": 1, "codec": "pcm_s16le", "sr": 16000,
+                 "ch": 1, "preroll": i < 3}, bytes(640)))
+        fg.enqueue("voice.session.stop", {"session_id": vs, "trigger": "ptt", "reason": reason})
+        fg.enqueue("input.event", {"kind": "ptt_up", "gesture_seq": seq0 + 1,
+                                   "pointer_count": 2})
+        await fg.flush()
+
+    async def go():
+        await comp.start()
+        try:
+            fg1 = FakeGlasses(comp.gateway.ws_url, cfg.token, clock=comp.clock)
+            await fg1.connect(3.0)
+            fg2 = FakeGlasses(comp.gateway.ws_url, cfg.token, clock=comp.clock)
+            await fg2.connect(3.0)
+            await press(fg1, "vs-a", "second_pointer", 100)     # non-active + aborted
+            await _until(lambda: len(stops) == 1, 5, "stop from the aborted non-active press")
+            await press(fg1, "vs-b", "second_pointer", 200)     # "confirm": dropped
+            await _until(lambda: len(finals) == 2, 5, "second final")
+            await asyncio.sleep(0.1)
+            assert len(stops) == 1 and ignored and ignored[-1]["kind"] != "safety_stop"
+            assert finals[0]["aborted"] and not finals[0]["active"]
+            await fg1.close()
+            await fg2.close()
+        finally:
+            await comp.stop()
+
+    run(go())

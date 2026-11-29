@@ -6,6 +6,12 @@ WS rules:
   `{role: companion, proto: [1]}` followed at once by a `hud.state` snapshot.
 - With `allow_text_injection` (set by the supervisor only with `--headless`, C87) a hello whose
   role is `glasses` or `emulator` is refused (close code 4403).
+- Sessions (L33): every authenticated session is a glasses session; the newest one is the active
+  one (the safety core owns that, `SafetyCore.active_session`). A new `glasses` or `emulator`
+  session closes the older session of the same role (close code 4409 "replaced"): that is the
+  same device reconnecting, and its half-open socket must not stay a silent HUD. `fake`
+  (scripted and dev clients) sessions are never replaced, so a dev tool next to a run never
+  kills the run's FakeGlasses.
 - `voice.text` is accepted only with `allow_text_injection` and only inside that session's PTT
   window (`ptt_down`/`bt_ptt_down` .. the matching `ptt_up`/`bt_ptt_up`; temple and BT windows
   are tracked separately, SAF-17); it becomes the session final (`voice.final`, `engine: text`,
@@ -64,6 +70,7 @@ from edith_companion.world import HudProjectorPort, MinimalHudProjector, World
 from . import auth
 
 __all__ = ["Gateway", "Session", "CLOSE_AUTH", "CLOSE_REFUSED_ROLE", "CLOSE_PROTO", "CLOSE_SLOW",
+           "CLOSE_REPLACED",
            "HEARTBEAT_S", "SEND_TIMEOUT_S", "SEND_QUEUE_MAX", "TOUCH_MAX_MS"]
 
 log = logging.getLogger("edith.gateway")
@@ -72,6 +79,8 @@ CLOSE_PROTO = 4400
 CLOSE_AUTH = 4401
 CLOSE_REFUSED_ROLE = 4403
 CLOSE_SLOW = 4408
+CLOSE_REPLACED = 4409
+REPLACED_ROLES = ("glasses", "emulator")   # a reconnect of the same device replaces it (L33)
 PROTO = [1]
 PTT_DOWN = {"ptt_down": "ptt", "bt_ptt_down": "bt_ptt"}
 PTT_UP = {"ptt_up": "ptt", "bt_ptt_up": "bt_ptt"}
@@ -125,6 +134,7 @@ class Gateway:
         self.sessions: dict[str, Session] = {}
         self._runners: list[web.AppRunner] = []
         self._tasks: list[asyncio.Task] = []
+        self._closing: set[asyncio.Task] = set()
         self._dirty = asyncio.Event()
         self._hud_seq = itertools.count()
         self._last_hud_wall = 0.0
@@ -175,6 +185,9 @@ class Gateway:
                 await t
         for s in list(self.sessions.values()):
             await self._close(s, 1001, "companion stopping")
+        for t in list(self._closing):
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await t
         for r in self._runners:
             with contextlib.suppress(Exception):
                 await r.cleanup()
@@ -237,6 +250,19 @@ class Gateway:
         if tr is not None:
             tr.abort()
 
+    def _replace(self, old: Session, new: Session) -> None:
+        """`old` is the same device's previous session (L33): close it (4409). Its inputs keep
+        arriving until the close completes; they can only stop (it is not the active one)."""
+        old.dead = True
+        old.outq.clear()
+        log.info("session %s (%s) replaced by %s", old.session_id, old.role, new.session_id)
+        self.bus.publish("gateway.replaced", {"session_id": old.session_id, "role": old.role,
+                                              "by": new.session_id})
+        t = asyncio.get_running_loop().create_task(
+            self._close(old, CLOSE_REPLACED, f"replaced by {new.session_id}"))
+        self._closing.add(t)
+        t.add_done_callback(self._closing.discard)
+
     async def _close(self, s: Session, code: int, why: str) -> None:
         if s.writer is not None:
             s.writer.cancel()
@@ -249,6 +275,12 @@ class Gateway:
 
     async def _send(self, s: Session, type_: str, body) -> None:
         self._enqueue(s, self._env(type_, body))
+
+    async def send_to(self, session_id: str, type_: str, body) -> None:
+        """One message to one session (a no-op once it has gone)."""
+        s = self.sessions.get(session_id)
+        if s is not None:
+            self._enqueue(s, self._env(type_, body))
 
     async def broadcast(self, type_: str, body) -> None:
         raw = self._env(type_, body)
@@ -311,6 +343,10 @@ class Gateway:
         session.writer = asyncio.create_task(self._writer(session),
                                              name=f"gateway.tx.{session.session_id}")
         self.sessions[session.session_id] = session
+        if session.role in REPLACED_ROLES:
+            for old in [x for x in self.sessions.values()
+                        if x is not session and x.role == session.role and not x.dead]:
+                self._replace(old, session)
         self.bus.publish("session.open", {"session_id": session.session_id,
                                           "role": session.role})
         try:
@@ -433,7 +469,8 @@ class Gateway:
         if stream == "audio.up" and not s.ptt_open:
             return  # audio only inside a PTT window
         self.bus.publish(f"glasses.binary.{stream}", {"session_id": s.session_id,
-                                                      "header": hdr, "payload": payload})
+                                                      "role": s.role, "header": hdr,
+                                                      "payload": payload})
 
     # ------------------------------------------------------------------ HTTP
     async def _healthz(self, request: web.Request) -> web.Response:

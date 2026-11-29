@@ -153,8 +153,8 @@ class SafetyCore:
         self._stop_seq: dict[str, int] = {}
         self.displayed_alert: str | None = None
         self.pinned_alert: str | None = None
-        self._tap_count: dict[int, int] = {}
-        self._stopped_seqs: set[int] = set()
+        self._tap_count: dict[tuple[str, int], int] = {}      # (session, gesture_seq) -> taps
+        self._stopped_seqs: set[tuple[str, int]] = set()
         self._pending_double: tuple[int, int] | None = None     # (gesture_seq, due_ms)
         self._pending_dismiss: tuple[str, int] | None = None    # (alert_id, due_ms)
         # The card after it stops being confirmable (RUN-7): [pid, hud state, since_ms]
@@ -276,8 +276,9 @@ class SafetyCore:
 
     # ------------------------------------------------------------------ glasses session
     def on_glasses_connect(self, session_id: str | None = None) -> None:
-        """A glasses session opened: it becomes the active one (a reconnect replaces the old
-        session, whose card dies with it, I4)."""
+        """A glasses session opened (or was promoted): it becomes the active one, the single
+        source of truth for which session may confirm or command (SAF-5, L33). The previous
+        session's card dies with it (I4). Stops come from any session (`on_input`, L33)."""
         self._poll()
         if self.connected:
             self._drop_glasses("glasses session replaced")
@@ -349,11 +350,19 @@ class SafetyCore:
             self._transition(p, "invalidated", f"warning {alert_id or ''}".strip())
 
     # ------------------------------------------------------------------ inputs
+    def is_active(self, session_id: str | None) -> bool:
+        """`None` (in-process callers and tests) means the active session."""
+        return session_id is None or session_id == self.active_session
+
     def on_input(self, ev: InputEvent, t_recv_ms: int | None = None,
-                 rtt_ms: float | None = None) -> None:
+                 rtt_ms: float | None = None, *, session_id: str | None = None) -> None:
+        """A glasses input. Taps count from every authenticated glasses session, so a triple
+        tap stops from any of them (L33, L1); everything else only from the active session."""
         k = ev.kind
         if k in TAPS:
-            self._on_tap(ev)
+            self._on_tap(ev, session_id)
+            return
+        if not self.is_active(session_id):
             return
         self._poll()
         now = self._now() if t_recv_ms is None else int(t_recv_ms)
@@ -391,27 +400,27 @@ class SafetyCore:
             intent, pr.pending_confirm = pr.pending_confirm, None
             self._try_confirm(pr, intent)
 
-    def _on_tap(self, ev: InputEvent) -> None:
-        seq = ev.gesture_seq
-        n = self._tap_count.get(seq, 0)
+    def _on_tap(self, ev: InputEvent, session_id: str | None = None) -> None:
+        key = (session_id or "", ev.gesture_seq)     # gesture_seq is per glasses session
+        n = self._tap_count.get(key, 0)
         n = max(n + 1 if ev.kind == "tap" else n, 2 if ev.kind == "double_tap" else 0,
                 3 if ev.kind == "triple_tap" else 0)
-        self._tap_count[seq] = n
+        self._tap_count[key] = n
         if len(self._tap_count) > 32:
-            for s in sorted(self._tap_count)[:-16]:
+            for s in list(self._tap_count)[:-16]:            # insertion order: oldest first
                 self._tap_count.pop(s, None)
         if n >= 3:                               # STOP first: it never waits on timers (SAF-2)
             self._pending_double = None          # double-tap dropped (C47)
-            if seq not in self._stopped_seqs:
-                self._stopped_seqs.add(seq)
+            if key not in self._stopped_seqs:
+                self._stopped_seqs.add(key)
                 if len(self._stopped_seqs) > 64:
                     self._stopped_seqs = set(sorted(self._stopped_seqs)[-32:])
                 self.stop("all", "temple")
             self._poll()
             return
         self._poll()
-        if ev.kind == "double_tap" and self.connected:
-            self._pending_double = (seq, self._now() + self.cfg.double_tap_hold_ms)
+        if ev.kind == "double_tap" and self.connected and self.is_active(session_id):
+            self._pending_double = (ev.gesture_seq, self._now() + self.cfg.double_tap_hold_ms)
 
     def _do_double_tap(self) -> None:
         p = self.live

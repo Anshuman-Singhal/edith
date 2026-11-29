@@ -248,3 +248,41 @@ def test_bt_ptt_window_survives_a_temple_ptt_up(tmp_path):
 
     run(go())
     assert [f["text"] for f in finals] == ["drone one return"]
+
+
+# ------------------------------------------------------------------ R2-1 / L33
+def test_a_reconnect_of_the_same_device_closes_the_replaced_session(tmp_path):
+    """A new `glasses` session closes the older `glasses` one (4409 replaced), so it never sits
+    as a silent HUD; a `fake` client next to it is never replaced."""
+    from edith_companion.gateway import CLOSE_REPLACED
+
+    cfg, bus, _w, gw = _gw(tmp_path, token="tok-" + "a" * 20)
+    opened, closed, replaced = [], [], []
+    bus.subscribe("session.open", lambda _t, m: opened.append(m))
+    bus.subscribe("session.closed", lambda _t, m: closed.append(m))
+    bus.subscribe("gateway.replaced", lambda _t, m: replaced.append(m))
+
+    async def go():
+        await gw.start()
+        old = FakeGlasses(gw.ws_url, cfg.token, role="glasses")
+        await old.connect(3.0)
+        dev = FakeGlasses(gw.ws_url, cfg.token)                    # role fake
+        await dev.connect(3.0)
+        new = FakeGlasses(gw.ws_url, cfg.token, role="glasses")
+        await new.connect(3.0)
+        t0 = time.monotonic()
+        while not old.closed and time.monotonic() - t0 < 3:
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.2)
+        try:
+            assert old.closed and old.close_code == CLOSE_REPLACED
+            assert not dev.closed and not new.closed
+            assert [m["session_id"] for m in closed] == [opened[0]["session_id"]]
+            assert replaced[0]["by"] == opened[2]["session_id"]
+            assert sorted(s.role for s in gw.sessions.values()) == ["fake", "glasses"]
+        finally:
+            await dev.close()
+            await new.close()
+            await gw.stop()
+
+    run(go())

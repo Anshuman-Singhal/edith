@@ -334,3 +334,68 @@ def test_new_card_and_stop_replace_a_settled_card():
     assert _hud_state(h) is None
     h.open_card("drone2", "goto", shown=False)
     assert _hud_state(h) == "lockout"
+
+
+# ------------------------------------------------------------------ R2-1 / L33
+def _ev(kind, seq, **kw):
+    from edith_common.models import InputEvent
+
+    return InputEvent(kind=kind, gesture_seq=seq, pointer_count=1, **kw)
+
+
+def test_triple_tap_stops_from_a_connected_non_active_session():
+    """L33: s1 open, s2 open (active): s1's triple tap still stops; its other inputs do not
+    reach the card."""
+    h = Harness()
+    h.core.on_glasses_connect("s1")
+    h.core.on_glasses_connect("s2")
+    pid = h.open_card()
+    h.core.on_input(_ev("double_tap", 1), session_id="s1")      # cancel: active only
+    h.advance(500)
+    assert h.state(pid) == "await_confirm"
+    h.core.on_input(_ev("triple_tap", 2), session_id="s1")
+    assert len(stops(h)) == 1 and stops(h)[0].source == "temple"
+
+
+def test_taps_count_per_session_and_never_sum_across_sessions():
+    h = Harness()
+    h.core.on_glasses_connect("s1")
+    h.core.on_glasses_connect("s2")
+    for sid in ("s1", "s1", "s2"):                               # same gesture_seq 5
+        h.core.on_input(_ev("tap", 5), session_id=sid)
+    assert stops(h) == []
+    h.core.on_input(_ev("tap", 5), session_id="s1")              # s1's third tap
+    assert len(stops(h)) == 1
+
+
+def test_a_non_active_session_never_opens_a_press_or_confirms():
+    from edith_common.models import VoiceSessionStart
+
+    h = Harness()
+    h.core.on_glasses_connect("s1")
+    h.core.on_glasses_connect("s2")
+    pid = h.open_card()
+    h.core.on_input(_ev("ptt_down", 9, held_ms=300, ctx={"proposal_id": pid}), session_id="s1")
+    assert h.core._open == {}
+    h.core.on_input(_ev("two_finger_hold", 10, duration_ms=1500, ctx={"proposal_id": pid}),
+                    session_id="s1")
+    assert h.state(pid) == "await_confirm"
+    # the active session's own press is untouched by s1
+    h.core.on_input(_ev("ptt_down", 11, held_ms=300, ctx={"proposal_id": pid}), session_id="s2")
+    h.core.on_voice_session(VoiceSessionStart(session_id="vs-2", trigger="ptt"))
+    h.core.on_input(_ev("ptt_up", 9), session_id="s1")           # s1's release: ignored
+    assert h.core._open["ptt"].end_recv_ms is None
+
+
+def test_promoted_session_becomes_active_and_the_card_dies():
+    h = Harness()
+    h.core.on_glasses_connect("s1")
+    h.core.on_glasses_connect("s2")
+    pid = h.open_card()
+    h.core.on_glasses_disconnect("s2")                            # active closes
+    h.core.on_glasses_connect("s1")                               # the wiring promotes s1
+    assert h.core.connected and h.core.active_session == "s1"
+    assert h.state(pid) == "invalidated"                          # I4
+    pid2 = h.open_card()
+    h.confirm()
+    assert h.state(pid2) == "dispatched"
