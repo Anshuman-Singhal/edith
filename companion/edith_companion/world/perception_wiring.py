@@ -141,8 +141,7 @@ class PerceptionLoop:
                 last_self = now
                 op = self.c.world.operator
                 self.p.on_teammate({"uid": "self", "pos": {"lat": op.lat, "lon": op.lon},
-                                    "course_deg": 0.0, "speed_mps": 0.0, "ts_ms": now},
-                                   is_self=True)
+                                    "course_deg": 0.0, "speed_mps": 0.0, "ts_ms": now})
             for aid in self.fs:
                 try:
                     self._poll(aid, now)

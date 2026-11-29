@@ -30,7 +30,6 @@ class FusedTrack:
     det_ids: list[str] = field(default_factory=list)
     conf: float = 0.0
     hits: int = 0
-    last_meas: object | None = None
 
     @property
     def confirmed(self) -> bool:
@@ -39,6 +38,10 @@ class FusedTrack:
     @property
     def ce_m(self) -> float:
         return ce90_from_cov(self.P[:2, :2])
+
+
+def _seniority(f: FusedTrack) -> tuple:
+    return (f.confirmed_ms is None, f.confirmed_ms or 0, f.track_id)
 
 
 class Fusion:
@@ -116,10 +119,8 @@ class Fusion:
                 ft.source_assets.append(a)
         if ft.confirmed_ms is None and any(m.confirmed for m in mem):
             ft.confirmed_ms = t_ms
-        newest = max(mem, key=lambda m: m.last_ms)
         ft.conf = max(m.conf for m in mem)
         ft.hits = max(m.hits for m in mem)
-        ft.last_meas = newest.last_meas
         ids = []
         for m in mem:
             ids.extend(m.det_ids)
@@ -127,13 +128,17 @@ class Fusion:
         ft.det_ids = (ft.det_ids + [i for i in ids if i not in seen])[-32:]
 
     def _merge_pass(self, t_ms: int) -> None:
+        """Merge cross-feed fused tracks that now gate together. Each live track is refreshed
+        once up front and only the kept one after a merge, so the pair loop is cheap distance
+        checks (PER-4). The kept id is the earlier-confirmed one (then the lower id), so an
+        alert or MARK on it survives the merge (PER-12)."""
         live = [f for f in self.tracks.values() if not f.lost and f.members]
+        for f in live:
+            self._refresh(f, t_ms)
         for i, a in enumerate(live):
             for b in live[i + 1:]:
                 if a.lost or b.lost or a.cls != b.cls or set(a.members) & set(b.members):
                     continue
-                self._refresh(a, t_ms)
-                self._refresh(b, t_ms)
                 if abs(a.last_seen_ms - b.last_seen_ms) >= MAX_DT_MS:
                     continue
                 r = a.x[:2] - b.x[:2]
@@ -141,7 +146,7 @@ class Fusion:
                     continue
                 if float(r @ np.linalg.solve(a.P[:2, :2] + b.P[:2, :2], r)) >= GATE_D2:
                     continue
-                keep, drop = (a, b) if a.track_id < b.track_id else (b, a)
+                keep, drop = sorted((a, b), key=_seniority)
                 for asset, lt in drop.members.items():
                     keep.members[asset] = lt
                     self._map[(asset, lt.id)] = keep.track_id
@@ -150,6 +155,14 @@ class Fusion:
                 if drop.confirmed_ms is not None and (keep.confirmed_ms is None
                                                       or drop.confirmed_ms < keep.confirmed_ms):
                     keep.confirmed_ms = drop.confirmed_ms
+                self._refresh(keep, t_ms)
+
+    def prune(self, before_ms: int) -> list[int]:
+        """Forget lost fused tracks last seen before ``before_ms`` (PER-15); returns their ids."""
+        old = [k for k, f in self.tracks.items() if f.lost and f.last_seen_ms < before_ms]
+        for k in old:
+            del self.tracks[k]
+        return old
 
     def live(self) -> list[FusedTrack]:
         return [f for f in self.tracks.values() if not f.lost]

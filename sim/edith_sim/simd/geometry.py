@@ -12,6 +12,7 @@ import numpy as np
 from edith_common.camera import cam_R
 from edith_common.geo import Origin, lla_to_enu
 
+
 @dataclass(frozen=True)
 class Pose:
     """True vehicle pose sample. ``rel_alt_m`` = height above home (GLOBAL_POSITION_INT)."""
