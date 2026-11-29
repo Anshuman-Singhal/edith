@@ -25,7 +25,6 @@ from typing import Any
 
 import aiohttp
 import numpy as np
-
 from edith_common import binframe, envelope
 from edith_common.clock import ScaledClock
 from edith_common.ports import port

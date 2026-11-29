@@ -30,11 +30,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import ValidationError
-
 from edith_common import binframe
 from edith_common.clock import ScaledClock
 from edith_common.models import VoiceFinal, VoicePartial, VoiceSessionStart, VoiceSessionStop
+from pydantic import ValidationError
 
 from .asr import SR, AsrEngine, AsrResult, AsrSession
 

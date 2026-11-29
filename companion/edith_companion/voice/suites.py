@@ -198,27 +198,33 @@ def scenario_gazetteer(path: Path | None = None) -> list[dict]:
 def run_gazetteer(eng: MoonshineEngine | None = None, *, points: list[dict] | None = None,
                   voices=VOICES, conditions=(None, 10.0), template="drone one go to {}",
                   log=None) -> list[dict]:
-    """Every gazetteer name and alias, spoken in a command, through Moonshine + the written
-    normalizer/grammar: does the target resolve to that point?"""
-    from edith_companion.intent import Gazetteer, ParseContext, interpret
+    """Every gazetteer name and alias, spoken in a command, through Moonshine and the written
+    normalizer. `ok`: the point's `@slug` token survives the round trip (the name resolves);
+    `parse_ok`: the whole command also parses to that target (callsign/babble errors show here,
+    not as name failures)."""
+    from edith_companion.intent import Gazetteer, ParseContext, interpret, normalize
+    from edith_companion.intent.normalize import slugify
 
     eng = eng or MoonshineEngine()
     tts = synth.Tts()
     points = scenario_gazetteer() if points is None else points
-    ctx = ParseContext(gazetteer=Gazetteer(points))
+    gz = Gazetteer(points)
+    ctx = ParseContext(gazetteer=gz)
     rows = []
     for pt in points:
+        slug = "@" + slugify(pt["name"])
         for kind, phrase in [("name", pt["name"])] + [("alias", a) for a in pt.get("aliases", [])]:
             for v in voices:
                 clean = synth.pad(tts.say(template.format(phrase), v))
                 for snr in conditions:
                     r = eng.transcribe(synth.mix_snr(clean, snr, _seed("gaz", v, phrase, snr)))
+                    toks = normalize(r.text, eng.profile, gz).tokens
                     it = interpret(r.text, eng.profile, ctx, engine=eng.name)
                     tgt = it.parsed.target if it.result == "ok" else None
                     got = getattr(tgt, "name", None) if tgt is not None else None
                     row = {"point": pt["name"], "kind": kind, "phrase": phrase, "voice": v,
-                           "snr_db": snr, "asr": r.text, "result": it.result, "got": got,
-                           "ok": got == pt["name"]}
+                           "snr_db": snr, "asr": r.text, "ok": slug in toks,
+                           "parse_ok": got == pt["name"], "result": it.result}
                     rows.append(row)
                     if log:
                         log(row)

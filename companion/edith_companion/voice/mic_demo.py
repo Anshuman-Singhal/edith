@@ -78,6 +78,44 @@ def run_remote(url: str, token: str, pcm: np.ndarray) -> None:
     asyncio.run(go())
 
 
+def _capture(sd, sess) -> np.ndarray:
+    """Record until Enter; feed `sess` (if any) live. Returns the press audio."""
+    import threading
+
+    q: queue.Queue = queue.Queue()
+    stop = threading.Event()
+
+    def cb(indata, frames, t, status):  # noqa: ARG001 - sounddevice callback signature
+        q.put(indata[:, 0].copy())
+
+    def wait_enter():
+        try:
+            input("[talking] Enter to stop > ")
+        except (EOFError, KeyboardInterrupt):
+            pass
+        stop.set()
+
+    got: list[np.ndarray] = []
+
+    def take(blk):
+        got.append(blk)
+        if sess is not None and (p := sess.feed(blk)) is not None:
+            print(f"\r  partial: {p[-70:]:<70}", end="", flush=True)
+
+    with sd.InputStream(samplerate=SR, channels=1, dtype="float32", blocksize=FRAME_SAMPLES,
+                        callback=cb):
+        threading.Thread(target=wait_enter, daemon=True).start()
+        while not stop.is_set():
+            try:
+                take(q.get(timeout=0.05))
+            except queue.Empty:
+                continue
+        time.sleep(0.15)                              # the 150 ms tail (PLAN §3.2)
+    while not q.empty():
+        take(q.get_nowait())
+    return np.concatenate(got) if got else np.zeros(0, np.float32)
+
+
 def mic_loop(sd, eng: MoonshineEngine | None, url: str | None, token: str,
              save: Path | None) -> int:
     print("Push-to-talk: press Enter to start talking, Enter again to stop. Ctrl-C quits.")
@@ -87,43 +125,8 @@ def mic_loop(sd, eng: MoonshineEngine | None, url: str | None, token: str,
             input("\n[idle] Enter to talk > ")
         except (EOFError, KeyboardInterrupt):
             return 0
-        q: queue.Queue = queue.Queue()
-
-        def cb(indata, frames, t, status):  # noqa: ARG001 - sounddevice callback signature
-            q.put(indata[:, 0].copy())
-
-        stream = sd.InputStream(samplerate=SR, channels=1, dtype="float32",
-                                blocksize=FRAME_SAMPLES, callback=cb)
         sess = eng.open_session() if eng is not None else None
-        got: list[np.ndarray] = []
-        stop = {"v": False}
-
-        def wait_enter():
-            try:
-                input("[talking] Enter to stop > ")
-            except (EOFError, KeyboardInterrupt):
-                pass
-            stop["v"] = True
-
-        import threading
-
-        th = threading.Thread(target=wait_enter, daemon=True)
-        with stream:
-            th.start()
-            while not stop["v"]:
-                try:
-                    blk = q.get(timeout=0.05)
-                except queue.Empty:
-                    continue
-                got.append(blk)
-                if sess is not None and (p := sess.feed(blk)) is not None:
-                    print(f"\r  partial: {p[-70:]:<70}", end="", flush=True)
-            time.sleep(0.15)                          # the 150 ms tail (PLAN §3.2)
-            while not q.empty():
-                got.append(q.get_nowait())
-                if sess is not None:
-                    sess.feed(got[-1])
-        pcm = np.concatenate(got) if got else np.zeros(0, np.float32)
+        pcm = _capture(sd, sess)
         if save is not None:
             n += 1
             out = save.with_name(f"{save.stem}-{n:02d}{save.suffix or '.wav'}")
