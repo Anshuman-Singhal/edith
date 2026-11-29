@@ -96,6 +96,37 @@ class LinkTest {
         } finally { link.shutdown() }
     }
 
+    /** GLS-7: a refused hello (4401/4403) stops the reconnect loop and the reason is kept for the HUD. */
+    @Test fun authRefusalStopsReconnectingAndSaysWhy() {
+        class Refuser : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) { webSocket.close(4401, "bad token") }
+        }
+        repeat(5) { server.enqueue(MockResponse().withWebSocketUpgrade(Refuser())) }
+        server.start()
+        val s = session(AppConfig(ws = "ws://127.0.0.1:${server.port}/v1/ws", token = "wrong"), Clock(), FakeMic(), FakeTransport())
+        val link = CompanionLink(http, { s.cfg.ws }, { s.helloEnvelope() }, s, backoffMs = listOf(50))
+        s.transport = link
+        link.start()
+        try {
+            waitFor { link.refused != null }
+            Thread.sleep(600)                                          // many backoff periods
+            assertEquals(1, server.requestCount)
+            assertTrue(link.refused!!, link.refused!!.startsWith("4401"))
+            assertEquals("AUTH REFUSED · 4401 bad token", s.live(0, null, null).linkNote)
+            link.restart()                                             // re-provisioning tries again
+            waitFor { server.requestCount == 2 }
+        } finally { link.shutdown() }
+    }
+
+    /** GLS-7: backoff 250, 500, 1000, 2000 ms with ±25% jitter, never above 2 s; reset only by the companion's first frame. */
+    @Test fun backoffIsCappedAt2sWithJitter() {
+        val d = (0..6).map { CompanionLink.delayMs(listOf(250, 500, 1000, 2000), it, 0.5) }
+        assertEquals(listOf(250L, 500L, 1000L, 2000L, 2000L, 2000L, 2000L), d)
+        assertEquals(1500L, CompanionLink.delayMs(listOf(250, 500, 1000, 2000), 9, 0.0))
+        assertEquals(2000L, CompanionLink.delayMs(listOf(250, 500, 1000, 2000), 9, 1.0))
+        assertEquals(1250L, CompanionLink.delayMs(listOf(250, 500, 1000, 2000), 2, 1.0))
+    }
+
     @Test fun unprovisionedLinkNeverConnects() {
         val s = session(AppConfig(), Clock(), FakeMic(), FakeTransport())
         val link = CompanionLink(http, { s.cfg.ws }, { s.helloEnvelope() }, s, backoffMs = listOf(50))

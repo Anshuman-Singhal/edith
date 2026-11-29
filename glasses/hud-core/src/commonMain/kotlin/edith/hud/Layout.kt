@@ -23,6 +23,8 @@ enum class Region(val box: Box) {
     VOICE(Box(30, 432, 250, 458)),
     TRANSCRIPT(Box(260, 432, 610, 458)),
     HINT(Box(30, 432, 610, 458)),
+    /** Bring-up debug overlay only (`debug=true`); never in a golden state. */
+    DEBUG(Box(30, 232, 610, 326)),
 }
 
 object HudLayout {

@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -97,9 +98,9 @@ class HeadingFusionTest {
 class LatestFrameQueueTest {
     @Test fun keepsOnlyTheNewest() {
         val q = LatestFrameQueue<Int>()
-        assertNull(q.poll())
+        assertNull(q.take(0))
         q.offer(1); q.offer(2); q.offer(3)
-        assertEquals(3, q.poll()); assertNull(q.poll())
+        assertEquals(3, q.take(0)); assertNull(q.take(0))
         assertEquals(2L, q.dropped); assertEquals(3L, q.offered)
         val t = Thread { Thread.sleep(50); q.offer(9) }.apply { start() }
         assertEquals(9, q.take(2000)); t.join()
@@ -110,9 +111,9 @@ class LatestFrameQueueTest {
         val s = session()
         for (i in 1..3) s.onBinary(BinFrame.pack(buildJsonObject { put("stream", "video.down/drone1"); put("seq", i); put("ts_ms", 1); put("codec", "jpeg") }, byteArrayOf(i.toByte())))
         s.onBinary(BinFrame.pack(buildJsonObject { put("stream", "audio.down"); put("seq", 1); put("ts_ms", 1); put("codec", "pcm_s16le") }, byteArrayOf()))
-        val (h, p) = s.inset.poll()!!
+        val (h, p) = s.inset.take(0)!!
         assertEquals(3, p[0].toInt()); assertEquals("video.down/drone1", h["stream"]!!.jsonPrimitive.content)
-        assertNull(s.inset.poll())
+        assertNull(s.inset.take(0))
     }
 }
 
@@ -165,5 +166,30 @@ class AppConfigTest {
         assertEquals(30, AppConfig.fromMap(mapOf("fps" to "60")).fps)            // vendor ≤30 fps
         assertEquals("", AppConfig.merge(stored, mapOf("reset" to "true")).ws)
         assertTrue(c.provisioned)
+    }
+
+    /** GLS-16: the hello never advertises temple confirm until provisioning says so (after T7). */
+    @Test fun templeConfirmIsOffByDefault() {
+        assertFalse(AppConfig().templeConfirm)
+        val h = Wire.hello(AppConfig(), Wire.Device("x", "fp", 31), null)
+        assertEquals("false", h["input"]!!.jsonObject["temple_confirm"]!!.jsonPrimitive.content)
+        assertTrue(AppConfig.fromMap(mapOf("temple_confirm" to "true")).templeConfirm)
+    }
+
+    /** GLS-10: every device guess has an override; device defaults (SDK slop, X-only pad) apply unless overridden. */
+    @Test fun deviceGuessesAreOverridable() {
+        val d = AppConfig()
+        assertEquals(15f, d.fsm(15f, xOnlyPad = true).slopPx)
+        assertFalse(d.fsm(15f, xOnlyPad = true).rawVerticalSlides)
+        assertTrue(d.fsm(8f, xOnlyPad = false).rawVerticalSlides)
+        val o = AppConfig.fromMap(mapOf("touch_slop_px" to "40", "slide_axes" to "xy", "pose_remap" to "-y,x",
+            "key_gestures" to "true", "debug" to "1", "max_press_ms" to "6000"))
+        assertEquals(40f, o.fsm(15f, true).slopPx)
+        assertTrue(o.fsm(15f, true).rawVerticalSlides)
+        assertEquals("-y,x", o.poseRemap)
+        assertEquals("ar", AppConfig.fromMap(mapOf("pose_remap" to "x,-x")).poseRemap)   // invalid pair → default
+        assertEquals(6000L, o.fsm(15f, true).maxPressMs)
+        assertTrue(o.keyGestures && o.debug)
+        assertEquals(o, AppConfig.fromMap(o.toMap()))
     }
 }

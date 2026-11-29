@@ -154,6 +154,10 @@ class InputFsmTest {
         val out = run(f, down(1000), Touch(TouchAction.MOVE, 1400, 1, 100f, 100f), Touch(TouchAction.POINTER_DOWN, 1500, 2))
         assertEquals(listOf(InputKind.ptt_down, InputKind.ptt_up), kinds(out))
         assertTrue(out.contains(Out.PttClose("ptt", "second_pointer")))
+        // GLS-6: the second finger held ≥1 s and released is still no two_finger_hold (voice gesture, never a confirm)
+        val rest = run(f, Touch(TouchAction.MOVE, 1600, 2), Touch(TouchAction.POINTER_UP, 2800, 2), up(2900))
+        assertTrue(kinds(rest).isEmpty())
+        assertFalse(InputFsm.submits("second_pointer"))
     }
 
     @Test fun toggleModeKeepsRingThroughTheTapDecision() {
@@ -204,6 +208,86 @@ class InputFsmTest {
         assertEquals(listOf(InputKind.ptt_down), kinds(open))
         val s = f.onClassified(InputKind.slide_fwd, 2400)
         assertEquals(listOf(InputKind.ptt_up, InputKind.slide_fwd), kinds(s))
+    }
+
+    /** GLS-2/GLS-5: a tick that runs before a queued UP (main-thread stall) must not turn a tap into a voice press. */
+    @Test fun lateTickBeforeQueuedUpAbortsPttAndKeepsTheTap() {
+        val f = fsm()
+        f.onTouch(down(1000))
+        assertEquals(listOf(InputKind.ptt_down), kinds(f.onTick(1350)))          // the stall: wall time passed 300 ms
+        val u = f.onTouch(up(1100))                                            // the UP's own time: a 100 ms tap
+        assertEquals(Out.PttClose("ptt", "early_up"), u.first())
+        assertEquals(listOf(InputKind.ptt_up, InputKind.tap), kinds(u))
+        assertFalse(InputFsm.submits("early_up"))
+        // a promoted third tap still emits the STOP
+        val g = fsm()
+        val a = run(g, down(1000), up(1050), down(1200), up(1250), down(1400))
+        g.onTick(1800)
+        val third = g.onTouch(up(1450))
+        assertEquals(InputKind.triple_tap, kinds(third).last())
+        assertEquals(listOf(InputKind.tap, InputKind.double_tap), kinds(a))
+    }
+
+    /** GLS-2: only an ordinary end of press submits the utterance; every cancel path aborts. */
+    @Test fun stopReasonsSubmitOnlyOnOrdinaryEnds() {
+        for (r in listOf("up", "key_up", "cap")) assertTrue(r, InputFsm.submits(r))
+        for (r in listOf("second_pointer", "slide", "cancel", "redown", "wear", "pause", "link", "early_up", "key_lost")) assertFalse(r, InputFsm.submits(r))
+        val t = fsm(FsmConfig(pttMode = PttMode.TOGGLE))
+        run(t, down(0), up(50)); t.onTick(500)
+        assertTrue(run(t, down(3000), up(3050)).contains(Out.PttClose("ptt", "up")))   // toggle off = end of press
+        val c = fsm(); run(c, down(0)); c.onTick(300)
+        assertEquals(Out.PttClose("ptt", "cancel"), c.onTouch(Touch(TouchAction.CANCEL, 400, 1)).first())
+    }
+
+    /** GLS-3: hold PTT has the same 8 s cap as the toggle; the rest of the press is dead. */
+    @Test fun holdPttIsCapped() {
+        val f = fsm()
+        run(f, down(0)); assertEquals(listOf(InputKind.ptt_down), kinds(f.onTick(300)))
+        assertTrue(f.onTick(8299).isEmpty())
+        val cap = f.onTick(8300)
+        assertEquals(listOf(Out.PttClose("ptt", "cap")), cap.filterIsInstance<Out.PttClose>())
+        assertEquals(listOf(InputKind.ptt_up), kinds(cap))
+        assertFalse(f.pttOpen)
+        assertTrue(kinds(f.onTouch(up(9000))).isEmpty())
+        assertEquals(listOf(InputKind.tap), kinds(run(f, down(9500), up(9550))))
+    }
+
+    /** GLS-3: a lost BT key-up is capped, and a later press (or a re-press after >1 s) works. */
+    @Test fun btUpLostIsCappedAndNextPressWorks() {
+        val f = fsm()
+        f.onKey(true, 79, 0, downTimeMs = 1000, nowMs = 1000)
+        assertTrue(f.onTick(8999).isEmpty())
+        val cap = f.onTick(9000)
+        assertTrue(cap.contains(Out.PttClose("bt_ptt", "cap")))
+        assertEquals(listOf(InputKind.bt_ptt_up), kinds(cap))
+        assertFalse(f.pttOpen)
+        assertTrue(f.onTouch(down(9500)).contains(Out.MicArm(9500)))       // touch PTT is no longer locked out
+        f.onTouch(up(9550))
+        assertEquals(InputKind.bt_ptt_down, kinds(f.onKey(true, 79, 0, 10_000, 10_000)).single())
+        // the key-up of that press is lost too; a fresh DOWN 1.5 s later replaces the stale session
+        val re = f.onKey(true, 79, 0, 11_500, 11_500)
+        assertEquals(Out.PttClose("bt_ptt", "key_lost"), re.first())
+        assertEquals(listOf(InputKind.bt_ptt_up, InputKind.bt_ptt_down), kinds(re))
+        assertTrue(f.onKey(true, 79, 0, 11_900, 11_900).isEmpty())          // a bounce within 1 s is ignored
+    }
+
+    /** GLS-5: STOP (and every input) is sent before the mic is released. */
+    @Test fun tripleTapEmitsStopBeforeMicRelease() {
+        val out = run(fsm(), down(1000), up(1050), down(1200), up(1250), down(1400), up(1450))
+        for (k in listOf(InputKind.tap, InputKind.double_tap, InputKind.triple_tap)) {
+            val i = out.indexOfFirst { it is Out.Input && it.event.kind == k }
+            val rel = out.withIndex().firstOrNull { it.index > i && it.value == Out.MicRelease }?.index
+            assertTrue("$k before its MicRelease: $out", rel != null && i < rel)
+        }
+    }
+
+    /** GLS-10: on an X-only temple pad vertical slides come from the vendor classifier, never from raw y. */
+    @Test fun rawVerticalSlidesCanBeLeftToTheVendor() {
+        val f = fsm(FsmConfig(rawVerticalSlides = false))
+        val out = run(f, down(9000, 100f, 100f), move(9100, 100f, 200f), up(9400, 100f, 260f))
+        assertTrue(kinds(out).isEmpty())
+        assertTrue(out.contains(Out.MicRelease))
+        assertEquals(listOf(InputKind.slide_fwd), kinds(run(f, down(10_000, 100f), move(10_100, 200f), up(10_400, 300f))))
     }
 
     @Test fun resetOnPauseClosesEverything() {

@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.ComposeView
 import edith.app.core.AppConfig
 import edith.app.core.CompanionLink
+import edith.app.core.DeviceDefaults
 import edith.app.core.HudSession
 import edith.app.core.StereoCompositor
 import edith.app.core.Touch
@@ -66,10 +67,14 @@ class HudActivity : HudHost() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_FULLSCREEN)
         store = ConfigStore(this)
         val cfg = store.applyExtras(intent)
-        val slop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
-        mic = AndroidMicControl(this, { session.cfg }) { session.pipe.onFrame(it) }
+        // Slop: the system's, but never below the vendor SDK's own tap/slide threshold (GLS-10).
+        val defaults = DeviceDefaults(maxOf(ViewConfiguration.get(this).scaledTouchSlop.toFloat(), Flavor.SDK_SLOP_PX), Flavor.X_ONLY_PAD)
+        mic = AndroidMicControl(this, platform.mic, { session.cfg }) { session.pipe.onFrame(it) }
         session = HudSession(cfg, SystemClock::uptimeMillis, System::currentTimeMillis, mic,
-            Wire.Device("${Build.MANUFACTURER} ${Build.MODEL}", Build.FINGERPRINT ?: "", Build.VERSION.SDK_INT), slop)
+            Wire.Device("${Build.MANUFACTURER} ${Build.MODEL}", Build.FINGERPRINT ?: "", Build.VERSION.SDK_INT), defaults)
+        session.log = { level, tag, msg -> if (level == 'W') Log.w(tag, msg) else Log.i(tag, msg) }
+        // The hello carries the measured window from the first connection on, before any frame (GLS-8).
+        session.composition = windowSize().let { (w, h) -> compositor.compose(w, h, StereoCompositor.parseMode(cfg.eyes), cfg.dx) }
         val http = OkHttpClient.Builder().connectTimeout(3, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
         link = CompanionLink(http, { session.cfg.ws }, { session.helloEnvelope() }, session)
         session.transport = link
@@ -80,7 +85,16 @@ class HudActivity : HudHost() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             runCatching { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1) }
         }
-        Log.i(TAG, "HudActivity ${Flavor.NAME} ${BuildConfig.GIT_REV} cfg=${cfg.redacted()}")
+        Log.i(TAG, "HudActivity ${Flavor.NAME} ${BuildConfig.GIT_REV} cfg=${cfg.redacted()} $defaults window=${session.composition?.let { "${it.winW}x${it.winH} ${it.mode}" }}")
+    }
+
+    private fun windowSize(): Pair<Int, Int> {
+        if (Build.VERSION.SDK_INT >= 30) runCatching {
+            val b = windowManager.currentWindowMetrics.bounds
+            if (b.width() > 0 && b.height() > 0) return b.width() to b.height()
+        }
+        val dm = resources.displayMetrics
+        return dm.widthPixels to dm.heightPixels
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -104,7 +118,6 @@ class HudActivity : HudHost() {
     override fun onPause() {
         handler.removeCallbacks(ticker)
         session.pause()                       // closes PTT, discards the ring, releases the mic
-        if (mic.isOpen) mic.close()
         pose.stop(); decoder.stop()
         super.onPause()
     }
@@ -142,8 +155,18 @@ class HudActivity : HudHost() {
         return try { super.dispatchTouchEvent(ev) } catch (e: RuntimeException) { Log.w(TAG, "host touch: $e"); true }
     }
 
-    /** Vendor / generic classifier gestures: used only when no raw touch reaches us (input_source=sdk or auto without raw). */
+    /**
+     * Vendor / generic classifier gestures: used when no raw touch reaches us (input_source=sdk or
+     * auto without raw), and for slide_up/down on an X-only pad (`slide_axes`, GLS-10). The
+     * selftest's key fallbacks (`source=key`) only with `key_gestures=true` (GLS-14).
+     */
     override fun onGesture(event: GestureEvent) {
+        if (event.source == "key" && !session.cfg.keyGestures) return
+        val vertical = event.gesture == Gesture.SLIDE_UP || event.gesture == Gesture.SLIDE_DOWN
+        if (vertical && event.source != "key" && rawSeen && !session.fsm.cfg.rawVerticalSlides && session.fsm.cfg.classifyTaps) {
+            mapGesture(event.gesture)?.let { session.classified(it) }
+            return
+        }
         val useSdk = session.cfg.inputSource == "sdk" || (session.cfg.inputSource == "auto" && !rawSeen) || event.source == "key"
         if (!useSdk) return
         if (event.source != "key" && session.fsm.cfg.classifyTaps) session.reconfigure(session.cfg.copy(inputSource = "sdk"))
@@ -179,7 +202,8 @@ class HudActivity : HudHost() {
         // live heading only with an absolute reference; otherwise the companion's operator heading
         val heading = s.fusion.pose(now)?.takeIf { it.headingUncDeg < 90 }?.headingDeg
         val rx = s.rx
-        return StereoFrame(rx?.state, s.live(now, heading, decoder.frameFor(rx?.state?.inset?.stream), rx), comp.slots)
+        val dbg = if (s.cfg.debug) listOf("pose ${pose.sensorsFound} remap ${s.cfg.poseRemap} · raw ${if (rawSeen) "seen" else "none"} · ${Flavor.NAME}") else emptyList()
+        return StereoFrame(rx?.state, s.live(now, heading, decoder.frameFor(rx?.state?.inset?.stream), rx, dbg), comp.slots)
     }
 
     companion object {
