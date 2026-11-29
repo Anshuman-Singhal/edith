@@ -12,7 +12,28 @@ import numpy as np
 import pytest
 from edith_common.ports import port, random_base
 from edith_tools.supervisor import Refusal, Supervisor, build_parser, validate
-from edith_tools.supervisor.demo import AudioPresser, PanelGlasses, glasses_banner, lan_ip
+from edith_tools.supervisor.demo import (
+    CONFIRM_HINT,
+    AudioPresser,
+    PanelGlasses,
+    _command,
+    glasses_banner,
+    lan_ip,
+    touch_confirm,
+)
+
+
+class _Out:
+    """A DemoPanel stand-in that records what the presenter would see."""
+
+    def __init__(self):
+        self.lines: list[str] = []
+
+    def p(self, s=""):
+        self.lines.append(s)
+
+    def text(self):
+        return "\n".join(self.lines)
 
 
 def v(*argv):
@@ -25,7 +46,9 @@ def test_demo_glasses_flags():
     assert a.demo_glasses and not a.headless and not a.allow_text_injection
     assert a.speed == 1.0 and a.glasses == "lan" and a.token and a.token != "edith-dev"
     assert v("--demo", "--glasses", "--token", "T").token == "T"
-    assert v("--demo").token == "edith-dev" and not v("--demo").demo_glasses
+    a, b = v("--demo"), v("--demo")
+    assert a.token != b.token and len(a.token) >= 16 and "edith-dev" not in (a.token, b.token)
+    assert not a.demo_glasses
 
 
 @pytest.mark.parametrize("extra", [["--script"], ["--mic"], ["--wav", "x.wav"],
@@ -67,29 +90,25 @@ def test_banner_has_adb_line():
 
 
 # ------------------------------------------------------------------ audio press framing
-class _WS:
-    def __init__(self, log):
-        self.log = log
+class _G:
+    """FakeGlasses' public send API (REPO-13)."""
 
-    async def send_bytes(self, b):
+    def __init__(self):
+        from edith_common.clock import ScaledClock
+
+        self.log: list = []
+        self.clock = ScaledClock(time.time_ns(), 1.0)
+
+    async def send_binary(self, b):
         from edith_common import binframe
 
         h, p = binframe.unpack(b)
         self.log.append(("bin", h["seq"], h["preroll"], len(p)))
 
-
-class _G:
-    def __init__(self):
-        from edith_common.clock import ScaledClock
-
-        self.log: list = []
-        self._ws = _WS(self.log)
-        self.clock = ScaledClock(time.time_ns(), 1.0)
-
-    def _enqueue(self, t, body):
+    def enqueue(self, t, body):
         self.log.append((t, body.get("kind") or body.get("trigger")))
 
-    async def flush(self):
+    async def flush(self, timeout_s=5.0):
         pass
 
     def ctx(self):
@@ -162,18 +181,28 @@ def test_demo_glasses_hud_card_and_panel(tmp_path, monkeypatch):
                 card = env.body.proposal
                 await g.hud_event("card_shown", card.proposal_id)
                 await asyncio.sleep(1.2)
-                await asyncio.get_running_loop().run_in_executor(None, panel.say, "confirm")
+                # L29: the panel never types "confirm" in --glasses; /touch is its confirm
+                sup.glasses = panel
+                await _command(sup, out, "confirm", None)
+                assert CONFIRM_HINT in out.text()
+                await asyncio.sleep(1.2)          # a 1.2 s hold must start after the lockout
+                out.lines.append(await asyncio.get_running_loop().run_in_executor(
+                    None, touch_confirm, sup))
                 await asyncio.sleep(0.5)
                 mirror = panel.last
                 await panel.close()
                 return sid, card, mirror
 
+        out = _Out()
         sid, card, mirror = asyncio.run(go())
+        assert out.lines[-1] == "touch confirm sent", out.lines
         m = _metrics(http)
         with pytest.raises(urllib.error.HTTPError) as bad:
             urllib.request.urlopen(urllib.request.Request(
                 f"http://127.0.0.1:{http}/ui/say", method="POST",
-                data=json.dumps({"token": "wrong", "text": "confirm"}).encode()), timeout=3)
+                data=json.dumps({"token": "wrong", "text": "confirm"}).encode(),
+                headers={"Authorization": "Bearer wrong",
+                         "Content-Type": "application/json"}), timeout=3)
         assert bad.value.code == 401
     finally:
         sup.stop()
@@ -184,7 +213,7 @@ def test_demo_glasses_hud_card_and_panel(tmp_path, monkeypatch):
     assert any(s["role"] == "glasses" for s in sessions)
     confs = _ev(tmp_path, "safety.confirmation")
     assert len(confs) == 1 and confs[0]["proposal_id"] == card.proposal_id
-    assert confs[0]["method"] == "text"
+    assert confs[0]["method"] == "touch_companion"
     assert mirror is not None
     props = _ev(tmp_path, "safety.proposal")
     assert {p["asset_id"] for p in props} == {"drone1"}          # the WS voice.text did nothing

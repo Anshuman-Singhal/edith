@@ -1,26 +1,36 @@
-"""`edith up` supervisor skeleton (PLAN §4.3, C61, C87, C94; architect r4 nit 2).
+"""`./edith up`: the supervisor (PLAN §4.3, C61, C87, C94; architect r4 nit 2).
 
 1. Validate flags (`validate`): `--emulator`/`--glasses` refused at `--speed` ≠ 1 (glasses
    durations are wall ms, C94); `--assets px4` forces speed 1 (C61); `--allow-text-injection`
    is set only with `--headless` (C87); with `--assets px4` every vehicle endpoint must be one
    the sim launcher started (local SITL/SIH listed in the launcher registry with a live pid),
-   so headless text injection can never reach a Phase 1 vehicle (r4 nit 2).
-2. Export the ScaledClock env (`EDITH_T0_NS`, `EDITH_SPEED`) plus `EDITH_RUN_DIR` and
-   `EDITH_PORT_BASE`.
-3. Start Mock ×N (`edith_sim.mock`), the linkshaper, then the companion; logs go to
-   `runs/<ts>/logs/<name>.log`.
-4. Wait on the companion's `/healthz`.
-5. Write `runs/<ts>/supervisor.json` and, on exit, `summary.json`.
-
-The scenario runner, simd, gt, fake router, teammate sim and emulator arrive with D6.
+   so headless text injection can never reach a Phase 1 vehicle (r4 nit 2). Every run gets a
+   fresh random WS/panel token unless `--token` is given (L30).
+2. Preflight: refuse a run dir that already holds a run, and refuse when anything already holds
+   one of this run's ports (a stale `./edith up`, a standalone companion).
+3. Export the ScaledClock env (`EDITH_T0_NS`, `EDITH_SPEED`) plus `EDITH_RUN_DIR`,
+   `EDITH_PORT_BASE` and `EDITH_TOKEN`. With a scenario, the merged vehicle profile
+   (`vehicle_profile` + `profile_overrides`) goes to `runs/<ts>/profile.yaml` and to every Mock
+   and the companion; Mock gets the scenario's origin, seed and spawn points.
+4. Start Mock ×N (`edith_sim.mock`), the in-process linkshaper, the fake CoT router, the
+   companion and (with `--emulator`) the desktop HUD emulator; logs go to
+   `runs/<ts>/logs/<name>.log`. Children die with the supervisor (PR_SET_PDEATHSIG on Linux;
+   SIGTERM/SIGHUP/Ctrl-C all stop them).
+5. Wait on the companion's `/healthz` (it must report this run's dir), then run the scenario
+   (FakeGlasses, simd, gt, teammates) or the live demo (`demo.py`), watching the children.
+6. Write `runs/<ts>/supervisor.json`, `runs/<ts>/token` (mode 600) and, on exit,
+   `summary.json` (expects, CPU peak/p95, loop latencies, exit codes).
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
+import secrets
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -29,7 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from edith_common.clock import ScaledClock
-from edith_common.ports import port
+from edith_common.ports import MAX_BASE, port
 
 __all__ = ["Refusal", "build_parser", "validate", "px4_endpoint_allowed", "Supervisor", "main",
            "LAUNCHER_REGISTRY"]
@@ -38,6 +48,13 @@ LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 # Written by the sim's PX4 launcher (D15) for every SITL/SIH instance it starts:
 # {"endpoints": [{"host": "127.0.0.1", "port": 14580, "pid": 1234, "instance": 0}]}
 LAUNCHER_REGISTRY = Path("runs") / "px4_launcher.json"
+# Ports this run binds: (name, per-instance, protocol)
+RUN_PORTS = [("ws", False, "tcp"), ("http", False, "tcp"), ("cot_router_tcp", False, "tcp"),
+             ("cot_router_udp", False, "udp"), ("mesh_emu_companion", False, "udp"),
+             ("mesh_emu_shaper", False, "udp"), ("shaper_from_vehicle", True, "udp"),
+             ("vehicle", True, "udp"), ("companion_mavlink", True, "udp"),
+             ("truth_tap", True, "udp"), ("rtp_video", True, "udp"),
+             ("frame_meta", True, "udp"), ("detections", True, "udp")]
 
 
 class Refusal(SystemExit):
@@ -51,25 +68,41 @@ class Refusal(SystemExit):
         return self.msg
 
 
+class ChildDown(RuntimeError):
+    """A supervised process exited (or the companion connection closed) mid-run."""
+
+
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="edith up")
-    ap.add_argument("--headless", action="store_true")
-    ap.add_argument("--scenario")
-    ap.add_argument("--assets", choices=["mock", "px4"], default="mock")
-    ap.add_argument("--n-assets", type=int, default=2)
-    ap.add_argument("--detector", choices=["gt", "yolox", "off"], default="gt")
-    ap.add_argument("--speed", type=float, default=None)
-    ap.add_argument("--emulator", choices=["sbs", "mono"], default=None)
+    ap = argparse.ArgumentParser(prog="edith up", description="Start Mock drones, the "
+                                 "linkshaper, the CoT router and the companion; run a scenario "
+                                 "or the live demo. Presenter guide: docs/walkthroughs/b.md.")
+    ap.add_argument("--headless", action="store_true",
+                    help="no glasses: FakeGlasses types the scenario's utterances (text "
+                         "injection on, C87)")
+    ap.add_argument("--scenario", help="scenario YAML (assets, profile, origin, events, expect)")
+    ap.add_argument("--assets", choices=["mock", "px4"], default="mock",
+                    help="vehicles: Mock (default) or PX4 SITL/SIH (D15, not wired yet)")
+    ap.add_argument("--n-assets", type=int, default=None,
+                    help="Mock drones without a scenario (default 2; a scenario sets its own)")
+    ap.add_argument("--detector", choices=["gt", "yolox", "off"], default="gt",
+                    help="gt: simd ground-truth detector; off: no cameras; yolox: not wired")
+    ap.add_argument("--speed", type=float, default=None, help="ScaledClock speed (default 1)")
+    ap.add_argument("--emulator", choices=["sbs", "mono"], default=None,
+                    help="also start the desktop HUD emulator (Gradle; speed 1, not headless)")
     ap.add_argument("--glasses", metavar="IP", nargs="?", const="lan", default=None,
-                    help="real glasses on the LAN (with --demo: the presentation path; the "
+                    help="with --demo: real glasses on the LAN (the presentation path; the "
                          "companion listens on every interface and prints the adb line)")
-    ap.add_argument("--tak", choices=["mesh-emu", "mesh", "tcp", "off"], default="mesh-emu")
-    ap.add_argument("--px4-endpoint", action="append", default=[], metavar="HOST:PORT")
-    ap.add_argument("--port-base", type=int, default=None)
-    ap.add_argument("--run-dir")
+    ap.add_argument("--tak", choices=["mesh-emu", "mesh", "tcp", "off"], default="mesh-emu",
+                    help="companion TAK transport (default mesh-emu via the linkshaper)")
+    ap.add_argument("--px4-endpoint", action="append", default=[], metavar="HOST:PORT",
+                    help="with --assets px4: an instance the sim launcher started")
+    ap.add_argument("--port-base", type=int, default=None,
+                    help=f"offset added to every port (0..{MAX_BASE}; default $EDITH_PORT_BASE)")
+    ap.add_argument("--run-dir", help="output dir (default runs/<UTC ts>; must be new or empty)")
     ap.add_argument("--duration", type=float, default=None, help="sim seconds, then exit")
-    ap.add_argument("--token", default=None, help="WS token (default edith-dev; with "
-                    "--demo --glasses a fresh random token)")
+    ap.add_argument("--token", default=None,
+                    help="WS and panel token (default: a fresh random token per run, printed "
+                         "and written to runs/<ts>/token)")
     ap.add_argument("--dry-run", action="store_true", help="validate + write the plan only")
     ap.add_argument("--demo", action="store_true",
                     help="live terminal demo: type utterances, watch the panel (speed 1)")
@@ -105,9 +138,18 @@ def px4_endpoint_allowed(endpoint: str, registry: Path = LAUNCHER_REGISTRY) -> t
 def validate(a: argparse.Namespace, registry: Path = LAUNCHER_REGISTRY) -> argparse.Namespace:
     """Apply the clock/safety rules; raise `Refusal` for a refused combination."""
     a.demo_glasses = False
-    if not getattr(a, "demo", False) and (getattr(a, "mic", False) or getattr(a, "wav", [])):
-        raise Refusal("edith up: --mic and --wav are demo options (use --demo)")
-    if getattr(a, "demo", False) and a.glasses:
+    demo = getattr(a, "demo", False)
+    if not demo and (getattr(a, "mic", False) or getattr(a, "wav", [])
+                     or getattr(a, "script", False)):
+        raise Refusal("edith up: --mic, --wav and --script are demo options (use --demo)")
+    if a.glasses and not demo:
+        raise Refusal("edith up: --glasses is the presentation path: use --demo --glasses "
+                      "(docs/walkthroughs/b.md §D)")
+    if a.detector == "yolox":
+        raise Refusal("edith up: --detector yolox is not wired yet (the companion reads only "
+                      "Detection datagrams; nothing runs YOLOX on the RTP frames). Use "
+                      "--detector gt or off")
+    if demo and a.glasses:
         # Presentation path: real glasses on the LAN drive the HUD and talk through the
         # VoiceService; typed panel commands reach the companion only over loopback HTTP
         # (`/ui/say`, token-checked), never over the WS, so text injection stays off (C87).
@@ -123,11 +165,7 @@ def validate(a: argparse.Namespace, registry: Path = LAUNCHER_REGISTRY) -> argpa
         a.scenario = a.scenario or "scenarios/demo_vignette.yaml"
         if a.speed is None:
             a.speed = 1.0
-        if a.token is None:
-            import secrets
-
-            a.token = secrets.token_urlsafe(9)
-    elif getattr(a, "demo", False):
+    elif demo:
         # The terminal demo is a headless session (no glasses; FakeGlasses types for the
         # presenter), so text injection is on and glasses/emulator are refused (C87).
         a.headless = True
@@ -135,7 +173,7 @@ def validate(a: argparse.Namespace, registry: Path = LAUNCHER_REGISTRY) -> argpa
         if a.speed is None:
             a.speed = 1.0
     if a.token is None:
-        a.token = "edith-dev"
+        a.token = secrets.token_urlsafe(12)       # L30: never a fixed default token
     if a.assets == "px4":
         if a.speed not in (None, 1.0):
             print(f"edith up: --assets px4 forces --speed 1 (was {a.speed})", file=sys.stderr)
@@ -158,6 +196,16 @@ def validate(a: argparse.Namespace, registry: Path = LAUNCHER_REGISTRY) -> argpa
     if a.headless and (a.emulator or a.glasses):
         raise Refusal("edith up: --headless enables text injection; it cannot be combined "
                       "with glasses or the emulator (C87)")
+    if a.port_base is None:
+        try:
+            a.port_base = int(os.environ.get("EDITH_PORT_BASE", "0") or 0)
+        except ValueError:
+            raise Refusal("edith up: EDITH_PORT_BASE must be an integer") from None
+    if not 0 <= a.port_base <= MAX_BASE:
+        raise Refusal(f"edith up: --port-base {a.port_base} out of range 0..{MAX_BASE} "
+                      "(every port must stay <= 65535)")
+    if a.n_assets is not None and not 1 <= a.n_assets <= 9:
+        raise Refusal("edith up: --n-assets must be 1..9")
     a.allow_text_injection = bool(a.headless)
     return a
 
@@ -170,6 +218,35 @@ class Proc:
     log: Path | None = None
 
 
+def _die_with_parent() -> None:  # pragma: no cover - runs in the child between fork and exec
+    """Linux: SIGTERM this child when the supervisor dies, even by SIGKILL (RUN-8)."""
+    import ctypes
+
+    with contextlib.suppress(Exception):
+        ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+
+
+def _port_busy(p: int, proto: str) -> bool:
+    """True if something already holds `p` on loopback (bind probe; nothing is kept)."""
+    kind = socket.SOCK_STREAM if proto == "tcp" else socket.SOCK_DGRAM
+    with socket.socket(socket.AF_INET, kind) as s:
+        if proto == "tcp":  # match aiohttp: TIME_WAIT is not "busy", a listener is
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", p))
+        except OSError:
+            return True
+    return False
+
+
+def _tail(path: Path | None, n: int = 15) -> str:
+    try:
+        lines = Path(path).read_text(errors="replace").splitlines()[-n:] if path else []
+    except OSError:
+        return ""
+    return "\n".join("    " + ln for ln in lines)
+
+
 @dataclass
 class Supervisor:
     args: argparse.Namespace
@@ -178,26 +255,67 @@ class Supervisor:
 
     def __post_init__(self) -> None:
         a = self.args
+        self.scenario = None
+        if a.scenario:
+            from edith_sim.scenario.model import load_scenario
+
+            try:
+                self.scenario = load_scenario(a.scenario)
+            except (OSError, ValueError) as e:
+                raise Refusal(f"edith up: cannot load scenario {a.scenario}: {e}") from e
+            if a.n_assets is not None and a.n_assets != len(self.scenario.assets):
+                raise Refusal(f"edith up: --n-assets {a.n_assets} disagrees with the scenario "
+                              f"({len(self.scenario.assets)} assets); drop --n-assets")
         # Scenario t = 0 at T0, placed after the startup so the first events are not missed.
         delay = getattr(a, "t0_delay_s", None)
         self.t0_ns = time.time_ns() + int((8.0 if delay is None else delay) * 1e9) \
             if a.scenario else time.time_ns()
         self.clock = ScaledClock(self.t0_ns, a.speed)
-        ts = time.strftime("%Y%m%dT%H%M%S", time.gmtime(self.t0_ns / 1e9))
-        self.run_dir = Path(a.run_dir) if a.run_dir else self.root / "runs" / ts
+        if a.run_dir:
+            self.run_dir = Path(a.run_dir)
+        else:
+            ts = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
+            self.run_dir = self.root / "runs" / ts
+            n = 1
+            while self.run_dir.exists():                 # two launches in one second
+                n += 1
+                self.run_dir = self.root / "runs" / f"{ts}-{n}"
         self.base = a.port_base if a.port_base is not None else int(
             os.environ.get("EDITH_PORT_BASE", "0") or 0)
         os.environ["EDITH_PORT_BASE"] = str(self.base)  # in-process sim parts use port()
+        self.relay = None
+
+    # ------------------------------------------------------------------ plan
+    def assets(self) -> dict[str, int]:
+        if self.scenario is not None:
+            return {x.id: x.instance for x in self.scenario.assets}
+        n = self.args.n_assets or 2
+        return {f"drone{i + 1}": i for i in range(n)}
+
+    @property
+    def profile_path(self) -> Path:
+        return self.run_dir / "profile.yaml"
+
+    def profile(self) -> dict | None:
+        """The scenario's merged vehicle profile (`vehicle_profile` + `profile_overrides`)."""
+        if self.scenario is None:
+            return None
+        from edith_sim.profile import load_profile
+
+        return load_profile(self.scenario.vehicle_profile, self.scenario.profile_overrides)
 
     def env(self) -> dict[str, str]:
         e = dict(os.environ)
         e.update(ScaledClock.env(self.t0_ns, self.args.speed))
         e["EDITH_RUN_DIR"] = str(self.run_dir)
         e["EDITH_PORT_BASE"] = str(self.base)
+        e["EDITH_TOKEN"] = self.args.token
         a = self.args
-        if getattr(a, "demo", False) and (getattr(a, "mic", False) or getattr(a, "wav", [])
-                                          or getattr(a, "demo_glasses", False)):
+        audio = getattr(a, "mic", False) or getattr(a, "wav", [])
+        if getattr(a, "demo", False) and (audio or getattr(a, "demo_glasses", False)):
             e.setdefault("EDITH_ASR", "preload")      # no model load on the first press
+        elif a.headless:
+            e.setdefault("EDITH_ASR", "off")          # typed/scripted: no ASR, no noise
         e.pop("EDITH_LOCAL_SAY", None)
         if getattr(a, "demo_glasses", False):
             e["EDITH_LOCAL_SAY"] = "1"                # loopback-only /ui/say for the panel
@@ -205,29 +323,40 @@ class Supervisor:
 
     def plan(self) -> list[Proc]:
         a, py = self.args, sys.executable
-        assets = [(f"drone{i + 1}", i) for i in range(a.n_assets)]
+        sc = self.scenario
         out: list[Proc] = []
         if a.assets == "mock":
-            for aid, i in assets:
+            for aid, i in self.assets().items():
+                if sc is None:
+                    extra = ["--seed", str(i), "--spawn", str(8.0 * i), "0"]
+                else:  # the same vehicle the lint pre-run flies (prerun.py)
+                    sp, o = sc.asset(aid).spawn, sc.origin
+                    extra = ["--seed", str(sc.seed), "--spawn", str(sp.e), str(sp.n),
+                             "--profile", str(self.profile_path),
+                             "--origin", str(o.lat), str(o.lon), str(o.alt_msl),
+                             str(o.geoid_n_m)]
                 out.append(Proc(f"mock_{aid}", [py, "-m", "edith_sim.mock", "--instance",
-                                                str(i), "--seed", str(i),
-                                                "--spawn", str(8.0 * i), "0"]))
+                                                str(i), *extra]))
         if a.tak != "off":
             out.append(Proc("cot_router", [py, "-m", "edith_tools.cot_router", "--log",
                                            str(self.run_dir / "cot_router.jsonl"),
                                            "--port-base", str(self.base)]))
         comp = [py, "-m", "edith_companion", "--run-dir", str(self.run_dir), "--token", a.token,
-                *sum((["--asset", f"{aid}={i}"] for aid, i in assets), [])]
+                *sum((["--asset", f"{aid}={i}"] for aid, i in self.assets().items()), [])]
         if a.allow_text_injection:
             comp.append("--allow-text-injection")
         if a.tak != "off":
             comp += ["--tak", a.tak]
         if a.scenario:
-            comp += ["--scenario", str(a.scenario)]
+            comp += ["--scenario", str(a.scenario), "--profile", str(self.profile_path)]
         if getattr(a, "demo_glasses", False):
             cfg = self.run_dir / "companion.yaml"     # the glasses reach the laptop over Wi-Fi
             comp += ["--config", str(cfg)]
         out.append(Proc("companion", comp))
+        if a.emulator:                                # token via EDITH_TOKEN (env)
+            emu = [py, "-m", "edith_tools.cli", "hud", "emulator", "--connect",
+                   f"ws://127.0.0.1:{port('ws', 0, self.base)}/v1/ws"]
+            out.append(Proc("emulator", emu + (["--mono"] if a.emulator == "mono" else [])))
         return out
 
     def write_manifest(self) -> None:
@@ -235,14 +364,50 @@ class Supervisor:
         (self.run_dir / "logs").mkdir(exist_ok=True)
         if getattr(self.args, "demo_glasses", False):
             (self.run_dir / "companion.yaml").write_text("host: 0.0.0.0\n")
+        if (prof := self.profile()) is not None:
+            import yaml
+
+            self.profile_path.write_text(yaml.safe_dump(prof, sort_keys=False))
+        tok = self.run_dir / "token"
+        fd = os.open(tok, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(self.args.token + "\n")
+        os.chmod(tok, 0o600)
+
+        def redact(argv: list[str]) -> list[str]:
+            return [("<runs/token>" if i and argv[i - 1] == "--token" else x)
+                    for i, x in enumerate(argv)]
+
         man = {"t0_ns": self.t0_ns, "speed": self.args.speed, "port_base": self.base,
-               "args": {k: v for k, v in vars(self.args).items()},
-               "processes": [{"name": p.name, "argv": p.argv} for p in self.procs]}
+               "args": {k: ("<runs/token>" if k == "token" else v)
+                        for k, v in vars(self.args).items()},
+               "processes": [{"name": p.name, "argv": redact(p.argv)} for p in self.procs]}
         (self.run_dir / "supervisor.json").write_text(json.dumps(man, indent=2, default=str))
 
-    def assets(self) -> dict[str, int]:
-        return {f"drone{i + 1}": i for i in range(self.args.n_assets)}
+    # ------------------------------------------------------------------ preflight
+    def preflight(self) -> str | None:
+        """None if this run may start, else why not (nothing has been written yet)."""
+        if self.args.assets == "px4":
+            return ("edith up: --assets px4 is not wired yet (D15: no PX4 relay or companion "
+                    "endpoint plumbing); --dry-run shows the plan")
+        if self.run_dir.exists() and any(self.run_dir.iterdir()):
+            return (f"edith up: refusing to reuse run dir {self.run_dir}: it already holds a "
+                    "run (two runs would mix in events.jsonl). Pick a new --run-dir or "
+                    "delete it")
+        busy = []
+        for name, per, proto in RUN_PORTS:
+            for i in (self.assets().values() if per else [0]):
+                p = port(name, i, self.base)
+                if _port_busy(p, proto):
+                    busy.append(f"{proto}/{p} ({name})")
+        if busy:
+            return (f"edith up: port(s) already in use: {', '.join(busy[:6])}"
+                    f"{' …' if len(busy) > 6 else ''}. Is another ./edith up (or a companion) "
+                    "still running? Stop it, or pass --port-base 100 (then WS is "
+                    f"{port('ws', 0, 100)})")
+        return None
 
+    # ------------------------------------------------------------------ processes
     def start_linkshaper(self) -> None:
         """The linkshaper runs in-process so scenario jams reach it (`LinkControl.jam`)."""
         from edith_sim.linkshaper.relay import Relay
@@ -266,47 +431,57 @@ class Supervisor:
     def start(self) -> None:
         self.procs = self.plan()
         self.write_manifest()
-        self.relay = None
         if self.args.assets == "mock":
             self.start_linkshaper()
         env = self.env()
+        pre = _die_with_parent if sys.platform.startswith("linux") else None
         for p in self.procs:
             p.log = self.run_dir / "logs" / f"{p.name}.log"
-            fh = p.log.open("w")
-            p.popen = subprocess.Popen(p.argv, env=env, stdout=fh, stderr=subprocess.STDOUT,
-                                       stdin=subprocess.DEVNULL,
-                                       cwd=self.root)
+            with p.log.open("w") as fh:
+                p.popen = subprocess.Popen(p.argv, env=env, stdout=fh, stderr=subprocess.STDOUT,
+                                           stdin=subprocess.DEVNULL, cwd=self.root,
+                                           preexec_fn=pre)
+
+    def dead_child(self) -> Proc | None:
+        return next((p for p in self.procs if p.popen is not None
+                     and p.popen.poll() is not None), None)
+
+    def child_down(self, p: Proc) -> ChildDown:
+        return ChildDown(f"{p.name} exited (code {p.popen.returncode}); last lines of "
+                         f"{p.log}:\n{_tail(p.log)}")
 
     def _cpu_sampler(self):
-        """Sample total CPU% (supervisor + children) every 0.5 s on a thread; call to stop."""
+        """Sample total CPU% (supervisor + children) every 0.5 s on a thread; call to stop:
+        -> {"peak", "p95", "n"}."""
         import threading
 
         import psutil
 
-        peak = [0.0]
+        samples: list[float] = []
         stop = threading.Event()
         procs = [psutil.Process()] + [psutil.Process(p.popen.pid) for p in self.procs
-                                      if p.popen is not None]
+                                      if p.popen is not None and p.popen.poll() is None]
 
         def run() -> None:
             for pr in procs:
-                pr.cpu_percent(None)
+                with contextlib.suppress(psutil.Error):
+                    pr.cpu_percent(None)
             while not stop.wait(0.5):
                 tot = 0.0
                 for pr in procs:
-                    try:
+                    with contextlib.suppress(psutil.Error):
                         tot += pr.cpu_percent(None)
-                    except psutil.Error:
-                        pass
-                peak[0] = max(peak[0], tot)
+                samples.append(tot)
 
         th = threading.Thread(target=run, daemon=True)
         th.start()
 
-        def done() -> float:
+        def done() -> dict:
             stop.set()
             th.join(1.0)
-            return peak[0]
+            s = sorted(samples) or [0.0]
+            return {"peak": round(s[-1], 1), "p95": round(s[int(0.95 * (len(s) - 1))], 1),
+                    "n": len(samples)}
 
         return done
 
@@ -314,27 +489,37 @@ class Supervisor:
         return f"http://127.0.0.1:{port('http', 0, self.base)}/healthz"
 
     def wait_healthy(self, timeout_s: float = 20.0) -> dict:
+        """The companion's /healthz, once it answers for *this* run's dir (a stale companion
+        on the port is refused, not mistaken for ours)."""
         deadline = time.monotonic() + timeout_s
         last = None
         while time.monotonic() < deadline:
-            for p in self.procs:
-                if p.popen is not None and p.popen.poll() is not None:
-                    raise RuntimeError(f"{p.name} exited with {p.popen.returncode}; see {p.log}")
+            if (p := self.dead_child()) is not None:
+                raise self.child_down(p)
             try:
                 with urllib.request.urlopen(self.healthz_url(), timeout=1.0) as r:
-                    return json.loads(r.read())
-            except OSError as e:
+                    h = json.loads(r.read())
+            except (OSError, ValueError) as e:
                 last = e
                 time.sleep(0.2)
-        raise TimeoutError(f"companion /healthz not up in {timeout_s} s ({last})")
+                continue
+            theirs = h.get("run_dir")
+            if theirs is None or Path(theirs).resolve() != self.run_dir.resolve():
+                raise RuntimeError(f"another companion answers {self.healthz_url()} (run dir "
+                                   f"{theirs}): stop it, or pass --port-base")
+            return h
+        raise TimeoutError(f"companion /healthz not up in {timeout_s} s ({last}); see "
+                           f"{self.run_dir / 'logs' / 'companion.log'}")
 
     def stop(self) -> dict[str, int | None]:
-        if getattr(self, "relay", None) is not None:
-            self.relay.stop()
+        if self.relay is not None:
+            with contextlib.suppress(Exception):
+                self.relay.stop()
             self.relay = None
         for p in reversed(self.procs):
             if p.popen is not None and p.popen.poll() is None:
-                p.popen.send_signal(signal.SIGTERM)
+                with contextlib.suppress(OSError):
+                    p.popen.send_signal(signal.SIGTERM)
         codes: dict[str, int | None] = {}
         for p in reversed(self.procs):
             if p.popen is None:
@@ -346,22 +531,40 @@ class Supervisor:
                 codes[p.name] = p.popen.wait()
         return codes
 
+    # ------------------------------------------------------------------ run
     def run(self) -> int:
-        self.start()
+        if (why := self.preflight()) is not None:
+            print(why, file=sys.stderr)
+            return 2
         summary: dict = {"ok": False}
+        interactive = self.args.demo and not self.args.script
+        old = {}
+
+        def on_signal(signum, _frame):
+            raise KeyboardInterrupt(signal.Signals(signum).name)
+
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with contextlib.suppress(ValueError, OSError):    # not the main thread: skip
+                old[sig] = signal.signal(sig, on_signal)
         try:
+            self.start()
             summary["healthz"] = self.wait_healthy()
-            summary["ok"] = True
-            print(f"edith up: healthy; run dir {self.run_dir}", flush=True)
+            print(f"edith up: healthy; run dir {self.run_dir}; token {self.args.token}",
+                  flush=True)
             if self.args.scenario:
                 import asyncio
 
-                from edith_tools.supervisor.expects import evaluate_run
+                from edith_tools.supervisor.expects import evaluate_run, loop_latencies
 
                 cpu = self._cpu_sampler()
-                summary["scenario"] = asyncio.run(self.run_scenario())
-                summary["cpu_peak_pct"] = cpu()
-                if self.args.demo and not self.args.script:
+                try:
+                    summary["scenario"] = asyncio.run(self.run_scenario())
+                finally:
+                    c = cpu()
+                    summary["cpu_peak_pct"], summary["cpu_p95_pct"] = c["peak"], c["p95"]
+                summary["latencies_ms"] = loop_latencies(self.run_dir)
+                if interactive:
+                    summary["ok"] = True
                     return 0
                 time.sleep(1.0)  # let the last log lines land
                 ex = evaluate_run(self.run_dir, self.t0_ns, summary["scenario"]["fired"],
@@ -375,48 +578,63 @@ class Supervisor:
                     print(f"  expect {r['i']:2d} {'PASS' if r['ok'] else 'FAIL'}  "
                           f"{r['detail'][:150]}", flush=True)
                 print(f"edith up: expects {ex['passed']} passed, {ex['failed']} failed; "
-                      f"peak CPU {summary['cpu_peak_pct']:.0f}%", flush=True)
-                if self.args.headless and ex["failed"]:
-                    summary["ok"] = False
+                      f"CPU peak {c['peak']:.0f}% p95 {c['p95']:.0f}%", flush=True)
+                summary["ok"] = not (self.args.headless and ex["failed"])
             elif self.args.duration is not None:
-                self.clock.sleep(self.args.duration)
+                end = time.monotonic() + self.args.duration / self.args.speed
+                while time.monotonic() < end:
+                    if (p := self.dead_child()) is not None:
+                        raise self.child_down(p)
+                    time.sleep(0.2)
+                summary["ok"] = True
             else:
-                while all(p.popen is None or p.popen.poll() is None for p in self.procs):
+                while (p := self.dead_child()) is None:
                     time.sleep(0.5)
-        except KeyboardInterrupt:
-            pass
-        except (RuntimeError, TimeoutError) as e:
+                summary["ok"] = p.name == "emulator"          # closing the window ends it
+                if not summary["ok"]:
+                    raise self.child_down(p)
+        except KeyboardInterrupt as e:
+            summary["ok"] = interactive                       # Ctrl-C is how a demo ends
+            summary["error"] = f"interrupted ({e or 'SIGINT'})"
+            print(f"\nedith up: {summary['error']}; stopping", file=sys.stderr, flush=True)
+        except OSError as e:
+            summary["error"] = f"{e} (a port in use? another ./edith up? try --port-base 100)"
+            print(f"edith up: {summary['error']}", file=sys.stderr)
+        except (RuntimeError, TimeoutError, ConnectionError) as e:
+            summary["ok"] = False
             summary["error"] = str(e)
             print(f"edith up: {e}", file=sys.stderr)
         finally:
-            summary["exit_codes"] = self.stop()
-            (self.run_dir / "summary.json").write_text(json.dumps(summary, indent=2,
-                                                                  default=str))
+            with contextlib.suppress(KeyboardInterrupt):
+                summary["exit_codes"] = self.stop()
+            for sig, h in old.items():
+                signal.signal(sig, h)
+            if self.run_dir.is_dir():
+                (self.run_dir / "summary.json").write_text(json.dumps(summary, indent=2,
+                                                                      default=str))
         return 0 if summary["ok"] else 1
-
 
     async def run_scenario(self) -> dict:
         """Host the WS-D ScenarioRunner with FakeGlasses on the real WS (sim §5.1, C87), the
         simd cameras + gt_detector (D7, video off for `--headless --detector gt`) and the WS-F
         teammate sim in this process; record GT (`gt_events.jsonl`) for the expect evaluator.
-        Scenario time t = 0 is the exported ScaledClock T0 (set `t0_delay_s` in the future)."""
+        Scenario time t = 0 is the exported ScaledClock T0 (set `t0_delay_s` in the future).
+        Raises `ChildDown` when a child exits or the companion connection closes."""
         import asyncio
-        import socket
 
-        from edith_common.geo import lla_to_enu
+        from edith_common.io import load_yaml
         from edith_common.px4.modes import mode_name
         from edith_sim.runner.runner import AlertJoin, ScenarioRunner
-        from edith_sim.scenario.model import load_scenario, load_yaml
         from edith_sim.simd.__main__ import build_feeds, resolve_video, world_fn
         from edith_sim.simd.tap import MavTap
         from pymavlink.dialects.v20 import common as mavlink
 
         from edith_tools.fake_glasses import FakeGlasses
 
-        sc = load_scenario(self.args.scenario)
-        self.scenario = sc
+        sc = self.scenario
         sc_dict = load_yaml(Path(self.args.scenario).read_text())
         self.presser = None
+        panel = None
         if getattr(self.args, "demo_glasses", False):
             from edith_tools.supervisor.demo import PanelGlasses, glasses_banner, lan_ip
 
@@ -428,18 +646,17 @@ class Supervisor:
             fg = FakeGlasses(f"ws://127.0.0.1:{port('ws', 0, self.base)}/v1/ws",
                              self.args.token, clock=self.clock)
             await fg.connect(5.0)
-            if self.args.demo:
-                from edith_tools.supervisor.demo import MIC_INSTALL, AudioPresser, mic_backend
+        self.glasses = fg
+        if self.args.demo:
+            from edith_tools.supervisor.demo import DemoPanel
+
+            panel = DemoPanel(fg, self.run_dir, self.t0_ns)
+            if not self.args.demo_glasses:
+                from edith_tools.supervisor.demo import AudioPresser, setup_mic
 
                 self.presser = AudioPresser(fg)
                 if getattr(self.args, "mic", False):
-                    sd, why = mic_backend()
-                    if sd is None:
-                        print(f"edith up: --mic: no microphone ({why}).\n  Install it with: "
-                              f"{MIC_INSTALL}\n  Falling back to typed input.", flush=True)
-                    else:
-                        self.presser.open_mic(sd)
-        self.glasses = fg
+                    setup_mic(self.presser, panel)
         detector = "gt" if self.args.detector == "gt" else "real"
         video = resolve_video(None, sc, self.args.headless, detector)
         feeds = build_feeds(sc, self.run_dir, video, self.clock, "127.0.0.1",
@@ -451,17 +668,16 @@ class Supervisor:
         runner = ScenarioRunner(sc, fg, links=self, join=join, headless=self.args.headless)
         self.runner = runner
         scripted = not (self.args.demo and not self.args.script)
-        panel = panel_task = inter_task = None
-        if self.args.demo:
-            from edith_tools.supervisor.demo import NARRATION, DemoPanel, interactive
+        panel_task = inter_task = None
+        if panel is not None:
+            from edith_tools.supervisor.demo import NARRATION, interactive
 
-            panel = DemoPanel(fg, self.run_dir, self.t0_ns)
             panel_task = asyncio.create_task(panel.run())
             for w in getattr(self.args, "wav", []) or []:
                 try:
                     await self.presser.press_wav(w)
                     panel.p(f"  >> WAV press sent: {w}")
-                except (OSError, ValueError) as e:
+                except (OSError, ValueError, ConnectionError, TimeoutError) as e:
                     panel.p(f"  WAV press failed ({w}): {e}")
             if not scripted:
                 inter_task = asyncio.create_task(interactive(self, panel))
@@ -469,18 +685,7 @@ class Supervisor:
         assets = {a.id: a.instance for a in sc.assets}
         taps = {aid: MavTap(i, bind=False) for aid, i in assets.items()}
         socks, parsers = {}, {}
-        for aid, i in assets.items():
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.bind(("127.0.0.1", port("truth_tap", i, self.base)))
-            s.setblocking(False)
-            socks[aid], parsers[aid] = s, mavlink.MAVLink(None)
         tm_task = None
-        if self.args.tak == "mesh-emu" and sc_dict.get("teammates"):
-            from edith_sim.teammates import TeammateSim
-
-            tsim = TeammateSim(sc_dict, self.clock, t0_ms=self.t0_ns // 1_000_000,
-                               base=self.base)
-            tm_task = asyncio.create_task(tsim.run(sc.duration_s))
         gt_fh = (self.run_dir / "gt_events.jsonl").open("w", buffering=1)
 
         def gt(kind: str, t: float, **kw) -> None:
@@ -489,11 +694,34 @@ class Supervisor:
         modes: dict[str, str] = {}
         alts: dict[str, float] = {}
         fov_since: dict[tuple[str, str], float] = {}
-        origin = sc.origin.to_origin()
         dur = self.args.duration if self.args.duration is not None else sc.duration_s
         last_pose_log: dict[str, float] = {}
+        next_check = 0.0
         try:
+            for aid, i in assets.items():
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                socks[aid], parsers[aid] = s, mavlink.MAVLink(None)
+                s.bind(("127.0.0.1", port("truth_tap", i, self.base)))
+                s.setblocking(False)
+            if self.args.tak == "mesh-emu" and sc_dict.get("teammates"):
+                from edith_sim.teammates import TeammateSim
+
+                tsim = TeammateSim(sc_dict, self.clock, t0_ms=self.t0_ns // 1_000_000,
+                                   base=self.base)
+                tm_task = asyncio.create_task(tsim.run(sc.duration_s))
             while True:
+                if time.monotonic() >= next_check:        # RUN-3: never run blind
+                    next_check = time.monotonic() + 0.5
+                    if (p := self.dead_child()) is not None:
+                        raise self.child_down(p)
+                    if getattr(fg, "closed", False):
+                        raise ChildDown(f"companion WebSocket closed: {fg.error}; last lines "
+                                        f"of logs/companion.log:\n"
+                                        f"{_tail(self.run_dir / 'logs' / 'companion.log')}")
+                    if inter_task is not None and inter_task.done():
+                        if (e := inter_task.exception()) is not None:
+                            raise RuntimeError(f"presenter input loop failed: {e!r}") from e
+                        break
                 now = (self.clock.now_ns() - self.t0_ns) / 1e9
                 for aid, s in socks.items():
                     while True:
@@ -544,7 +772,10 @@ class Supervisor:
                     if f.gt is not None:
                         f.gt.pump(self.clock.now_ms())
                 if scripted:
-                    runner.tick(now)
+                    try:
+                        runner.tick(now)
+                    except ConnectionError as e:
+                        raise ChildDown(f"companion connection lost: {e}") from e
                     if panel is not None:
                         for eid in [e for e in runner.fired if e not in narrated]:
                             narrated.add(eid)
@@ -553,29 +784,32 @@ class Supervisor:
                             panel.narrate(NARRATION.get(eid, eid) + said)
                     if now >= dur:
                         break
-                elif inter_task is not None and inter_task.done():
-                    break
                 await asyncio.sleep(0.01)
-            await fg.flush()
+            try:
+                await fg.flush(5.0)
+            except (ConnectionError, TimeoutError) as e:
+                raise ChildDown(f"could not deliver the last glasses messages: {e!r}") from e
+        except ChildDown as e:
+            if panel is not None:
+                panel.down(str(e).splitlines()[0])
+            raise
         finally:
             for (aid, eid), t_in in fov_since.items():
                 gt("fov_exit", dur, asset=aid, entity=eid, t_enter=t_in)
             gt_fh.close()
-            for t in (panel_task, inter_task):
+            for t in (panel_task, inter_task, tm_task):
                 if t is not None:
                     t.cancel()
             if self.presser is not None:
                 self.presser.close()
-            if tm_task is not None:
-                tm_task.cancel()
-            await fg.close()
+            with contextlib.suppress(Exception):
+                await fg.close()
             for s in socks.values():
                 s.close()
             for f in self.feeds.values():
                 f.close()
                 if f.gt is not None:
                     f.gt.close()
-        _ = (lla_to_enu, origin)
         return {"fired": runner.fired, "log": runner.log[-200:], "hud_states": len(fg.states),
                 "glasses_events": fg.events[-50:], "gt_modes": modes}
 
@@ -583,10 +817,10 @@ class Supervisor:
 def main(argv: list[str]) -> int:
     try:
         a = validate(build_parser().parse_args(argv))
+        sup = Supervisor(a)
     except Refusal as r:
         print(r.msg, file=sys.stderr)
         return 2
-    sup = Supervisor(a)
     if a.dry_run:
         sup.procs = sup.plan()
         sup.write_manifest()

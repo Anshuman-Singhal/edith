@@ -128,7 +128,7 @@ def test_say_order_and_ptt_window(tmp_path):
             assert len(finals) == 1 and finals[0]["text"] == "drone one scout nai one"
             assert finals[0]["engine"] == "text"
             # voice.text outside a PTT window is ignored
-            fg._enqueue("voice.text", {"session_id": sid, "text": "confirm"})
+            fg.enqueue("voice.text", {"session_id": sid, "text": "confirm"})
             await fg.flush()
             await asyncio.sleep(0.1)
             assert len([m for t, m in r.got if t == "voice.final"]) == 1
@@ -206,7 +206,7 @@ def test_ping_pong_http_and_session_close(tmp_path):
             await asyncio.sleep(1.3)  # companion pings at 1 Hz; FakeGlasses answers
             s = next(iter(r.gw.sessions.values()))
             assert s.rtt_ms is not None and s.rtt_ms < 200
-            fg._enqueue("sys.ping", {"t0_ms": 5})
+            fg.enqueue("sys.ping", {"t0_ms": 5})
             await fg.flush()
             await asyncio.sleep(0.1)
             pong = [e for e in fg.received if e.type == "sys.pong"]

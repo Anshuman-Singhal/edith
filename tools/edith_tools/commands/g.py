@@ -32,7 +32,6 @@ import os
 import re
 import secrets
 import shutil
-import socket
 import struct
 import subprocess
 import sys
@@ -42,6 +41,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from edith_common.paths import repo_root
+
+from edith_tools.cli.util import lan_ips
 
 # --------------------------------------------------------------------------------------------
 # paths
@@ -826,24 +827,6 @@ def make_app(peer: Peer):
     app.router.add_get("/v1/selftest/t11/down", t11_down)
     app.router.add_post("/v1/selftest/t11/up", t11_up)
     return app
-
-
-def lan_ips() -> list[str]:
-    ips = []
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("10.255.255.255", 1))  # no packet is sent
-            ips.append(s.getsockname()[0])
-    except OSError:
-        pass
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            ip = info[4][0]
-            if ip not in ips and not ip.startswith("127."):
-                ips.append(ip)
-    except OSError:
-        pass
-    return ips or ["127.0.0.1"]
 
 
 async def serve(host: str, port: int, out: Path, token: str | None, ready_file: Path | None,

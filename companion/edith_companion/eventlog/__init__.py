@@ -28,8 +28,8 @@ __all__ = ["EventLog", "EventTail", "read_events", "track_det_ids", "DEFAULT_TOP
 
 FILENAME = "events.jsonl"
 # Bus topics the companion logs by default (I5: every transition is in the event log).
-DEFAULT_TOPICS = ("session.*", "glasses.input.event", "glasses.voice.*", "glasses.hud.event",
-                  "voice.*", "intent.*", "proposal.*", "confirmation.*", "safety.*",
+DEFAULT_TOPICS = ("session.*", "gateway.refused", "glasses.input.event", "glasses.voice.*",
+                  "glasses.hud.event", "voice.*", "intent.*", "proposal.*", "confirmation.*", "safety.*",
                   "asset.link", "asset.execution", "asset.mode", "asset.configure",
                   "outbound.*", "alert.*", "track.*", "feedback.*", "tak.*")
 
