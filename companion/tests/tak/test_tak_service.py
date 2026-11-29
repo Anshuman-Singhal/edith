@@ -490,7 +490,7 @@ def test_outbox_enqueue_stays_cheap_at_the_cap(tmp_path):
     assert len(ob) == 20_000 == ob.db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
     assert statistics.median(costs) < 1e-3, statistics.median(costs)
     assert sum(c > 3e-3 for c in costs) <= 3, sorted(costs)[-10:]  # no on-loop WAL checkpoints
-    for k in range(Outbox.PRUNE_EVERY):   # an hour later: everything above is stale
+    for _ in range(Outbox.PRUNE_EVERY):   # an hour later: everything above is stale
         ob.enqueue("late", "track", T0 + 10**9, T0 + 2 * 10**9, blob)
     assert len(ob) <= Outbox.PRUNE_EVERY
     ob.close()
