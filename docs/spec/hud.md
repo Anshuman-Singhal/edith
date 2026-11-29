@@ -35,7 +35,7 @@ Normative detail for [PLAN.md §3.7](../PLAN.md#37-hud). Owner: WS-H (Alisha). W
 - Fit is checked by **measured width on the bundled TTF**, never by character count.
   - Card rows and banner row 3: ≤490 px at 20 px.
   - **Banner row 1 (C102): ≤470 px at 28 px**, with only the 32 px tier glyph reserved. Row 1 is composed on the glasses with the live clock, so fixtures alone cannot prove fit.
-  - **Banner row 2: ≤400 px at 20 px.** The `+N` queue indicator (≈80 px with its tier glyphs) sits at the right end of row 2.
+  - **Banner row 2: ≤400 px at 20 px.** The `+N` queue indicator (≤100 px with its tier glyphs: `+99` measures 99 px) sits at the right end of row 2, so row-2 text is fitted to ≤300 px.
   - **Alert `label` is an enum**, each value ≤160 px at 28 px [measured r3, Pillow on B612-Bold]: `PERSON` 111, `VEHICLE` 113, `GEOFENCE` 143, `TEAMMATE` 154, `D<n> LINK` 109, `TAK LINK` 123, `D<n> BATT` 116, `D<n> TASK` 113, and the flood label `<n> NEW` (111 at n=12). Kinds with no bearing (link, battery, task, TAK) render the label only.
   - The worst bearing tail is ` · 12 o'clock · ~950 m` (302 px; `~` is dropped at ≥1 km), so the worst row 1 is `TEAMMATE` + tail = 456 px.
   - **Tests:** D4 (Pillow) and D11 (Skia) both render every label × 12 clocks × {~50…~950 m in 50 m steps, 1.0…1.5 km in 0.1 km steps} and assert ≤470 px.
@@ -171,8 +171,9 @@ Tests and goldens: `companion/tests/{alerts,hud}/` (`EDITH_REGEN_GOLDENS=1` rege
 ### 10.1 Banner row-2 templates (the only strings in `Alert.row2`)
 
 Producers build row 2 with `edith_companion.alerts.row2`. Each template's worst case is
-≤320 px at 20 px (measured, B612-Bold), so text + the `+N ◆▲` queue (≤80 px) is ≤400 px (C102).
-`row2.SAMPLES` holds the worst cases for the D4 / D11 sweeps.
+≤300 px at 20 px (measured, B612-Bold), so text + the `+N ◆▲` queue (≤100 px) is ≤400 px (C102).
+`row2.SAMPLES` holds the worst cases for the D4 / D11 sweeps. Widths come from the one
+`hud/textfit.py` (max(advance, ink right edge)), which the D4 intent checks import too.
 
 | Kind | Template | Example |
 |---|---|---|
@@ -196,8 +197,17 @@ measured width and tail-ellipsized (`…`) if a producer overruns.
   offers `DETAILS · DISMISS`: `details` expands it back into the queue, `dismiss` dismisses (and
   suppresses) every member; `watch`/`mark` on a flood → NOOP + `SAY DETAILS`.
 - The 60 s budget (≤2 shown) delays CAUTION/ADVISORY in the queue; WARNING and re-shown
-  (pre-empted) alerts bypass it. Never-shown alerts do not expire (C100); producers retract
-  with `AlertEngine.clear(ref)`.
+  (pre-empted) alerts bypass it. Never-shown alerts do not expire (C100): an alert's TTL runs
+  from its first display, so an alert that waited in the queue still gets its full time on
+  the banner. Producers retract with `AlertEngine.clear(ref)`.
+- Producers re-offer a live ref on every update; the engine updates it in place (same
+  `alert_id`, created and expiry kept) and logs no new `alert.created`. An in-place escalation
+  to WARNING (a contact closing inside 150 m becomes `contact_close`) flashes it, takes it out
+  of a flood or a pending gesture undo, and invalidates an open card.
+- DISMISS suppression has one owner, the engine (L31): the 15 m same-class disc is centred
+  where the track was when the operator dismissed it, is sticky for the dismissed track id,
+  and gates CoT for tracks not yet published (`suppressed()`); already published tracks keep
+  their CoT updates and their deletes.
 - WATCH retires the banner and pins the alert (inset pinned); later bare responses with no
   banner displayed apply to the pinned alert (C109). MARK retires it; DISMISS retires,
   suppresses and unpins.
@@ -211,10 +221,15 @@ measured width and tail-ellipsized (`…`) if a producer overruns.
 - Mini-map: north-up ENU metres relative to the operator; entities beyond `map_range_m` are
   omitted (they keep their tape caret); priority self > alert subject > own drones > hostile >
   friends > marked > unknown > points; >12 symbols → 11 + clusters (cells of range/4).
-  Friend-associated and dismissed tracks are not drawn (C52). Track labels are `P`/`V`.
+  Friend-associated, dismissed and tentative (`new`) tracks are not drawn (C52). Track labels
+  are `P`/`V`; the operator's WATCH/MARK/DISMISS sets the track's status (`watched`, `marked`,
+  `dismissed`), which perception updates keep.
 - Inset: WATCH-pinned alert feed > displayed alert feed (with `video.crop/<alert_id>`) >
   `show D<n>` request > tasked drone feed; never without a feed. Night: request only, closed
   10 s after the request. Label `D1 · LIVE · 0.4s` / `D1 · FROZEN 3s` (>1 s old).
+  With video on, perception fills `WorldView.feeds` from each decoded drone feed (boxes:
+  confirmed tracks reprojected into the newest frame, C56) and streams the inset's feed as
+  `video.down/<asset>` JPEG 320×240 at ≤10 fps, plus one `video.crop/<alert_id>`.
 - Declutter: `min` drops unmarked unknowns, points, clusters and ADVISORY banners; `warn`
   keeps self, own drones and the WARNING subject, and only WARNING banners. The card, toasts,
   voice state and WARNINGs survive every level.
