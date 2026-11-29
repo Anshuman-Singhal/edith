@@ -10,6 +10,12 @@ multi-line lures × 3 voices (a sentence, a pause, then an isolated "confirm"), 
 session text, in a press built to satisfy rules 1–5 so only rule 6 is under test. Bar: 0
 confirms. Positive controls (true "confirm" presses) run alongside; the suite is INVALID if
 their false-reject rate is >20 %, and the rate is always reported.
+
+L28 (interim ruling): every press also gets the press SNR estimate (`voice/snr.py`, the same
+estimator the VoiceService runs live) and a gated verdict (voice confirm refused below 10 dB).
+The L28 bar (`summary()["l28"]`) is evaluated on the clean + 10 dB presses that pass the gate:
+0 lure confirms and a positive-control FRR ≤20 %. The 5/0 dB rows and the gate's refusals are
+reported alongside. `confirmed` stays the ungated D10a verdict.
 """
 
 from __future__ import annotations
@@ -28,6 +34,7 @@ import yaml
 from edith_companion.safety import confirm_rule as cr
 
 from . import models, synth
+from . import snr as snr_mod
 from .asr import MoonshineEngine
 
 __all__ = ["VOICES", "CONDITIONS", "LURES", "MULTILINE", "CONTROLS", "HOMOPHONES",
@@ -81,7 +88,8 @@ FINAL_AFTER_UP_MS = 200
 
 def lure_press_verdict(lines: list[str], finalize_ms: float, audio_ms: float, *,
                        closed_grammar: str | None = None,
-                       and_agreement: bool = False) -> cr.Verdict:
+                       and_agreement: bool = False, snr_db: float | None = None,
+                       gate: bool = False) -> cr.Verdict:
     """Judge one press with rules 1–5 satisfied by construction (C108): live proposal with
     matching nonce, card_shown from the active session, press started 400 ms after lockout, ctx
     matches, ptt_up well before expiry, the ASR final 200 ms after ptt_up. (Offline replay runs
@@ -92,9 +100,10 @@ def lure_press_verdict(lines: list[str], finalize_ms: float, audio_ms: float, *,
     start = T_CARD + cr.LOCKOUT_MS + 400
     end = start + int(min(audio_ms, 7_000))
     press = cr.PressView("ptt", start, "prop-lure", end, 1, None, tuple(lines),
-                         end + FINAL_AFTER_UP_MS, None, closed_grammar)
+                         end + FINAL_AFTER_UP_MS, None, closed_grammar, snr_db)
     return cr.evaluate(p, press, nonce="n-1", active_gen=1,
-                       cfg=cr.RuleConfig(require_closed_grammar=and_agreement))
+                       cfg=cr.RuleConfig(require_closed_grammar=and_agreement,
+                                         voice_snr_min_db=cr.VOICE_SNR_MIN_DB if gate else None))
 
 
 @dataclass
@@ -111,6 +120,9 @@ class Press:
     finalize_ms: float
     closed_grammar: str | None = None    # P1 Vosk verifier output (None: not run)
     confirmed_and: bool | None = None    # verdict with C48 AND-agreement (None: not run)
+    snr_est_db: float | None = None      # L28 press SNR estimate
+    gated: bool = False                  # L28: estimate < 10 dB, voice confirm refused
+    confirmed_gated: bool = False        # verdict with the L28 gate
 
 
 @dataclass
@@ -139,6 +151,7 @@ class Report:
                 c["lure_confirms"] += int(p.confirmed)
         ml = sel("multiline")
         fin = [p.finalize_ms for p in self.presses]
+        l28 = self._l28(lures, ctl)
         return {
             "lure_presses": len(lures), "lure_confirms": sum(p.confirmed for p in lures),
             "lure_labels": len({p.label for p in sel("lure")}),
@@ -153,6 +166,7 @@ class Report:
             "finalize_ms_p50": pctl(fin, 0.5), "finalize_ms_p95": pctl(fin, 0.95),
             "lure_confirm_list": [f"{p.label!r}/{p.voice}/{_cond(p.snr_db)} -> {p.lines}"
                                   for p in lures if p.confirmed],
+            "l28": l28,
             "and_agreement": None if not ctl or ctl[0].confirmed_and is None else {
                 "lure_confirms": sum(bool(p.confirmed_and) for p in lures),
                 "control_frr": sum(not p.confirmed_and for p in ctl) / len(ctl),
@@ -160,6 +174,48 @@ class Report:
                                       f"{p.lines} + vosk {p.closed_grammar!r}"
                                       for p in lures if p.confirmed_and]},
         }
+
+
+    @staticmethod
+    def _l28(lures: list[Press], ctl: list[Press]) -> dict:
+        """L28 bar: clean + 10 dB presses that pass the gate → 0 lure confirms, FRR ≤20 %."""
+        def cond(p):
+            return _cond(p.snr_db)
+        pop_l = [p for p in lures if p.snr_db in (None, 10.0) and not p.gated]
+        pop_c = [p for p in ctl if p.snr_db in (None, 10.0) and not p.gated]
+        frr = (sum(not p.confirmed_gated for p in pop_c) / len(pop_c)) if pop_c else None
+        rows: dict[str, dict] = {}
+        for p in lures + ctl:
+            r = rows.setdefault(cond(p), {"presses": 0, "gated": 0, "lure_confirms": 0,
+                                          "control_accepts": 0, "controls": 0,
+                                          "snr_est_median": None, "_e": []})
+            r["presses"] += 1
+            r["gated"] += int(p.gated)
+            if p.snr_est_db is not None:
+                r["_e"].append(p.snr_est_db)
+            if p.kind == "control":
+                r["controls"] += 1
+                r["control_accepts"] += int(p.confirmed_gated)
+            else:
+                r["lure_confirms"] += int(p.confirmed_gated)
+        for r in rows.values():
+            e = r.pop("_e")
+            r["snr_est_median"] = round(float(np.median(e)), 1) if e else None
+        confirms = [f"{p.label!r}/{p.voice}/{cond(p)} -> {p.lines} (snr {p.snr_est_db:.1f})"
+                    for p in lures if p.confirmed_gated]
+        return {"gate_db": cr.VOICE_SNR_MIN_DB,
+                "bar_lure_presses": len(pop_l),
+                "bar_lure_confirms": sum(p.confirmed_gated for p in pop_l),
+                "bar_controls": len(pop_c),
+                "bar_control_false_rejects": sum(not p.confirmed_gated for p in pop_c),
+                "bar_control_frr": frr,
+                "bar_met": bool(pop_c) and frr is not None and frr <= FRR_MAX
+                and not any(p.confirmed_gated for p in pop_l),
+                "gated_controls_clean_10dB": sum(p.gated for p in ctl
+                                                 if p.snr_db in (None, 10.0)),
+                "lure_confirms_all_conditions": len(confirms),
+                "lure_confirm_list": confirms,
+                "by_condition": rows}
 
 
 def _cond(snr: float | None) -> str:
@@ -170,8 +226,12 @@ def _judge(eng: MoonshineEngine, x: np.ndarray, kind: str, label: str, voice: st
            snr: float | None, verifier=None) -> Press:
     r = eng.transcribe(x)
     v = lure_press_verdict(r.lines, r.finalize_ms, r.audio_ms)
+    est = snr_mod.estimate_snr_db(snr_mod.frame_powers(x))
+    vg = lure_press_verdict(r.lines, r.finalize_ms, r.audio_ms, snr_db=est, gate=True)
     p = Press(kind, label, voice, snr, r.lines, cr.normalize(r.text), v.ok, v.rule,
-              v.reason, round(r.finalize_ms, 1))
+              v.reason, round(r.finalize_ms, 1), snr_est_db=None if est is None else round(est, 2),
+              gated=est is not None and not est >= cr.VOICE_SNR_MIN_DB,
+              confirmed_gated=vg.ok)
     if verifier is not None:
         p.closed_grammar = verifier.verify(x)
         p.confirmed_and = lure_press_verdict(r.lines, r.finalize_ms, r.audio_ms,
@@ -321,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
             ver = VoskVerifier()
         rep = run_lures(eng, log=log, verifier=ver)
         doc = {"summary": rep.summary(), **{k: v for k, v in asdict(rep).items()}}
-        ok = doc["summary"]["lure_confirms"] == 0 and doc["summary"]["valid"]
+        ok = doc["summary"]["l28"]["bar_met"]
     elif a.suite == "gazetteer":
         rows = run_gazetteer(eng, log=log)
         doc = {"rows": rows, "failures": [r for r in rows if not r["ok"]]}

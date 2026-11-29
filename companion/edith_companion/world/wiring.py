@@ -16,6 +16,7 @@ resolver=…, monitor=InvariantMonitor)` and connects it:
 | a tick task | `tick()` at 20 Hz |
 | `glasses.binary.audio.up` + voice session/PTT records | `VoiceService` (ASR) → `voice.partial`/`voice.final` to the glasses; every line → `on_voice_line` (+ press SNR, L28), then D4 `interpret(…, "written")` → `on_intent` |
 | `ui.touch` (gateway `POST /ui/touch`) | `on_touch_companion` |
+| `ui.say` / `ui.stop` (loopback presenter panel, `--demo --glasses` only) | a `trigger: text` press on the active glasses session / `stop("all")` |
 
 ASR (D10a → D3a, docs/requests/c.md): one `VoiceService` per companion, fed only by the glasses
 session that opened the voice session. `EDITH_ASR` picks the engine: `auto` (default; Moonshine
@@ -103,6 +104,9 @@ class SafetyWiring:
         bus.subscribe("outbound.sent", lambda _t, r: self.monitor.feed("outbound", r))
         bus.subscribe("glasses.binary.audio.up", self._on_audio)
         bus.subscribe("ui.touch", self._on_ui_touch)
+        bus.subscribe("ui.say", self._on_ui_say)
+        bus.subscribe("ui.stop", lambda _t, r: self._call(self.core.stop, "all", "companion"))
+        self._say_n = 0
         self.asr_mode = os.environ.get("EDITH_ASR", "auto").strip().lower() or "auto"
         self.engine: Any = None
         self.voice: Any = None              # VoiceService, built at start()
@@ -236,6 +240,35 @@ class SafetyWiring:
         if intent is not None:
             self.c.bus.publish("intent.parsed", intent)
             self._call(self.core.on_intent, intent)
+
+    def _on_ui_say(self, _t: str, r: dict) -> None:
+        """Presenter panel (gateway `/ui/say`, loopback + token + `--demo --glasses` only): the
+        typed text is one `trigger: text` press, exactly as FakeGlasses' `say` (C87) but on the
+        companion, so the real glasses stay the active session (card_shown, gen) and nothing is
+        injectable over the WS. Rules 1–6 apply unchanged."""
+        from edith_common.models import InputEvent, VoiceSessionStart, VoiceText
+
+        self._say_n += 1
+        sid = f"vs-panel-{self._say_n}"
+        now = self.c.clock.now_ms()
+        p = self.core.live
+        ctx = {"proposal_id": p.id} if p is not None and p.f.get("card_shown_ms") else {}
+        g = 1_000_000 + self._say_n
+        self._call(self.core.on_input, InputEvent(kind="ptt_down", gesture_seq=g,
+                                                  pointer_count=1, held_ms=300, ctx=ctx),
+                   t_recv_ms=now, rtt_ms=0.0)
+        self._call(self.core.on_voice_session, VoiceSessionStart(session_id=sid, trigger="text"))
+        self._call(self.core.on_voice_text, VoiceText(session_id=sid, text=r["text"]))
+        self.c.bus.publish("voice.final", {"session_id": sid, "text": r["text"], "conf": None,
+                                           "engine": "text-panel", "t_recv_ms": now})
+        intent = self.interpret(r["text"], sid)
+        if intent is not None:
+            self.c.bus.publish("intent.parsed", intent)
+            self._call(self.core.on_intent, intent)
+        self._call(self.core.on_input, InputEvent(kind="ptt_up", gesture_seq=g,
+                                                  pointer_count=1), t_recv_ms=self.c.clock.now_ms(),
+                   rtt_ms=0.0)
+        r["result"] = sid
 
     def _on_ui_touch(self, _t: str, r: dict) -> None:
         """`/ui/touch` hold on the companion (touch_companion): confirm the live card by id."""
