@@ -96,6 +96,7 @@ class View:
     def ground_homography(self) -> np.ndarray:
         """3×3 H mapping ground (e, n, 1) → image (u, v, 1)."""
         e, n, h = self.C
+        h = max(h, 0.3)  # a camera on the ground still sits above it; keeps H non-singular
         T = np.array([[1.0, 0, -e], [0, 1, -n], [0, 0, -h]])
         return self.Km @ self.R.T @ T
 

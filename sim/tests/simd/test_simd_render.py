@@ -134,3 +134,12 @@ def test_render_720p_25fps_single_thread():
     fps = len(feed_view) / (time.perf_counter() - t)
     print(f"\nrender 720p single-thread: {fps:.1f} fps (load: basemap warp + 6 sprites + noise)")
     assert fps >= 25.0
+
+
+def test_landed_camera_renders_quickly():
+    """Regression: a drone on the ground (rel_alt 0) used to hang warpPerspective."""
+    v = View.from_pose(pose_fn(rel=0.0)(0.0), ORIGIN, "stabilized", -60.0, 0.0,
+                       intrinsics(320, 180, 70), 320, 180)
+    t = time.perf_counter()
+    img = Renderer(320, 180, small_basemap, noise_sigma=0).render(v, [])
+    assert img.shape == (180, 320, 3) and time.perf_counter() - t < 2.0

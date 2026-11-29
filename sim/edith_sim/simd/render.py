@@ -191,6 +191,7 @@ class Renderer:
         self.w, self.h = w, h
         self._bm_fn = basemap
         self._bm: Basemap | None = None
+        self._fill: tuple | None = None
         self.frames = 0
         rng = np.random.default_rng(seed)
         self._noise = []
@@ -216,8 +217,10 @@ class Renderer:
                boxes: bool = False) -> np.ndarray:
         bm = self.basemap
         M = view.ground_homography() @ bm.A
+        if self._fill is None:
+            self._fill = tuple(float(c) for c in bm.img[::16, ::16].reshape(-1, 3).mean(axis=0))
         img = cv2.warpPerspective(bm.img, M, (self.w, self.h), flags=cv2.INTER_LINEAR,
-                                  borderMode=cv2.BORDER_REFLECT)
+                                  borderMode=cv2.BORDER_CONSTANT, borderValue=self._fill)
         corners_u = np.array([0, self.w, 0, self.w], float)
         corners_v = np.array([0, 0, self.h, self.h], float)
         if np.any(view.ray_up(corners_u, corners_v) > -0.02):
