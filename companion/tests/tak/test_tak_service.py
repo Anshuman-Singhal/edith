@@ -456,14 +456,44 @@ def test_outbox_survives_restart_caps_and_drops_expired(tmp_path, monkeypatch):
     assert path.exists()
     ob = Outbox(str(path), now_ms=clk.now_ms() + 301_000)     # m-f row stale, h-e row not
     rows = ob.drain(clk.now_ms() + 301_000)
-    assert [cot.parse_xml(d).how for _u, _k, d in rows] == ["h-e"]
+    assert [cot.parse_xml(q.data).how for q in rows] == ["h-e"]
+    assert all(q.restored for q in rows) and rows[0].prov.track_id == "1"
     assert ob.stats["dropped_expired"] == 1
     capped = Outbox(":memory:", max_rows=3)
     capped.enqueue("m", "track", T0, T0 + 9e9, b"mark")
     for k in range(4):
         capped.enqueue(f"u{k}", "track", T0, T0 + 9e9, f"mf{k}".encode(), droppable=True)
-    assert [d for _u, _k, d in capped.drain(T0)] == [b"mark", b"mf2", b"mf3"]
-    assert capped.stats["dropped_cap"] == 2
+    assert len(capped) == 3
+    assert [q.data for q in capped.drain(T0)] == [b"mark", b"mf2", b"mf3"]
+    assert capped.stats["dropped_cap"] == 2 and len(capped) == 0
+
+
+def test_outbox_enqueue_stays_cheap_at_the_cap(tmp_path):
+    """R2-6: a full file outbox (20k rows of ~900 B) costs < 1 ms per enqueue on the loop, and
+    rows that went stale while queued are pruned without waiting for a drain."""
+    import statistics
+    import time
+
+    from edith_companion.tak.link import Outbox
+
+    ob = Outbox(str(tmp_path / "ob.sqlite"), max_rows=20_000)
+    blob = b"x" * 900
+    for k in range(20_000):
+        ob.enqueue(f"u{k % 50}", "track", T0, T0 + 10**9, blob, droppable=k % 3 > 0)
+    ob.enqueue("self", "self", T0, T0 + 10**9, blob)
+    costs = []
+    for k in range(1000):
+        t = time.perf_counter()
+        ob.enqueue(f"u{k % 50}", "track" if k % 2 else "self", T0, T0 + 10**9, blob,
+                   droppable=k % 2 == 1)
+        costs.append(time.perf_counter() - t)
+    assert len(ob) == 20_000 == ob.db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
+    assert statistics.median(costs) < 1e-3, statistics.median(costs)
+    assert sum(c > 3e-3 for c in costs) <= 3, sorted(costs)[-10:]  # no on-loop WAL checkpoints
+    for k in range(Outbox.PRUNE_EVERY):   # an hour later: everything above is stale
+        ob.enqueue("late", "track", T0 + 10**9, T0 + 2 * 10**9, blob)
+    assert len(ob) <= Outbox.PRUNE_EVERY
+    ob.close()
 
 
 def test_cot_course_never_360():
@@ -473,3 +503,52 @@ def test_cot_course_never_360():
     tr = E.build_track("c", T0, track_id="1", cls="person", lat=40, lon=-88, hae=0, ce=5,
                        alias="a", conf=0.5, vel_e=-1e-18, vel_n=1.0)
     assert ev.course == 0.0 and tr.course == 0.0
+
+
+def test_restarted_service_flush_never_resends_friend_and_keeps_human_mark(tmp_path):
+    """R2-1: a TakService restarted on the same outbox file has no track state. Queued rows
+    carry their own provenance and association/dismissal state; with no live state the flush
+    sends only deletes and human-provenance rows (the operator's MARK and reclassify)."""
+    path = str(tmp_path / "tak_outbox.sqlite")
+    clk, tr = ManualClock(), EmuMemory()
+    a = TakService(TakConfig(transport="mesh-emu", outbox_path=path), clk, transport=tr)
+    a.publish_track(make_track("7", e=100))                 # unknown, queued (link never ok)
+    a.publish_track(make_track("9", e=300))
+    a.publish_track(make_track("5", e=500))                 # later dismissed
+    clk.advance(1.2)
+    a.publish_track(make_track("7", e=101))
+    a.on_feedback(_fb("9", "mark", clk))
+    a.on_feedback(_fb("9", "reclassify", clk, affiliation="hostile"))
+    a.on_feedback(_fb("5", "mark", clk))
+    a.on_feedback(_fb("5", "dismiss", clk))
+    clk.advance(1.0)
+    a.publish_track(make_track("7", e=102, assoc_friend_uid="EDITH-SIM-tm-2"))  # now a friend
+    a.update_self(40.07, -88.63)                            # machine PLI from the old run
+    assert tr.out == [] and len(a.outbox) > 0
+    a.outbox.close()                                        # crash / restart, same run dir
+
+    clk.advance(2.0)
+    tr2 = EmuMemory()
+    b = TakService(TakConfig(transport="mesh-emu", outbox_path=path), clk, transport=tr2)
+    _pong(tr2, clk)
+    got = [(ev.uid.rsplit("-", 1)[-1], ev.type, ev.how) for ev in _sent(tr2)
+           if not ev.type.startswith("t-x-c-t")]
+    assert [g for g in got if g[0] == "7"] == [("7", "t-x-d-d", "h-g-i-g-o")]
+    assert [g for g in got if g[0] == "5"] == [("5", "t-x-d-d", "h-g-i-g-o")]
+    nine = [g for g in got if g[0] == "9"]
+    assert nine and nine[-1] == ("9", "a-h-G", "h-e")       # the human MARK survives
+    assert all(how != "m-f" for _u, _t, how in got)         # no machine rows without state
+    assert not any(ev.type.startswith("a-f-G-U-C") for ev in _sent(tr2))
+    assert b.guard.refusals == []
+
+
+def test_explicit_outbox_path_wins_over_env(tmp_path, monkeypatch):
+    """R2-10: the companion passes `<run_dir>/tak_outbox.sqlite`; that wins over $EDITH_RUN_DIR."""
+    monkeypatch.setenv("EDITH_RUN_DIR", str(tmp_path / "env"))
+    path = tmp_path / "run" / "tak_outbox.sqlite"
+    path.parent.mkdir()
+    svc = TakService(TakConfig(transport="mesh-emu", outbox_path=str(path)), ManualClock(),
+                     transport=EmuMemory())
+    svc.publish_track(make_track("1"))
+    svc.outbox.close()
+    assert path.exists() and not (tmp_path / "env").exists()
