@@ -1,7 +1,8 @@
 """Ground-truth detector (WS-E; sim spec §4, C59, C84, C96).
 
 Runs inside the sim, reads ``FrameTruth`` records in-process (plus the *true* camera pose for
-clutter projection) and emits ``[Detection]`` (``placement=offload, model=gt``) on UDP 5800+i
+clutter projection) and emits ``{"frame_id", "detections": [Detection]}`` (``placement=offload,
+model=gt``; one datagram per processed frame, empty frames included) on UDP 5800+i
 — the same path as a P3 offload server — at the camera's virtual rate capped at 4 Hz. It
 applies ``pd``, ``fa_per_h``, latency, bbox noise, scripted ``confusions`` (entity → class,
 e.g. the planted deer → person) and persistent ``clutter`` (fixed ground points that keep
@@ -20,14 +21,12 @@ Config (scenario ``gt_detector`` block)::
 from __future__ import annotations
 
 import json
-import math
 import random
 import socket
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import numpy as np
-from edith_common.geo import lla_to_enu
+from edith_common.camera import cam_R_from_meta, centre_from_meta, world_to_pixel
 from edith_common.ports import port
 
 RATE_CAP_HZ = 4.0
@@ -35,32 +34,12 @@ TILE_SCALE = 416 / 692      # detector input scale for det_px_h (C58)
 CLASS_MAP = {"person": "person", "vehicle": "vehicle", "animal": "other", "other": "other"}
 
 
-def _lla_to_enu(lat: float, lon: float, alt: float, origin) -> tuple[float, float, float]:
-    return lla_to_enu(lat, lon, alt, origin)
-
-
-def _cam_R(meta: dict) -> np.ndarray:
-    """World(ENU) ← optical for a stabilized gimbal (sim spec §4; same convention as
-    companion perception/geo.py, which D8 tests)."""
-    pe, g = meta["pose_est"], meta.get("gimbal") or {}
-    y = math.radians(float(pe["yaw_deg"]) + float(g.get("yaw_deg", 0.0)))
-    p = math.radians(float(g.get("pitch_deg", -60.0)))
-    f = np.array([math.cos(y) * math.cos(p), math.sin(y) * math.cos(p), -math.sin(p)])  # NED
-    r = np.array([-math.sin(y), math.cos(y), 0.0])
-    d = np.cross(f, r)
-    M = np.array([[0.0, 1, 0], [1, 0, 0], [0, 0, -1]])
-    return M @ np.column_stack([r, d, f])
-
-
 def project_ground(meta: dict, origin, e: float, n: float, z: float = 0.0):
-    pe = meta["pose_est"]
-    ce, cn, _ = _lla_to_enu(pe["lat"], pe["lon"], pe.get("alt_msl_m", 0.0), origin)
-    c = np.array([ce, cn, float(meta.get("rel_alt_m", pe.get("alt_agl_m", 0.0)))])
-    pc = _cam_R(meta).T @ (np.array([e, n, z]) - c)
-    if pc[2] <= 0:
-        return None
+    """(u, v, distance) of a world point in the frame ``meta`` describes (either gimbal mode,
+    roll included), or None if behind the camera."""
     k = meta["K"]
-    return k["fx"] * pc[0] / pc[2] + k["cx"], k["fy"] * pc[1] / pc[2] + k["cy"], float(np.linalg.norm(pc))
+    return world_to_pixel(cam_R_from_meta(meta), centre_from_meta(meta, origin), k["fx"],
+                          k["fy"], k["cx"], k["cy"], e, n, z)
 
 
 @dataclass
@@ -200,7 +179,10 @@ class GtDetector:
         dets = self.detect(truth, true_meta)
         if dets is None:
             return
-        self._queue.append((now_ms + self.cfg.latency_ms, json.dumps(dets).encode()))
+        # always the object form: an empty frame still carries its frame_id, so the companion
+        # steps its tracker (misses, coast cap) on frames with nothing in them (PER-1)
+        doc = {"frame_id": truth["frame_id"], "detections": dets}
+        self._queue.append((now_ms + self.cfg.latency_ms, json.dumps(doc).encode()))
         self.pump(now_ms)
 
     def pump(self, now_ms: float) -> int:
