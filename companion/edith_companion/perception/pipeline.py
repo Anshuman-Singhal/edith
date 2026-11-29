@@ -112,7 +112,7 @@ class Perception:
     def process(self, asset_id: str, meta: dict, dets: Iterable[dict],
                 frame: np.ndarray | None = None, t_ms: int | None = None) -> list[dict]:
         feed = self._feed_for(asset_id, meta.get("geo_quality"))
-        t = int(t_ms if t_ms is not None else meta.get("t_capture_ms") or meta["t_sim_ms"])
+        t = int(t_ms if t_ms is not None else frame_ms(meta))
         dets = list(dets)
         feed.last_t = max(t, feed.last_t or t)
         if feed.cfg.geo_quality == "pseudo":
@@ -300,6 +300,11 @@ class Perception:
     # ---------------------------------------------------------------- views
     def tracks(self, include_lost: bool = False) -> list[dict]:
         return [d for d in self._out.values() if include_lost or d["status"] != "lost"]
+
+
+def frame_ms(meta: dict) -> int:
+    """A FrameMeta's capture time: the clock the tracker and the scheduler run on."""
+    return int(meta.get("t_capture_ms") or meta["t_sim_ms"])
 
 
 def to_wire(track: dict) -> dict:
