@@ -1,5 +1,7 @@
-"""Gateway HTTP: `/ui/touch` (companion touch confirm) and the presenter panel endpoints
-(`/ui/say`, `/ui/stop`, `/ui/hud`: `EDITH_LOCAL_SAY=1`, loopback peers, token)."""
+"""Gateway HTTP `/ui/*` (L30): loopback peers, `Authorization: Bearer`, JSON bodies only;
+companion touch confirm stamped on the companion clock (`/ui/touch/down` → `/ui/touch/up`,
+SAF-10); HOLD ALL always available (SAF-11); the presenter panel `/ui/say` behind
+`EDITH_LOCAL_SAY=1`."""
 
 from __future__ import annotations
 
@@ -20,57 +22,94 @@ def _rig(tmp_path):
     cfg = CompanionConfig(ws_port=0, http_port=0, run_dir=tmp_path, hud="minimal")
     bus = Bus()
     got: list = []
-    bus.subscribe("ui.*", lambda t, m: got.append((t, m)))
+    bus.subscribe("ui.*", lambda t, m: got.append((t, dict(m))))
     return cfg, bus, Gateway(cfg, bus, World(bus=bus), ScaledClock(time.time_ns(), 1.0)), got
 
 
-def test_ui_touch_and_panel(tmp_path, monkeypatch):
-    cfg, bus, gw, got = _rig(tmp_path)
-
+def _run(gw, fn):
     async def go():
         await gw.start()
-        base = f"http://127.0.0.1:{gw.http_port}"
-        out = {}
         try:
             async with aiohttp.ClientSession() as s:
-                async def post(path, body):
-                    async with s.post(base + path, json=body) as r:
-                        return r.status, await r.json()
-                out["touch"] = await post("/ui/touch", {"token": cfg.token, "proposal_id": "p1",
-                                                        "hold_ms": 1200})
-                out["touch_bad"] = await post("/ui/touch", {"token": "x", "proposal_id": "p1",
-                                                            "hold_ms": 1200})
-                out["say_off"] = await post("/ui/say", {"token": cfg.token, "text": "confirm"})
-                monkeypatch.setenv("EDITH_LOCAL_SAY", "1")
-                out["say_badtok"] = await post("/ui/say", {"token": "x", "text": "confirm"})
-                out["say"] = await post("/ui/say", {"token": cfg.token, "text": "confirm"})
-                out["stop"] = await post("/ui/stop", {"token": cfg.token})
-                async with s.get(f"{base}/ui/hud?token={cfg.token}") as r:
-                    out["hud"] = (r.status, await r.json())
+                return await fn(s, f"http://127.0.0.1:{gw.http_port}")
         finally:
             await gw.stop()
+
+    return asyncio.run(asyncio.wait_for(go(), 20))
+
+
+def test_ui_auth_json_and_touch(tmp_path, monkeypatch):
+    monkeypatch.delenv("EDITH_LOCAL_SAY", raising=False)
+    cfg, bus, gw, got = _rig(tmp_path)
+    auth = {"Authorization": f"Bearer {cfg.token}"}
+
+    async def fn(s, base):
+        out = {}
+
+        async def post(path, body=None, headers=auth, **kw):
+            async with s.post(base + path, json=body if body is not None else {},
+                              headers=headers, **kw) as r:
+                return r.status, await r.json(content_type=None)
+
+        out["no_auth"] = await post("/ui/stop", headers={})
+        out["body_token"] = await post("/ui/stop", {"token": cfg.token}, headers={})
+        out["bad_auth"] = await post("/ui/stop", headers={"Authorization": "Bearer x"})
+        async with s.post(base + "/ui/touch/down", data='{"proposal_id": "p1"}',
+                          headers={**auth, "Content-Type": "text/plain"}) as r:
+            out["text_plain"] = r.status
+        out["lone_up"] = await post("/ui/touch/up", {"proposal_id": "p1"})
+        out["down"] = await post("/ui/touch/down", {"proposal_id": "p1"})
+        await asyncio.sleep(0.3)
+        out["up_other"] = await post("/ui/touch/up", {"proposal_id": "p2"})
+        out["down2"] = await post("/ui/touch/down", {"proposal_id": "p1"})
+        await asyncio.sleep(0.3)
+        out["up"] = await post("/ui/touch/up", {"proposal_id": "p1"})
+        out["stop"] = await post("/ui/stop")             # SAF-11: no EDITH_LOCAL_SAY needed
+        out["say_off"] = await post("/ui/say", {"text": "drone one rtl"})
+        async with s.get(base + "/ui/hud", headers=auth) as r:
+            out["hud"] = (r.status, await r.json())
+        async with s.get(base + "/ui/hud") as r:
+            out["hud_noauth"] = r.status
         return out
 
-    o = asyncio.run(go())
-    assert o["touch"][0] == 200 and o["touch_bad"][0] == 401
-    assert o["say_off"][0] == 404 and o["say_badtok"][0] == 401
-    assert o["say"][0] == 200 and o["stop"][0] == 200 and o["hud"][0] == 200
-    assert "assets" in o["hud"][1]
+    o = _run(gw, fn)
+    assert o["no_auth"][0] == 401 and o["body_token"][0] == 401 and o["bad_auth"][0] == 401
+    assert o["text_plain"] == 415
+    assert o["lone_up"][0] == 409 and o["lone_up"][1]["ok"] is False
+    assert o["up_other"][0] == 409
+    assert o["down"][0] == 200 and o["up"][0] == 200
+    assert o["up"][1]["ok"] is False                  # no safety core subscribed: no verdict
+    assert 250 <= o["up"][1]["held_ms"] <= 1000
+    assert o["stop"][0] == 200 and o["say_off"][0] == 404
+    assert o["hud"][0] == 200 and "assets" in o["hud"][1] and o["hud_noauth"] == 401
     kinds = [t for t, _ in got]
-    assert kinds == ["ui.touch", "ui.say", "ui.stop"]
+    assert kinds == ["ui.touch", "ui.stop"]
     t = got[0][1]
-    assert t["proposal_id"] == "p1" and t["up_ms"] - t["down_ms"] == 1200
-    assert got[1][1]["text"] == "confirm"
+    assert t["proposal_id"] == "p1" and 250 <= t["up_ms"] - t["down_ms"] <= 1000
 
 
-def test_panel_refuses_non_loopback(tmp_path, monkeypatch):
+def test_ui_say_panel(tmp_path, monkeypatch):
     monkeypatch.setenv("EDITH_LOCAL_SAY", "1")
+    cfg, bus, gw, got = _rig(tmp_path)
+    bus.subscribe("ui.say", lambda t, m: m.update(result="vs-panel-1"))
+
+    async def fn(s, base):
+        async with s.post(base + "/ui/say", json={"text": "drone one rtl"},
+                          headers={"Authorization": f"Bearer {cfg.token}"}) as r:
+            return r.status, await r.json()
+
+    status, body = _run(gw, fn)
+    assert status == 200 and body == {"ok": True, "text": "drone one rtl",
+                                      "result": "vs-panel-1"}
+
+
+def test_ui_refuses_non_loopback(tmp_path):
     cfg, _bus, gw, _ = _rig(tmp_path)
     tr = mock.Mock()
     tr.get_extra_info.side_effect = lambda k, d=None: ("192.168.1.30", 5555) if k == "peername" \
         else d
-    req = make_mocked_request("POST", "/ui/say", transport=tr)
-    assert gw._local_panel(req, cfg.token).status == 403
-    tr.get_extra_info.side_effect = lambda k, d=None: ("127.0.0.1", 5555) if k == "peername" \
-        else d
-    assert gw._local_panel(make_mocked_request("POST", "/ui/say", transport=tr), cfg.token) is None
+    req = make_mocked_request("POST", "/ui/touch/up", transport=tr,
+                              headers={"Authorization": f"Bearer {cfg.token}",
+                                       "Content-Type": "application/json"})
+    _b, no = asyncio.run(gw._ui(req))
+    assert no is not None and no.status == 403
