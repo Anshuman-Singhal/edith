@@ -118,6 +118,54 @@ class LinkTest {
         } finally { link.shutdown() }
     }
 
+    /** R2-7: re-provisioning after a refusal reconnects even when nothing changed (the companion restarted with that token). */
+    @Test fun reprovisioningAfterARefusalReconnectsWithTheSameToken() {
+        class Refuser : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) { webSocket.close(4401, "bad token") }
+        }
+        server.enqueue(MockResponse().withWebSocketUpgrade(Refuser()))
+        server.enqueue(MockResponse().withWebSocketUpgrade(peers[0]))
+        server.start()
+        val s = session(AppConfig(ws = "ws://127.0.0.1:${server.port}/v1/ws", token = "T"), Clock(), FakeMic(), FakeTransport())
+        val link = CompanionLink(http, { s.cfg.ws }, { s.helloEnvelope() }, s, backoffMs = listOf(50))
+        s.transport = link
+        link.start()
+        try {
+            waitFor { link.refused != null }
+            link.reprovision(changed = false)                          // same ws, token and src
+            assertEquals("sys.hello", peers[0].next()["type"]!!.jsonPrimitive.content)
+            waitFor { link.connected }
+            assertEquals(null, link.refused)
+            assertEquals(2, link.connects)                             // the refused one, then this one
+            link.reprovision(changed = false)                          // connected and not refused: left alone
+            Thread.sleep(200)
+            assertEquals(2, link.connects)
+        } finally { link.shutdown() }
+    }
+
+    /** R2-4: shutdown (HudActivity.onDestroy) during a connect to a hung companion never throws on OkHttp's thread. */
+    @Test fun shutdownDuringAnInFlightConnectNeverThrowsOnOkHttpsThread() {
+        val uncaught = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught += e }
+        val hung = java.net.ServerSocket(0)
+        val acceptor = Thread {                                          // accepts, says nothing, closes after 600 ms
+            runCatching { while (true) { val c = hung.accept(); Thread { Thread.sleep(600); c.close() }.start() } }
+        }.apply { isDaemon = true; start() }
+        try {
+            val s = session(AppConfig(ws = "ws://127.0.0.1:${hung.localPort}/v1/ws"), Clock(), FakeMic(), FakeTransport())
+            val link = CompanionLink(http, { s.cfg.ws }, { s.helloEnvelope() }, s)
+            link.start()
+            Thread.sleep(150)
+            link.stop(); link.shutdown()                                // onStop, onDestroy
+            Thread.sleep(1200)
+            assertEquals(emptyList<Throwable>(), uncaught.toList())
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(old)
+            hung.close(); acceptor.interrupt()
+        }
+    }
+
     /** GLS-7: backoff 250, 500, 1000, 2000 ms with ±25% jitter, never above 2 s; reset only by the companion's first frame. */
     @Test fun backoffIsCappedAt2sWithJitter() {
         val d = (0..6).map { CompanionLink.delayMs(listOf(250, 500, 1000, 2000), it, 0.5) }

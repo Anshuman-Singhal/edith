@@ -43,6 +43,7 @@ class Provenance:
     affiliation_src: str | None = None    # tracks: machine|human
     assoc_friend_uid: str | None = None   # tracks: set ⇒ never published
     track_id: str | None = None
+    dismissed: bool = False               # tracks: operator-dismissed when emitted
 
 
 class ScopeGuard:

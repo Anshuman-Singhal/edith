@@ -10,9 +10,11 @@
 #                                           install + provision the HUD app (D12) instead:
 #                                           am start --es ws ws://IP:7400/v1/ws --es token T --es k v …
 #                                           --extra overrides (AppConfig keys, e.g. touch_slop_px=30,
-#                                           slide_axes=xy, pose_remap=-y,x, temple_confirm=true; k= drops
-#                                           one) are kept in runs/bringup/hud_overrides.json and re-sent
-#                                           on every --hud provisioning, so a reinstall keeps them.
+#                                           slide_axes=xy, pose_remap=-y,x, temple_confirm=true) are kept in
+#                                           runs/bringup/hud_overrides.json and re-sent on every --hud
+#                                           provisioning, so a reinstall keeps them. k= drops one there and
+#                                           sends --es k '' once, which removes it on the device (back to
+#                                           the APK's default).
 # Options: --serial S, --apk PATH, --peer ws://ip:7400/v1/selftest, --peer-ip IP, --port N,
 #          --token T, --wifi IP (T2 via that IP), --sample-apk PATH (vendor sample for T3),
 #          --out FILE (record path), --benchmark-model BIN --model M.tflite (T18 host side,
@@ -296,8 +298,9 @@ provision_hud() {
   local ws="ws://$PEER_IP:$PORT/v1/ws" extras=() k v
   [[ -n "$PEER_IP" ]] && extras+=(--es ws "$ws")
   [[ -n "$TOKEN" ]] && extras+=(--es token "$TOKEN")
-  # Device overrides (GLS-10): merge --extra into the saved set, then send all of them. The token
-  # is never saved; ws/token come from --peer-ip/--token.
+  # Device overrides (GLS-10): merge --extra into the saved set, then send all of them, plus an
+  # empty value for each key dropped now (k=), which the HUD removes from its prefs (R2-2). The
+  # token is never saved; ws/token come from --peer-ip/--token.
   local merged
   merged="$(python3 -I - "$HUD_OVERRIDES" "${HUD_EXTRAS[@]}" <<'PY'
 import json, os, re, sys
@@ -308,19 +311,24 @@ if os.path.isfile(path):
         saved = {k: str(v) for k, v in json.load(open(path)).items()}
     except (ValueError, AttributeError):
         print(f"bringup: ignoring unreadable {path}", file=sys.stderr)
+dropped = set()
 for kv in given:
     k, sep, v = kv.partition("=")
     if not sep or not re.fullmatch(r"[a-z][a-z0-9_]*", k) or k in ("ws", "token", "reset"):
         sys.exit(f"bringup: --extra wants key=value with an AppConfig key (not ws/token/reset): {kv!r}")
     if v == "":
         saved.pop(k, None)
+        dropped.add(k)
     else:
         saved[k] = v
+        dropped.discard(k)
 if given:
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     json.dump(dict(sorted(saved.items())), open(path, "w"), indent=2)
 for k, v in sorted(saved.items()):
     print(f"{k}\t{v}")
+for k in sorted(dropped):
+    print(f"{k}\t''")  # quoted for the device shell: adb shell joins its arguments, so a bare "" would vanish
 PY
 )" || { step provision Provision fail "bad --extra"; return 1; }
   while IFS=$'\t' read -r k v; do [[ -n "$k" ]] && extras+=(--es "$k" "$v"); done <<<"$merged"

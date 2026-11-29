@@ -8,6 +8,15 @@ import android.os.SystemClock
 import android.util.TypedValue
 import android.view.MotionEvent
 import androidx.test.core.app.ApplicationProvider
+import edith.app.core.AppConfig
+import edith.app.core.HudSession
+import edith.app.core.Transport
+import edith.app.core.Wire
+import edith.platform.MicPort
+import edith.platform.PcmStream
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -66,6 +75,81 @@ class HudActivityTest {
         assertEquals("tok-2", b.session.cfg.token)
         assertEquals("ws://127.0.0.1:9/v1/ws", b.session.cfg.ws)
         assertEquals("tok-2", prefs.getString("token", null))
+    }
+
+    /**
+     * R2-2, GLS-10, GLS-16: a device provisioned by an older APK (every default frozen into prefs,
+     * temple_confirm=true) comes up with today's defaults and keeps only what was set on purpose;
+     * provisioning stores only the keys given, and an empty extra (`bringup.sh --extra k=`) removes one.
+     */
+    @Test fun oldPrefsAreMigratedAndOnlyGivenKeysAreStored() {
+        val prefs = app.getSharedPreferences(ConfigStore.PREFS, Context.MODE_PRIVATE)
+        prefs.edit().apply {
+            AppConfig(ws = "ws://127.0.0.1:9/v1/ws", token = "tok-0", holdMs = 450).toMap().forEach { (k, v) -> putString(k, v) }
+            putString("temple_confirm", "true")
+        }.commit()
+        val a = Robolectric.buildActivity(HudActivity::class.java, Intent(app, HudActivity::class.java)).setup().get()
+        assertFalse(a.session.cfg.templeConfirm)
+        assertEquals(450L, a.session.cfg.holdMs)
+        assertEquals("tok-0", a.session.cfg.token)
+        assertEquals(setOf("ws", "token", "hold_ms", ConfigStore.SCHEMA_KEY), prefs.all.keys)
+        a.finish()
+
+        val ctl = Robolectric.buildActivity(HudActivity::class.java, Intent(app, HudActivity::class.java).putExtra("slide_axes", "xy")).setup()
+        assertEquals("xy", prefs.getString("slide_axes", null))
+        assertEquals(setOf("ws", "token", "hold_ms", "slide_axes", ConfigStore.SCHEMA_KEY), prefs.all.keys)
+        ctl.newIntent(Intent(app, HudActivity::class.java).putExtra("slide_axes", ""))
+        assertFalse(prefs.contains("slide_axes"))
+        assertEquals("auto", ctl.get().session.cfg.slideAxes)
+    }
+
+    /** R2-3: after a failed mic open, the next BT PTT press opens the mic again and reads its own result. */
+    @Test fun btPttAfterAMicFailureOpensTheMicAfresh() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        var busy = true
+        val port = object : MicPort {
+            override fun sources() = listOf("MIC")
+            override fun open(source: String, sampleRate: Int, channels: Int): PcmStream {
+                if (busy) throw IllegalStateException("mic busy")
+                return object : PcmStream {
+                    override val source = source
+                    override val requestedRate = sampleRate
+                    override val requestedChannels = channels
+                    override val actualRate = sampleRate
+                    override val actualChannels = channels
+                    override fun start() = 0L
+                    override fun read(buf: ShortArray, off: Int, len: Int): Int { Thread.sleep(5); return 0 }
+                    override fun close() {}
+                }
+            }
+        }
+        lateinit var s: HudSession
+        val mic = AndroidMicControl(app, port, { s.cfg }) {}
+        s = HudSession(AppConfig(ws = "ws://127.0.0.1:9/v1/ws"), SystemClock::uptimeMillis, System::currentTimeMillis, mic,
+            Wire.Device("test", "fp", 31))
+        val sent = mutableListOf<String>()
+        s.transport = object : Transport {
+            override val connected = true
+            override fun sendText(s: String): Boolean { sent += s; return true }
+            override fun sendBinary(b: ByteArray) = true
+        }
+        fun voice() = sent.filter { it.contains("\"voice.session.") }.map {
+            val body = Json.parseToJsonElement(it).jsonObject["body"]!!.jsonObject
+            it.substringAfter("\"type\":\"voice.session.").substringBefore('"') + (body["reason"]?.jsonPrimitive?.content?.let { r -> ":$r" } ?: "")
+        }
+        fun press() {
+            val t = SystemClock.uptimeMillis()
+            s.key(true, 79, 0, t); mic.awaitIdle(); s.tick()
+            s.key(false, 79, 0, t); mic.awaitIdle()
+        }
+        press()                                            // another app holds the mic
+        assertEquals("AudioRecord init failed: mic busy", mic.error)
+        // No audio can come: refused at PttOpen if the open already failed, else started and aborted.
+        assertTrue(sent.toString(), voice() in listOf(emptyList(), listOf("start", "stop:mic_error")))
+        sent.clear(); busy = false
+        press()
+        assertEquals(null, mic.error)
+        assertEquals(sent.toString(), listOf("start", "stop:key_up"), voice())
     }
 
     /** GLS-8: the hello's display is the measured window from the first connection on, not a guess. */
