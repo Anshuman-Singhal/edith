@@ -1,5 +1,5 @@
 """Replay-WAV client against the REAL WS-B gateway (D3a), with the VoiceService wired over the bus
-the way docs/requests/c.md asks WS-B to wire it (`glasses.*` topics → VoiceService → broadcast)."""
+the way `world/wiring.py` wires it (`glasses.*` topics → VoiceService → broadcast)."""
 
 from __future__ import annotations
 

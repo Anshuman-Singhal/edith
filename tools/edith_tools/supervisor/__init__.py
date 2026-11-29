@@ -77,7 +77,7 @@ class ChildDown(RuntimeError):
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="edith up", description="Start Mock drones, the "
                                  "linkshaper, the CoT router and the companion; run a scenario "
-                                 "or the live demo. Presenter guide: docs/walkthroughs/b.md.")
+                                 "or the live demo. Presenter guide: docs/walkthroughs/companion-and-demo.md.")
     ap.add_argument("--headless", action="store_true",
                     help="no glasses: FakeGlasses types the scenario's utterances (text "
                          "injection on, C87)")
@@ -148,7 +148,7 @@ def validate(a: argparse.Namespace, registry: Path = LAUNCHER_REGISTRY) -> argpa
         raise Refusal("edith up: --mic, --wav and --script are demo options (use --demo)")
     if a.glasses and not demo:
         raise Refusal("edith up: --glasses is the presentation path: use --demo --glasses "
-                      "(docs/walkthroughs/b.md §D)")
+                      "(docs/walkthroughs/companion-and-demo.md §D)")
     if demo and a.glasses:
         # Presentation path: real glasses on the LAN drive the HUD and talk through the
         # VoiceService; typed panel commands reach the companion only over loopback HTTP

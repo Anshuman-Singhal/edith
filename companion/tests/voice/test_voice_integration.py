@@ -1,6 +1,6 @@
 """WAV → proposal → card_shown → WAV "confirm" → dispatch, over the real WS protocol, through the
 real VoiceService + Moonshine + D4 parser + D3b SafetyCore, with the recording FakeAdapter
-standing in for D3a/MockVehicle (the Mock version waits for the D3a gateway; docs/requests/c.md)."""
+standing in for D3a/MockVehicle (the Mock version is test_voice_up_mock.py)."""
 
 from __future__ import annotations
 

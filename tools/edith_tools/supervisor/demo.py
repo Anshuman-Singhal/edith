@@ -1,5 +1,5 @@
 """Live terminal demo panel (`./edith up --demo [--mic] [--wav F]`, `--demo --script`,
-`--demo --glasses`). Presenter guide: docs/walkthroughs/b.md.
+`--demo --glasses`). Presenter guide: docs/walkthroughs/companion-and-demo.md.
 
 The presenter types what the operator would say; FakeGlasses sends it over the real WebSocket
 as a PTT press (`say`), exactly like the headless runner. With `--mic` the laptop microphone

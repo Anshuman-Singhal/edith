@@ -1,5 +1,5 @@
 """Minimal in-test companion WS endpoint (`/v1/ws`) wired to a `VoiceService`, standing in for
-the WS-B gateway until it merges. It also shows the wiring WS-B needs (docs/requests/c.md)."""
+the WS-B gateway until it merges. It also shows the wiring `world/wiring.py` implements."""
 
 from __future__ import annotations
 

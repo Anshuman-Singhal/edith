@@ -1,13 +1,13 @@
-"""Per-workstream CLI modules (WS-A owns only this file).
+"""CLI modules, one per Phase B workstream letter (b runtime, c voice, d sim, e perception,
+f TAK/cost, g glasses, h HUD).
 
 Each ``<ws>.py`` exposes ``main(argv: list[str]) -> int`` where ``argv[0]`` is the
-top-level command (``up``, ``scenario``, ``bench``...). Stubs return 2 until the owning
-workstream implements them.
+top-level command (``up``, ``scenario``, ``bench``...). P1 stubs return 2 until built.
 """
 
 from __future__ import annotations
 
-# top-level command -> owning workstream (PLAN §4.3, §5.1)
+# top-level command -> module letter (PLAN §4.3)
 ROUTES: dict[str, str] = {
     "up": "b",        # supervisor
     "scenario": "d",  # scenario lint

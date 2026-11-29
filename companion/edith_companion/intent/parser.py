@@ -366,7 +366,7 @@ def interpret(
         parsed = {k: v for k, v in parsed.items() if k != "rejected" and v is not None}
         parsed.setdefault("params", {})
     # The schema requires `parsed`; for say_again/rejected it is a bare placeholder and
-    # consumers must read `result` first (nullable `parsed` requested in docs/requests/c.md).
+    # consumers must read `result` first (nullable `parsed`: docs/BACKLOG.md #5).
     placeholder = {"kind": "command", "params": {}}
     op = ctx.operator_pos or (SCENARIO_ORIGIN.lat, SCENARIO_ORIGIN.lon)
     return CommandIntent.model_validate(dict(

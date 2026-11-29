@@ -1,4 +1,4 @@
-"""Perception wiring (WS-E D8 ⇄ D3a/D6; docs/requests/e.md).
+"""Perception wiring (D8 ⇄ D3a/D6; docs/walkthroughs/perception.md).
 
 Per feed: `FrameSource(bind=True)` takes the FrameMeta sidecar (5700+i; RTP 5600+i when video
 is on). Detections come from `OffloadDetector` on 5800+i (gt_detector / P3 offload; the

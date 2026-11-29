@@ -82,7 +82,7 @@ def test_banner_row1_composition():
     assert banner_row1("D2 LINK", None, None) == "D2 LINK"
 
 
-# Representative companion row-2 templates (WS-H owns the real strings; see docs/requests/c.md).
+# Representative row-2 templates; the real ones (alerts.row2.SAMPLES) are swept in tests/hud.
 ROW2_TEMPLATES = (
     [f"DRONE {d} · UNKNOWN · {s} s" for d in range(1, 5) for s in (1, 12, 59, 999)]
     + [f"VIKING 1-{t} · NO PLI {s} s" for t in (2, 3) for s in (30, 999)]

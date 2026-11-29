@@ -1,7 +1,7 @@
 """H.264 encoding (PyAV/libx264, zerolatency, no B-frames, repeat-headers) and RFC 6184 RTP
 packetisation with an SEI ``frame_id`` before every access unit (sim spec §4, C60).
 
-Wire contract (docs/requests/e.md, ``companion/.../perception/frame_source.py``):
+Wire contract (``companion/.../perception/frame_source.py``, which the sim test checks byte for byte):
 - SEI ``user_data_unregistered`` (payloadType 5), UUID ``b"EDITH-FRAMEID-v1"`` + uint64 BE
   frame_id, placed after SPS/PPS and before the first VCL NAL of the AU.
 - RTP PT 96, 90 kHz, ``rtp_ts = ts0 + frame_id·90000/fps`` (the pts-anchor fallback), single NAL

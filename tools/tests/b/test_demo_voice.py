@@ -1,4 +1,4 @@
-"""`./edith up --demo --mic|--wav|--glasses` (presenter paths; docs/walkthroughs/b.md)."""
+"""`./edith up --demo --mic|--wav|--glasses` (presenter paths; docs/walkthroughs/companion-and-demo.md)."""
 
 from __future__ import annotations
 

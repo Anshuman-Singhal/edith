@@ -6,7 +6,7 @@ companion's VoiceService (Moonshine, `written` profile) feeds SafetyCore; the ca
 enters AUTO.MISSION on the Mock. Then the L28 gate over the same path: a "confirm" press buried in
 noise at 0 dB is refused with the TOO LOUD toast and a `/ui/touch` hold confirms instead.
 
-The scenario is the vignette plus the gazetteer aliases requested from WS-D (docs/requests/c.md:
+The scenario is the vignette plus the gazetteer aliases Moonshine needs (voice §7:
 Moonshine writes NAI 1 as `NI-1`, `and I-1`, `nigh one`), so the test does not depend on them.
 """
 
