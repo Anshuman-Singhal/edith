@@ -190,3 +190,95 @@ def test_runner_gt_anchor_and_live_mode():
     run.on_gt("asset_mode", asset="drone2", mode="POSCTL.ORBIT")
     run.tick(170)
     assert links.jams and links.jams[0][1] == 25.0
+
+
+def _rec(kind, **body):
+    return json.dumps({"kind": kind, **body}) + "\n"
+
+
+def test_alert_join_is_incremental_and_drops_unresolvable(tmp_path, monkeypatch):
+    """STK-8: non-track alerts and false-alarm tracks are dropped after one poll; unchanged
+    files are not re-read; a re-shown banner is not queued twice."""
+    from pathlib import Path
+
+    sc = load_scenario(VIGNETTE)
+    ev, dets = tmp_path / "events.jsonl", tmp_path / "gt_dets_0.jsonl"
+    dets.write_text(json.dumps({"det_id": "f1", "entity_id": None}) + "\n")
+    ev.write_text(_rec("alert.created", alert_id="link1")
+                  + _rec("alert.created", alert_id="fa1", track_id="t9")
+                  + _rec("track.update", track_id="t9", det_ids=["f1"]))
+    opens = []
+    real_open = Path.open
+
+    def counting_open(self, *a, **kw):
+        opens.append(self.name)
+        return real_open(self, *a, **kw)
+
+    monkeypatch.setattr(Path, "open", counting_open)
+    g = StubGlasses()
+    run = ScenarioRunner(sc, g, StubLinks(), AlertJoin(ev, [dets]))
+    for aid in ("link1", "fa1", "link1", "fa1"):
+        g._alert(aid)
+    for k in range(1000):
+        run.tick(k / 100)
+    assert run._pending_alerts == []
+    assert len(opens) <= 4, opens
+
+
+def test_cards_map_to_the_tasking_that_asked_for_them(tmp_path):
+    """STK-14: if one tasking `say` never produces a card, the next card is attributed to the
+    tasking whose asset/steps it carries, not to the oldest one."""
+    sc = load_scenario(VIGNETTE)
+    ev = tmp_path / "events.jsonl"
+    ev.write_text("")
+    g = StubGlasses()
+    run = ScenarioRunner(sc, g, StubLinks(), AlertJoin(ev, []))
+    tasking = [e for e in sc.events if e.cmd is not None and e.say is not None][:2]
+    for e in tasking:
+        run._fire(e, 30.0)
+    second = tasking[1].cmd
+    with ev.open("a") as f:
+        f.write(_rec("safety.proposal", proposal_id="p2", asset_id=second.asset,
+                     steps=[{"verb": v, "params": {}} for v in second.steps]))
+    g._card("p2")
+    assert run._card_event == {"p2": tasking[1].id}
+
+
+def test_lint_rejects_dup_ids_unknown_on_keys_and_dead_events(tmp_path):
+    """STK-13: typo'd triggers and duplicate ids are lint errors, not silent no-ops."""
+    sc = load_yaml(VIGNETTE.read_text())
+    sc["events"].append({"id": "typo", "on": {"card_show": "scout"}, "say": "confirm"})
+    sc["events"].append({"id": "typo2", "on": {"gt": "asset_mod", "asset": "drone1"},
+                         "say": "status"})
+    sc["events"].append(dict(sc["events"][0]))
+    p = tmp_path / "bad.yaml"
+    p.write_text(json.dumps(sc))
+    txt = "\n".join(lint_file(str(p)).lines())
+    assert "unknown on keys ['card_show']" in txt and "unknown gt kind 'asset_mod'" in txt
+    assert "event scout: duplicate id" in txt
+    sc["events"] = sc["events"][:-3] + [{"id": "dead", "on": {"event": "orb2_ok"},
+                                         "say": "confirm"},
+                                        {"id": "orb2_ok", "on": {"card_shown": "nope2"},
+                                         "say": "confirm"}]
+    p.write_text(json.dumps(sc))
+    txt = "\n".join(lint_file(str(p)).lines())
+    assert "event dead: never fires in the pre-run" in txt
+
+
+def test_prerun_drops_commands_inside_a_mavlink_jam(tmp_path):
+    """STK-11: a dispatch inside a `mavlink:` jam never reaches the vehicle in the pre-run
+    (the real link drops it too), so an expect that needs it fails lint."""
+    sc = load_yaml(VIGNETTE.read_text())
+    sc["events"] = [
+        {"id": "jam", "t": 10, "jam": {"duration_s": 60, "links": ["mavlink:drone2"]}},
+        {"id": "ovw", "t": 20, "say": "drone two overwatch my position radius one five zero",
+         "cmd": {"asset": "drone2", "steps": ["takeoff", "observe"], "target": {"self": True},
+                 "radius_m": 150}},
+        {"id": "ovw_ok", "on": {"card_shown": "ovw"}, "after_s": 2, "say": "confirm"}]
+    sc["expect"] = [{"after": "ovw", "within_s": 35, "gt": {"asset": "drone2",
+                                                            "mode": "POSCTL.ORBIT"}}]
+    sc["beats"] = []
+    p = tmp_path / "jammed.yaml"
+    p.write_text(json.dumps(sc))
+    rep = lint_file(str(p))
+    assert not rep.ok and "predicate never holds" in "\n".join(rep.lines())
