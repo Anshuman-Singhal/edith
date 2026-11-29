@@ -2,7 +2,16 @@
 name = "edith-sim"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["edith-common", "edith-companion"]
+dependencies = [
+  "edith-common",
+  "edith-companion",
+  "pymavlink==2.4.50",
+  "pydantic>=2.13,<3",
+  "numpy>=2",
+  "opencv-python-headless>=4.10",
+  "av>=14",
+  "pyyaml>=6",
+]
 
 [build-system]
 requires = ["hatchling>=1.25"]

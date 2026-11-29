@@ -1,5 +1,7 @@
-# E.D.I.T.H. uv workspace root (WS-A). uv.lock is authoritative; WS-A is its sole writer.
-# Other workstreams request dependency changes in docs/requests/<ws>.md (PLAN §5.1).
+# E.D.I.T.H. uv workspace root (WS-A). uv.lock is authoritative.
+# Dependency rule: this file pins every third-party version once. Each member pyproject lists
+# exactly the third-party packages its code imports (unpinned ranges) plus its edith-* edges;
+# optional engines (the voice/tak extras) stay here. Add a dependency in the PR that imports it.
 [project]
 name = "edith"
 version = "0.1.0"
@@ -27,7 +29,6 @@ dependencies = [
   "mgrs==1.7.1",
   "av>=14",
   "pillow>=11",
-  "fonttools>=4.55",
   "pyyaml>=6.0.2",
   "psutil>=6",
 ]
@@ -37,12 +38,10 @@ dependencies = [
 voice = [
   "sounddevice>=0.5",
   "moonshine-voice==0.1.6",
-  "sherpa-onnx==2.0.3",
   "vosk==0.3.45",
   "kokoro-onnx>=0.4",
 ]
 tak = [
-  "pytak>=7",
   "takproto>=2",
 ]
 
