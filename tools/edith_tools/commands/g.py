@@ -7,6 +7,7 @@
     glasses build [--generic]               # :selftest:assembleRayneoDebug + :app-android (D12) both flavors
     glasses test                            # registry check + JVM/Robolectric tests + APKs + aapt2 + dex checks
     glasses golden                          # WS-H goldens (when hud-core exists)
+    glasses emulator [ARGS]                 # = ./edith hud emulator (desktop HUD, Gradle)
     glasses dist [--selftest] [--no-build] [--rebuild-selftest] [--out DIR]
                                             # dist/edith-hud-{rayneo,generic}-debug.apk (+ selftest) + SHA256SUMS;
                                             # --rebuild-selftest: only the selftest (old one -> dist/archive/)
@@ -32,7 +33,6 @@ import os
 import re
 import secrets
 import shutil
-import socket
 import struct
 import subprocess
 import sys
@@ -41,19 +41,12 @@ import wave
 from datetime import UTC, datetime
 from pathlib import Path
 
+from edith_common.paths import repo_root
+
+from edith_tools.cli.util import lan_ips
+
 # --------------------------------------------------------------------------------------------
 # paths
-
-
-def repo_root() -> Path:
-    env = os.environ.get("EDITH_ROOT")
-    if env:
-        return Path(env).resolve()
-    here = Path(__file__).resolve()
-    for parent in here.parents:
-        if (parent / "glasses").is_dir() and (parent / "docs" / "bringup").is_dir():
-            return parent
-    return Path.cwd()
 
 
 ROOT = repo_root()
@@ -837,24 +830,6 @@ def make_app(peer: Peer):
     return app
 
 
-def lan_ips() -> list[str]:
-    ips = []
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("10.255.255.255", 1))  # no packet is sent
-            ips.append(s.getsockname()[0])
-    except OSError:
-        pass
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            ip = info[4][0]
-            if ip not in ips and not ip.startswith("127."):
-                ips.append(ip)
-    except OSError:
-        pass
-    return ips or ["127.0.0.1"]
-
-
 async def serve(host: str, port: int, out: Path, token: str | None, ready_file: Path | None,
                 quiet: bool, duration: float | None) -> None:
     from aiohttp import web
@@ -1371,8 +1346,9 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 0 if argv else 2
     if argv[0] == "emulator":
-        print("glasses emulator: WS-H (D11) — not part of D13a", file=sys.stderr)
-        return 2
+        from edith_tools.commands.h import cmd_emulator
+
+        return cmd_emulator(argv[1:])
     fn = COMMANDS.get(argv[0])
     if fn is None:
         print(f"edith glasses: unknown subcommand {argv[0]!r}\n{__doc__}", file=sys.stderr)

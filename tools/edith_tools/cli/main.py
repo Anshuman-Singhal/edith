@@ -10,17 +10,20 @@ from edith_tools.commands import ROUTES, route_bench
 
 USAGE = """usage: ./edith <command> [args]
 
-  doctor                               check toolchain, SDKs, ports
-  fetch models|naip|noise|visdrone-mot|voice|rayneo-sdk [--from zip]|all
+  doctor [--skip-android] [--demo]     check toolchain, SDKs, ports (--demo: mic + ASR)
+  fetch models|naip|voice|rayneo-sdk [--from zip]|all
   scenario lint scenarios/*.yaml [--beats]
-  up [--headless] --scenario <yaml> --assets mock|px4 --detector gt|yolox [--speed N] ...
+  up [--headless|--demo [--mic|--wav F|--glasses|--script]] [--scenario <yaml>]
+     [--detector gt|yolox|off] [--speed N] [--emulator sbs|mono] ...   (./edith up --help)
   test unit|contract|golden|integration|e2e|e2e-px4|android|lint|all [--port-base N]
-  bench goal1|goal2|placement|pareto
-  glasses build|test|golden|emulator|dist|install --ip <ip>|selftest [--serve]|pull
-  sim record-px4
-  cost ...
+  bench placement --latency
+  glasses build|test|golden|emulator|dist|install --ip <ip>|selftest [--serve]|pull|...
+  sim mock|linkshaper|simd|naip-prepare
   hud emulator|replay-goldens
   ci
+
+Not built yet (P1): bench goal1|goal2|pareto, cost, sim record-px4 (D15),
+fetch noise|visdrone-mot (no lockfiles yet).
 
 See docs/PLAN.md §4.3.
 """

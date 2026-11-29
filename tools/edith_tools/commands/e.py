@@ -44,14 +44,26 @@ def _latency(threads: int, n: int) -> int:
     return 0
 
 
+USAGE = """usage: edith bench placement --latency [--threads N] [-n N]   (D8 detector timing)
+       edith bench goal1 | goal2 | pareto                     (P1, not built yet)"""
+
+
 def main(argv: list[str]) -> int:
-    sub = argv[1] if len(argv) > 1 else "goal2"
+    sub = argv[1] if len(argv) > 1 else "--help"
+    if sub in ("-h", "--help", "help"):
+        print(USAGE)
+        return 0 if len(argv) > 1 else 2
     if sub == "placement":
         ap = argparse.ArgumentParser(prog="edith bench placement")
-        ap.add_argument("--latency", action="store_true", default=True)
+        ap.add_argument("--latency", action="store_true",
+                        help="time YOLOX-Tiny@416 and the 2x2 tiled frame (the only mode)")
         ap.add_argument("--threads", type=int, default=1)
         ap.add_argument("-n", type=int, default=40)
         a = ap.parse_args(argv[2:])
+        if not a.latency:
+            print("edith bench placement: only --latency is built (D8)\n" + USAGE,
+                  file=sys.stderr)
+            return 2
         return _latency(a.threads, a.n)
-    print(f"edith bench {sub}: not implemented yet (WS-E, D9 goal2 is P1)", file=sys.stderr)
+    print(f"edith bench {sub}: not built yet (P1: goal2 is D9)\n{USAGE}", file=sys.stderr)
     return 2

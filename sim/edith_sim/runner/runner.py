@@ -8,11 +8,12 @@ The runner is the only thing that executes ``say`` / ``touch``, and it resolves
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
+
+from edith_common.io import parse_jsonl
 
 from edith_sim.scenario.model import Event, Scenario
 
@@ -51,14 +52,7 @@ class _Tail:
             chunk = f.read(size - self.off)
         end = chunk.rfind(b"\n") + 1
         self.off += end
-        out = []
-        for ln in chunk[:end].split(b"\n"):
-            if ln.strip():
-                try:
-                    out.append(json.loads(ln))
-                except json.JSONDecodeError:
-                    continue
-        return out
+        return parse_jsonl(chunk[:end])[0]
 
 
 _UNRESOLVABLE = object()

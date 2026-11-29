@@ -94,6 +94,23 @@ def test_ports_ranges_do_not_overlap():
             used[p + i] = name
 
 
+def test_random_base_fits_and_port_bound_check():
+    import random
+
+    rng = random.Random(0)
+    for _ in range(1000):
+        b = ports.random_base(rng)
+        assert 1000 <= b and b % 100 == 0
+        for name in ports.PORTS:
+            n = ports.MAX_INSTANCES if name in ports.PER_INSTANCE else 1
+            assert all(ports.port(name, i, b) < 32768 for i in range(n))
+    assert ports.port("cot_router_udp", base=ports.MAX_BASE) <= 65535
+    with pytest.raises(ValueError, match="past|65535"):
+        ports.port("cot_router_udp", base=50000)
+    with pytest.raises(ValueError):
+        ports.port("ws", base=-1)
+
+
 def test_optional_none_omitted_required_null_kept():
     vp = models.VoicePartial(session_id="s", text="x", conf=None)
     assert json.loads(vp.model_dump_json()) == {"session_id": "s", "text": "x", "conf": None}

@@ -6,14 +6,13 @@
 from __future__ import annotations
 
 import os
-import random
 import time
 from contextlib import asynccontextmanager
 
 import pytest
 from edith_common.clock import ScaledClock
 from edith_common.geo import SCENARIO_ORIGIN, enu_to_lla
-from edith_common.ports import port
+from edith_common.ports import port, random_base
 from edith_companion.assets import AssetAdapter
 from edith_companion.config import AssetConfig
 
@@ -28,7 +27,7 @@ def ll(e: float, n: float) -> tuple[float, float]:
 
 def _base() -> int:
     env = os.environ.get("EDITH_PORT_BASE")
-    return int(env) if env else random.randrange(20, 380) * 100  # avoid parallel builders
+    return int(env) if env else random_base()  # avoid parallel builders
 
 
 @asynccontextmanager

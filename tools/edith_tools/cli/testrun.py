@@ -18,11 +18,20 @@ PY_TIERS = {
     "lint": ["tests/lint"],
 }
 ALL = ["lint", "unit", "contract", "integration", "golden", "e2e", "android"]
+# Tiers that may legitimately collect no tests (pytest exit 5); every other tier must run some.
+MAY_BE_EMPTY = {"e2e-px4": "PX4 SIH is approval-gated (D15)"}
+NO_TESTS = 5
 
 
-def _pytest(args: list[str], env: dict) -> int:
+def _pytest(tier: str, args: list[str], env: dict) -> int:
     rc = run([sys.executable, "-m", "pytest", *args], cwd=repo_root(), env=env)
-    return 0 if rc == 5 else rc  # 5 = nothing collected for this tier yet
+    if rc == NO_TESTS:
+        if tier in MAY_BE_EMPTY:
+            print(f"edith test {tier}: no tests collected (expected: {MAY_BE_EMPTY[tier]})")
+            return 0
+        print(f"edith test {tier}: no tests collected — a mistyped -k/-m or moved tests?",
+              file=sys.stderr)
+    return rc
 
 
 def _glasses(sub: str) -> int:
@@ -36,9 +45,9 @@ def run_tier(tier: str, extra: list[str], env: dict) -> int:
         rc = run(["ruff", "check", "."], cwd=repo_root())
         if rc:
             return rc
-        return _pytest([*PY_TIERS["lint"], *extra], env)
+        return _pytest(tier, [*PY_TIERS["lint"], *extra], env)
     if tier in PY_TIERS:
-        return _pytest([*PY_TIERS[tier], *extra], env)
+        return _pytest(tier, [*PY_TIERS[tier], *extra], env)
     if tier == "golden":
         return _glasses("golden")
     if tier == "android":

@@ -16,19 +16,20 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 from edith_common.clock import ScaledClock
+from edith_common.io import JsonlTail, read_jsonl
 from pydantic import BaseModel
 
 __all__ = ["EventLog", "EventTail", "read_events", "track_det_ids", "DEFAULT_TOPICS"]
 
 FILENAME = "events.jsonl"
 # Bus topics the companion logs by default (I5: every transition is in the event log).
-DEFAULT_TOPICS = ("session.*", "glasses.input.event", "glasses.voice.*", "glasses.hud.event",
-                  "voice.*", "intent.*", "proposal.*", "confirmation.*", "safety.*",
+DEFAULT_TOPICS = ("session.*", "gateway.refused", "glasses.input.event", "glasses.voice.*",
+                  "glasses.hud.event", "voice.*", "intent.*", "proposal.*", "confirmation.*", "safety.*",
                   "asset.link", "asset.execution", "asset.mode", "asset.configure",
                   "outbound.*", "alert.*", "track.*", "feedback.*", "tak.*")
 
@@ -99,65 +100,20 @@ class EventLog:
                 self._f.close()
 
 
-def _parse_lines(text: str) -> tuple[list[dict], str]:
-    """Complete lines -> records; returns the trailing partial line unparsed."""
-    *lines, rest = text.split("\n")
-    out: list[dict] = []
-    for ln in lines:
-        ln = ln.strip()
-        if not ln:
-            continue
-        try:
-            out.append(json.loads(ln))
-        except json.JSONDecodeError:
-            continue  # a torn line in the middle (crash) is skipped, never fatal
-    return out, rest
-
-
 def read_events(path: str | Path, kinds: Iterable[str] | None = None) -> list[dict]:
     """All complete records; a partial last line is ignored (it is still being written)."""
     p = Path(path)
-    if p.is_dir():
-        p = p / FILENAME
-    if not p.exists():
-        return []
-    recs, _ = _parse_lines(p.read_text(encoding="utf-8", errors="replace"))
+    recs = read_jsonl(p / FILENAME if p.is_dir() else p)
     ks = set(kinds) if kinds else None
     return [r for r in recs if ks is None or r.get("kind") in ks]
 
 
-class EventTail:
-    """Incremental tolerant reader: each `poll()` returns newly completed records."""
+class EventTail(JsonlTail):
+    """Incremental tolerant reader (`edith_common.io.JsonlTail`) of a run dir or log file."""
 
     def __init__(self, path: str | Path) -> None:
         p = Path(path)
-        self.path = p / FILENAME if p.is_dir() else p
-        self._pos = 0
-        self._partial = ""
-
-    def poll(self) -> list[dict]:
-        if not self.path.exists():
-            return []
-        with self.path.open("rb") as f:
-            f.seek(self._pos)
-            chunk = f.read()
-        self._pos += len(chunk)
-        recs, self._partial = _parse_lines(self._partial + chunk.decode("utf-8", "replace"))
-        return recs
-
-    def wait_for(self, pred: Callable[[dict], bool], timeout_s: float,
-                 interval_s: float = 0.05) -> dict | None:
-        """Blocking re-poll (wall seconds) until a record satisfies `pred`."""
-        import time
-
-        deadline = time.monotonic() + timeout_s
-        while True:
-            for r in self.poll():
-                if pred(r):
-                    return r
-            if time.monotonic() >= deadline:
-                return None
-            time.sleep(interval_s)
+        super().__init__(p / FILENAME if p.is_dir() else p)
 
 
 def track_det_ids(records: Iterable[dict]) -> dict[str, list[str]]:

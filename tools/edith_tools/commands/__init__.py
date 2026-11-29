@@ -26,15 +26,12 @@ BENCH_ROUTES: dict[str, str] = {
 
 
 def route_bench(rest: list[str]) -> str:
-    sub = rest[0] if rest else "goal2"
-    return BENCH_ROUTES.get(sub, "e")
+    """Owner of `bench <sub>`; no sub, help and unknown subs go to e (it prints the usage)."""
+    return BENCH_ROUTES.get(rest[0] if rest else "", "e")
 
 
 def stub(ws: str, deliverable: str, argv: list[str]) -> int:
     import sys
 
-    print(
-        f"edith {' '.join(argv)}: not implemented yet (WS-{ws.upper()}, {deliverable})",
-        file=sys.stderr,
-    )
+    print(f"edith {' '.join(argv)}: not built yet ({deliverable}, P1)", file=sys.stderr)
     return 2

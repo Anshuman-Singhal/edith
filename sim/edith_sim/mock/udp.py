@@ -18,7 +18,7 @@ import sys
 import threading
 
 from edith_common.clock import ScaledClock
-from edith_common.geo import SCENARIO_ORIGIN
+from edith_common.geo import SCENARIO_ORIGIN, Origin
 from edith_common.ports import port
 
 from edith_sim.mock.vehicle import MockVehicle
@@ -107,11 +107,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--profile", default="quad_sim")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--spawn", type=float, nargs=2, default=(0.0, 0.0), metavar=("E", "N"))
+    ap.add_argument("--origin", type=float, nargs=4, default=None,
+                    metavar=("LAT", "LON", "ALT_MSL", "GEOID_N"),
+                    help="scenario origin (default: the vignette origin)")
     ap.add_argument("--bind-port", type=int)
     ap.add_argument("--send-port", type=int)
     ap.add_argument("--duration", type=float)
     a = ap.parse_args(argv)
-    v = MockVehicle(load_profile(a.profile), a.instance, SCENARIO_ORIGIN, tuple(a.spawn), a.seed)
+    origin = Origin(*a.origin) if a.origin else SCENARIO_ORIGIN
+    v = MockVehicle(load_profile(a.profile), a.instance, origin, tuple(a.spawn), a.seed)
     m = UdpMock(v, ScaledClock.from_env(), a.bind_port or port("vehicle", a.instance),
                 a.send_port or port("shaper_from_vehicle", a.instance))
     try:

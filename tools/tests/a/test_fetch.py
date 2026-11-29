@@ -40,3 +40,12 @@ def test_lock_requires_license(tmp_path: Path):
                                                 "dest": "d"}]}))
     with pytest.raises(ValueError, match="license"):
         load_lock(p)
+
+
+def test_target_without_lockfile_is_an_error(tmp_path: Path, capsys):
+    """REPO-9: `fetch noise` with no lockfile is a clear non-zero; under `all` it is skipped."""
+    from edith_tools.fetch import fetch_target
+
+    assert fetch_target("noise", tmp_path, None) == 1
+    assert "no lockfile yet" in capsys.readouterr().err
+    assert fetch_target("noise", tmp_path, None, required=False) == 0

@@ -59,3 +59,26 @@ def test_evaluator(tmp_path):
         {"after": "scout", "within_s": 4, "wire": {"class": "MOTION", "count": 0,
                                                    "window_s": 4}}])
     assert r2["failed"] == 1  # the MOTION at t=33.1 is inside [30, 34]
+
+
+def test_loop_latencies(tmp_path):
+    from edith_tools.supervisor.expects import loop_latencies
+
+    tr = "safety.proposal.transition"
+    _w(tmp_path / "events.jsonl", [
+        {"t_ms": MS, "kind": "voice.final", "body": {"session_id": "v1", "t_recv_ms": MS}},
+        {"t_ms": MS, "kind": "safety.voice.outcome", "body": {"session_id": "v1",
+                                                             "ts_ms": MS + 12}},
+        {"t_ms": MS, "kind": tr, "body": {"proposal_id": "p1", "to": "proposed", "ts_ms": MS}},
+        {"t_ms": MS, "kind": "glasses.hud.event", "body": {"t_recv_ms": MS + 80, "body": {
+            "kind": "card_shown", "ref": "p1"}}},
+        {"t_ms": MS, "kind": tr, "body": {"proposal_id": "p1", "to": "confirmed",
+                                          "ts_ms": MS + 2000}},
+        {"t_ms": MS, "kind": tr, "body": {"proposal_id": "p1", "to": "dispatched",
+                                          "ts_ms": MS + 2015}},
+    ])
+    lat = loop_latencies(tmp_path)
+    assert lat["final_to_outcome"] == {"n": 1, "p50_ms": 12, "max_ms": 12}
+    assert lat["proposal_to_card_shown"]["max_ms"] == 80
+    assert lat["confirm_to_dispatch"]["p50_ms"] == 15
+    assert loop_latencies(tmp_path / "none")["confirm_to_dispatch"] == {"n": 0}

@@ -133,11 +133,17 @@ def fetch_artifact(a: dict, root: Path, src_dir: Path | None = None) -> str:
     return "fetched"
 
 
-def fetch_target(name: str, root: Path, src_dir: Path | None) -> int:
+def fetch_target(name: str, root: Path, src_dir: Path | None, required: bool = True) -> int:
+    """Fetch every artifact of `name`. A target without a lockfile is an error (1) when asked
+    for by name, and skipped (0) as part of `all`."""
     lock_rel, ws = TARGETS[name]
     lock = root / lock_rel
     if not lock.is_file():
-        print(f"fetch {name}: no lockfile yet ({lock_rel}, owned by WS-{ws}); skipping")
+        msg = f"fetch {name}: no lockfile yet ({lock_rel}, WS-{ws}): nothing to fetch"
+        if required:
+            print(msg, file=sys.stderr)
+            return 1
+        print(msg + "; skipping")
         return 0
     rc = 0
     for a in load_lock(lock):
@@ -171,5 +177,5 @@ def main(argv: list[str]) -> int:
             rc |= subprocess.call(cmd, cwd=root)
         else:
             src = a.src if a.src and a.src.is_dir() else None
-            rc |= fetch_target(t, root, src)
+            rc |= fetch_target(t, root, src, required=a.target != "all")
     return rc
