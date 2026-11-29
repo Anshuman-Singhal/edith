@@ -6,7 +6,6 @@ import time
 
 from edith_common.clock import ScaledClock
 from edith_common.models import AssetState
-
 from edith_companion.bus import Bus
 from edith_companion.eventlog import EventLog, read_events
 from edith_companion.world import World
