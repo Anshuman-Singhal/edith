@@ -68,7 +68,9 @@ def check(d: Draft, world: WorldView, cfg: GateConfig, now_ms: int) -> list[Chec
         out.append(_c("altitude", all(cfg.alt_min_m <= x <= cfg.alt_max_m for x in alts),
                       f"ALT {cfg.alt_min_m:.0f}-{cfg.alt_max_m:.0f} m"))
         home = world.home(d.asset_id)
-        if home is not None:
+        if home is None:                     # never measure from a guess (SAF-13)
+            out.append(_c("range_home", False, "HOME UNKNOWN"))
+        else:
             far = max(range_m(home[0], home[1], la, lo) for la, lo in pts)
             out.append(_c("range_home", far <= cfg.max_from_home_m,
                           f"> {cfg.max_from_home_m:.0f} m FROM HOME"))

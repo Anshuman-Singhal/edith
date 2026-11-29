@@ -6,17 +6,26 @@ resolver=…, monitor=InvariantMonitor)` and connects it:
 | source | → core |
 |---|---|
 | `glasses.input.event` | `on_input(ev, t_recv_ms, rtt_ms)` |
-| `glasses.voice.session.start/stop` | `on_voice_session` |
+| `glasses.voice.session.start/stop` | `on_voice_session` (a stop with an abort reason drops the press, GLS-2) |
 | `glasses.voice.text` (gateway already enforced the PTT window) | `on_voice_text`, then D4 `interpret` → `on_intent` |
 | `glasses.hud.event` | `on_hud_event` (+ AlertEngine via HudBridge) |
-| `session.open/closed` (glasses roles) | `on_glasses_connect/disconnect` (I4) |
+| `session.open/closed` (glasses roles) | `on_glasses_connect/disconnect(session_id)` (I4) |
 | `glasses.rtt` | `on_rtt` |
 | adapter executions | `on_execution` |
 | `outbound.sent` | `InvariantMonitor.feed("outbound", …)` (wire witness, I1/I2/I7) |
-| a tick task | `tick()` at 20 Hz |
+| a tick task (supervised) | `tick()` at 20 Hz |
 | `glasses.binary.audio.up` + voice session/PTT records | `VoiceService` (ASR) → `voice.partial`/`voice.final` to the glasses; every line → `on_voice_line` (+ press SNR, L28), then D4 `interpret(…, "written")` → `on_intent` |
-| `ui.touch` (gateway `POST /ui/touch`) | `on_touch_companion` |
-| `ui.say` / `ui.stop` (loopback presenter panel, `--demo --glasses` only) | a `trigger: text` press on the active glasses session / `stop("all")` |
+| `ui.touch` (gateway `/ui/touch/down` → `/up`) | `on_touch_companion`; the verdict goes back in the record |
+| `ui.stop` (gateway `POST /ui/stop`, every mode) | `stop("all", "companion")` |
+| `ui.say` (loopback presenter panel, `--demo --glasses` only) | `on_panel_text`: a typed press on the active glasses session; a typed confirm is refused (L29) |
+| `safety.hold_failed` / `safety.invariant_violation` | a WARNING alert / toast (SAF-6, SAF-18) |
+
+Sessions (review SAF-5): the most recent glasses/emulator/fake session is the active one. Every
+`glasses.*` record from another session is dropped here, and a late `session.closed` of a
+stale session never disconnects the active one.
+
+Home for the range-from-home gate check (SAF-13) is the adapter's (PX4 `HOME_POSITION`, else
+the first position fix while landed or disarmed); until it is known, moving commands fail `HOME UNKNOWN`.
 
 ASR (D10a → D3a, docs/requests/c.md): one `VoiceService` per companion, fed only by the glasses
 session that opened the voice session. `EDITH_ASR` picks the engine: `auto` (default; Moonshine
@@ -42,10 +51,13 @@ from edith_common.geo import SCENARIO_ORIGIN, Origin, enu_to_lla
 from edith_common.models import CommandIntent, ResolvedTarget, Step
 
 from edith_companion.assets.port import AssetPorts, square_area
+from edith_companion.bus import supervised
 
 log = logging.getLogger("edith.wiring")
 
 __all__ = ["SafetyWiring", "scenario_context"]
+
+GLASSES_ROLES = ("glasses", "emulator", "fake")
 
 
 def scenario_context(sc: dict | None) -> dict[str, Any]:
@@ -87,25 +99,31 @@ class SafetyWiring:
         self.monitor = InvariantMonitor(on_violation=self._violation)
         self.ports = AssetPorts(comp.adapters, on_execution=self._on_execution)
         cfg = SafetyConfig(gate=GateConfig(ao_polygon=ao, geofence_polygon=ao))
-        self.core = SafetyCore(self.ports, comp.clock, self._emit, world=comp.world,
+        self.core = SafetyCore(self.ports, comp.clock, self._emit, world=_GateWorld(comp),
                                resolver=self.resolve, config=cfg, monitor=self.monitor)
         for a in comp.adapters.values():
             a.gate.authorizer = self.core.authorize_motion
+        self._active: str | None = None     # gateway session id of the active glasses
         bus = comp.bus
-        bus.subscribe("glasses.input.event", self._on_input)
-        bus.subscribe("glasses.voice.session.start", self._on_session)
-        bus.subscribe("glasses.voice.session.stop", self._on_session)
-        bus.subscribe("glasses.voice.text", self._on_text)
-        bus.subscribe("glasses.hud.event", lambda _t, r: self._call(self.core.on_hud_event,
-                                                                     r["body"]))
-        bus.subscribe("glasses.rtt", lambda _t, r: self._call(self.core.on_rtt, r["rtt_ms"]))
+        act = self._from_active
+        bus.subscribe("glasses.input.event", act(self._on_input))
+        bus.subscribe("glasses.voice.session.start", act(self._on_session))
+        bus.subscribe("glasses.voice.session.stop", act(self._on_session))
+        bus.subscribe("glasses.voice.text", act(self._on_text))
+        bus.subscribe("glasses.hud.event", act(lambda _t, r: self._call(self.core.on_hud_event,
+                                                                         r["body"])))
+        bus.subscribe("glasses.rtt", act(lambda _t, r: self._call(self.core.on_rtt,
+                                                                   r["rtt_ms"])))
         bus.subscribe("session.open", self._on_open)
         bus.subscribe("session.closed", self._on_closed)
         bus.subscribe("outbound.sent", lambda _t, r: self.monitor.feed("outbound", r))
-        bus.subscribe("glasses.binary.audio.up", self._on_audio)
+        bus.subscribe("glasses.binary.audio.up", act(self._on_audio))
         bus.subscribe("ui.touch", self._on_ui_touch)
         bus.subscribe("ui.say", self._on_ui_say)
-        bus.subscribe("ui.stop", lambda _t, r: self._call(self.core.stop, "all", "companion"))
+        bus.subscribe("ui.stop", self._on_ui_stop)
+        bus.subscribe("safety.hold_failed", self._on_hold_failed)
+        bus.subscribe("safety.invalidate",                  # a WARNING kills the card (C47)
+                      lambda _t, m: self._call(self.core.on_warning, (m or {}).get("reason")))
         self._say_n = 0
         self.asr_mode = os.environ.get("EDITH_ASR", "auto").strip().lower() or "auto"
         self.engine: Any = None
@@ -120,7 +138,8 @@ class SafetyWiring:
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
-        self._tick_task = asyncio.get_running_loop().create_task(self._ticker(), name="safety")
+        self._tick_task = asyncio.get_running_loop().create_task(
+            supervised("safety", self._ticker, bus=self.c.bus), name="safety")
         self._start_voice()
 
     def _start_voice(self) -> None:
@@ -137,7 +156,8 @@ class SafetyWiring:
             return
         self.engine = LazyEngine.moonshine()
         if self.asr_mode == "preload":
-            self.engine.preload()
+            loop = asyncio.get_running_loop()
+            self.engine.preload(on_error=lambda e: loop.call_soon_threadsafe(self._asr_down, e))
         gw = self.c.gateway
 
         async def down(kind: str, body) -> None:
@@ -146,6 +166,17 @@ class SafetyWiring:
         self.voice = VoiceService(self.engine, down, clock=self.c.clock, on_final=self._on_asr)
         self.c.bus.publish("voice.engine", {"engine": self.engine.name, "mode": self.asr_mode,
                                             "profile": self.engine.profile})
+
+    def _asr_down(self, err: BaseException | None, session_id: str | None = None) -> None:
+        """The ASR engine failed to load (RUN-14): say so on the bus and on the HUD, so a
+        presenter can tell a broken ASR from a quiet mic. Audio presses are not transcribed."""
+        why = f"ASR failed to load: {err!r}"[:300]
+        if session_id is None:
+            log.error("%s", why)
+        self.c.bus.publish("voice.unavailable", {"reason": why, "session_id": session_id,
+                                                 "mode": self.asr_mode})
+        self._emit("toast", {"text": "VOICE DOWN · USE TOUCH", "tier": "warning",
+                             "until_in_ms": 5_000})
 
     async def stop(self) -> None:
         if self.voice is not None:
@@ -160,8 +191,7 @@ class SafetyWiring:
 
     async def _ticker(self) -> None:
         while True:
-            self._call(self.core.tick)
-            self._sync_world()
+            self._call(self.core.tick)               # _call syncs the world, guarded
             await asyncio.sleep(0.05)
 
     def _call(self, fn, *a, **kw):
@@ -172,7 +202,19 @@ class SafetyWiring:
             self.c.bus.publish("safety.error", {"call": getattr(fn, "__name__", str(fn))})
             return None
         finally:
-            self._sync_world()
+            try:
+                self._sync_world()
+            except Exception:  # noqa: BLE001 - a bad projection never kills the ticker (RUN-1)
+                log.exception("safety world sync failed")
+
+    def _guard(self, name: str, fn, *a):
+        """Run a non-safety hook; an exception is logged and published, never swallowed."""
+        try:
+            return fn(*a)
+        except Exception as e:  # noqa: BLE001
+            log.exception("wiring hook %s failed", name)
+            self.c.bus.publish("wiring.error", {"call": name, "error": repr(e)[:300]})
+            return None
 
     def _sync_world(self) -> None:
         w = self.c.world
@@ -180,8 +222,8 @@ class SafetyWiring:
         hp = self.core.hud_proposal()
         engine = self.c.modules.get("alerts")
         if (p is None) != (w.proposal is None) and engine is not None:
-            with contextlib.suppress(Exception):
-                engine.set_card_open(p is not None, self.c.clock.now_ms())
+            self._guard("alerts.set_card_open", engine.set_card_open, p is not None,
+                        self.c.clock.now_ms())
         if p != w.proposal or hp != w.hud_proposal:
             w.proposal, w.hud_proposal = p, hp
             w.changed()
@@ -208,6 +250,9 @@ class SafetyWiring:
                                                      "mode": self.asr_mode})
             return
         if r["type"] == "voice.session.start":
+            if self.engine is not None and self.engine.error is not None:
+                self._asr_down(self.engine.error, body.session_id)   # every press says so
+                return
             self._voice_gw = r.get("session_id")
             self._voice_call(self.voice.start_session, body)
         elif r.get("session_id") == self._voice_gw:
@@ -226,6 +271,8 @@ class SafetyWiring:
     def _on_asr(self, res) -> None:
         """VoiceService final: log it, feed every line (+ press SNR, L28) to the core, then the
         D4 `written` parse of the joined text (docs/requests/c.md D10a)."""
+        if not res.lines and self.engine is not None and self.engine.error is not None:
+            self._asr_down(self.engine.error, res.session_id)     # lazy load failed (RUN-14)
         self.c.bus.publish("voice.final", {
             "session_id": res.session_id, "text": res.text, "lines": list(res.lines),
             "conf": res.conf, "engine": res.engine, "snr_db": None if res.snr_db is None
@@ -243,45 +290,69 @@ class SafetyWiring:
 
     def _on_ui_say(self, _t: str, r: dict) -> None:
         """Presenter panel (gateway `/ui/say`, loopback + token + `--demo --glasses` only): the
-        typed text is one `trigger: text` press, exactly as FakeGlasses' `say` (C87) but on the
-        companion, so the real glasses stay the active session (card_shown, gen) and nothing is
-        injectable over the WS. Rules 1–6 apply unchanged."""
-        from edith_common.models import InputEvent, VoiceSessionStart, VoiceText
+        typed text is one press on the active glasses session (`SafetyCore.on_panel_text`), so
+        nothing is injectable over the WS. Commands, cancel and stops apply; a typed confirm is
+        refused (L29: confirm on the glasses, or `/touch`)."""
+        from edith_companion.safety.core import PANEL_CONFIRM_HINT
 
         self._say_n += 1
         sid = f"vs-panel-{self._say_n}"
-        now = self.c.clock.now_ms()
-        p = self.core.live
-        ctx = {"proposal_id": p.id} if p is not None and p.f.get("card_shown_ms") else {}
-        g = 1_000_000 + self._say_n
-        self._call(self.core.on_input, InputEvent(kind="ptt_down", gesture_seq=g,
-                                                  pointer_count=1, held_ms=300, ctx=ctx),
-                   t_recv_ms=now, rtt_ms=0.0)
-        self._call(self.core.on_voice_session, VoiceSessionStart(session_id=sid, trigger="text"))
-        self._call(self.core.on_voice_text, VoiceText(session_id=sid, text=r["text"]))
-        self.c.bus.publish("voice.final", {"session_id": sid, "text": r["text"], "conf": None,
-                                           "engine": "text-panel", "t_recv_ms": now})
-        intent = self.interpret(r["text"], sid)
-        if intent is not None:
-            self.c.bus.publish("intent.parsed", intent)
-            self._call(self.core.on_intent, intent)
-        self._call(self.core.on_input, InputEvent(kind="ptt_up", gesture_seq=g,
-                                                  pointer_count=1), t_recv_ms=self.c.clock.now_ms(),
-                   rtt_ms=0.0)
+        text = r["text"]
+        self.c.bus.publish("voice.final", {"session_id": sid, "text": text, "conf": None,
+                                           "engine": "text-panel",
+                                           "t_recv_ms": self.c.clock.now_ms()})
+        intent = self.interpret(text, sid)
+        if intent is None:
+            r["error"] = "unparsed"
+            return
+        self.c.bus.publish("intent.parsed", intent)
+        if self._call(self.core.on_panel_text, sid, text, intent) is False:
+            r["error"], r["hint"] = "typed_confirm_refused", PANEL_CONFIRM_HINT.lower()
+            return
         r["result"] = sid
 
     def _on_ui_touch(self, _t: str, r: dict) -> None:
-        """`/ui/touch` hold on the companion (touch_companion): confirm the live card by id."""
+        """`/ui/touch` hold on the companion (touch_companion): confirm the live card by id.
+        The verdict goes back to the gateway in `r["result"]`/`r["reason"]` (SAF-10)."""
         p = self.core.live
         pid = r.get("proposal_id")
         if p is None or pid != p.id:
+            r["result"], r["reason"] = False, "no such live card"
             self.c.bus.publish("safety.confirm.rejected", {"proposal_id": pid,
                                                            "method": "touch_companion",
                                                            "rule": 1,
                                                            "reason": "no such live card"})
             return
-        self._call(self.core.on_touch_companion, pid, p.f["nonce"], int(r["down_ms"]),
-                   int(r["up_ms"]))
+        ok = self._call(self.core.on_touch_companion, pid, p.f["nonce"], int(r["down_ms"]),
+                        int(r["up_ms"])) is True
+        r["result"], r["reason"] = ok, "confirmed" if ok else "refused by the confirm rule"
+
+    def _on_ui_stop(self, _t: str, r: dict) -> None:
+        ss = self._call(self.core.stop, "all", "companion")
+        r["result"] = ss.model_dump(mode="json") if ss is not None else None
+
+    def _on_hold_failed(self, _t: str, m: dict) -> None:
+        """A hold that failed or was never sent is a WARNING (SAF-6): the operator must not
+        believe the drone holds."""
+        from edith_common.models import Alert, AlertRef, AlertSignals
+
+        bridge = getattr(self.c.gateway, "projector", None)
+        a = self.c.world.assets.get(m["asset_id"])
+        chip = a.chip if a is not None else None
+        if not hasattr(bridge, "offer") or not chip:
+            return
+        now = self.c.clock.now_ms()
+        al = Alert(alert_id=f"al-hold-{m['asset_id']}-{now}", tier="warning", score=1.0,
+                   kind="task_status", label=f"{chip} TASK", ref=AlertRef(asset_id=m["asset_id"]),
+                   bearing_deg=None, range_m=None, row2=f"HOLD FAILED · {m.get('detail', '')}"[:40],
+                   actions=["dismiss"], gesture_dismiss=False,
+                   signals=AlertSignals(conf=1.0, novelty=0.0, proximity=0.0, closing=0.0,
+                                        recency=1.0, class_w=0.0, aoi=0.0),
+                   created_ms=now, expires_ms=now + 600_000)
+        try:
+            bridge.offer(al, now)
+        except Exception:  # noqa: BLE001 - the toast already went out
+            log.exception("hold-failed alert")
 
     def _on_text(self, _t: str, r: dict) -> None:
         body = r["body"]
@@ -291,14 +362,24 @@ class SafetyWiring:
             self.c.bus.publish("intent.parsed", intent)
             self._call(self.core.on_intent, intent)
 
+    def _from_active(self, handler):
+        """Only the active glasses session's records reach the core (SAF-5)."""
+        def h(t: str, r: dict) -> None:
+            if r.get("session_id") == self._active:
+                handler(t, r)
+        return h
+
     def _on_open(self, _t: str, r: dict) -> None:
-        if r.get("role") in ("glasses", "emulator", "fake"):
-            self._call(self.core.on_glasses_connect)
+        if r.get("role") in GLASSES_ROLES:
+            self._active = r.get("session_id")
+            self._call(self.core.on_glasses_connect, self._active)
 
     def _on_closed(self, _t: str, r: dict) -> None:
-        if r.get("role") in ("glasses", "emulator", "fake"):
-            self._call(self.core.on_glasses_disconnect)
-        if self.voice is not None and r.get("session_id") == self._voice_gw:
+        sid = r.get("session_id")
+        if r.get("role") in GLASSES_ROLES and sid == self._active:
+            self._active = None
+            self._call(self.core.on_glasses_disconnect, sid)
+        if self.voice is not None and sid == self._voice_gw:
             self._voice_gw = None
             self._voice_call(self.voice.reset)       # the press dies with the session
 
@@ -319,8 +400,14 @@ class SafetyWiring:
             self.c.bus.publish(f"feedback.{payload.verb}", payload)
             engine = self.c.modules.get("alerts")
             if engine is not None and payload.verb in ("watch", "mark", "dismiss"):
-                with contextlib.suppress(Exception):  # banner/suppression follow the response
-                    engine.respond(payload.verb, self.c.clock.now_ms(), payload.method)
+                eff = self._guard("alerts.respond", engine.respond, payload.verb,
+                                  self.c.clock.now_ms(), payload.method)
+                bridge = getattr(self.c.gateway, "projector", None)
+                if eff is not None and hasattr(bridge, "apply"):
+                    # the core already published this feedback; keep only the engine's others
+                    # (a flood alert's members) and its shown/invalidate effects (RUN-13)
+                    eff.feedback = [f for f in eff.feedback if f.track_id != payload.track_id]
+                    self._guard("bridge.apply", bridge.apply, eff)
                 self.c.world.changed()
         elif kind == "voice.outcome" and isinstance(payload, dict):
             self.c.world.voice = {"state": "idle", "last_heard": payload.get("outcome")}
@@ -329,6 +416,8 @@ class SafetyWiring:
     def _violation(self, inv: str, detail: str) -> None:
         log.error("INVARIANT %s violated: %s", inv, detail)
         self.c.bus.publish("safety.invariant_violation", {"inv": inv, "detail": detail})
+        self._emit("toast", {"text": f"SAFETY FAULT · {inv}", "tier": "warning",
+                             "until_in_ms": 5_000})                  # PLAN §3.4 (SAF-18)
 
     # ------------------------------------------------------------------ D4 adapters
     def _parse_ctx(self):
@@ -398,6 +487,22 @@ class SafetyWiring:
         return Draft(asset_id=aid, steps=steps, resolved_target=rt,
                      readback=Readback(rows=rows, spoken=res.spoken or rows[0]),
                      area=area, track_id=rt.frozen_from_track)
+
+
+class _GateWorld:
+    """The core's WorldView: the companion World, except that home comes from the adapter
+    (HOME_POSITION / first fix on the ground), never from the first telemetry (SAF-13)."""
+
+    def __init__(self, comp) -> None:
+        self._w = comp.world
+        self._ad = comp.adapters
+
+    def __getattr__(self, name: str):
+        return getattr(self._w, name)
+
+    def home(self, asset_id: str) -> tuple[float, float] | None:
+        a = self._ad.get(asset_id)
+        return a.home if a is not None else self._w.home(asset_id)
 
 
 def _mgrs(lat: float, lon: float) -> str:

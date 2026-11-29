@@ -26,8 +26,9 @@ from dataclasses import dataclass, field
 
 __all__ = [
     "CONFIRM_WORD", "FINAL_GRACE_MS", "LOCKOUT_MS", "EXPIRY_MS", "TWO_FINGER_MIN_MS",
-    "TOUCH_COMPANION_MIN_MS", "VOICE_METHODS", "VOICE_SNR_MIN_DB", "TOO_LOUD", "DECOYS", "PressView", "ProposalView", "RuleConfig",
-    "Verdict", "normalize", "join_session", "is_confirm_text", "est_start_ms", "evaluate",
+    "TOUCH_COMPANION_MIN_MS", "VOICE_METHODS", "VOICE_SNR_MIN_DB", "TOO_LOUD", "DECOYS",
+    "SUBMIT_REASONS", "PressView", "ProposalView", "RuleConfig", "Verdict", "normalize",
+    "join_session", "is_confirm_text", "press_aborted", "est_start_ms", "evaluate",
 ]
 
 CONFIRM_WORD = "confirm"
@@ -43,6 +44,13 @@ TOO_LOUD = "too loud"     # Verdict.reason prefix of the L28 refusal (the core t
 DECOYS = ("conform", "confirmed", "inform", "concern", "come from", "firm", "confer",
           "confirm over", "confirm out")
 VOICE_METHODS = frozenset({"ptt", "bt_ptt", "text"})
+# `voice.session.stop.reason` values that end a press normally (the utterance is submitted):
+# `up` (release, or a toggle tapped off), `key_up` (BT key), `cap` (max press length), and no
+# reason at all (headless/replay clients). Every other reason, known or not (second_pointer,
+# slide, cancel, redown, wear, pause, link, key_lost, early_up, ...), ABORTS the press: no ASR
+# result reaches the core and nothing can confirm from it (review GLS-2; hud §11.4, voice §5;
+# mirrors the glasses' `InputFsm.SUBMIT_REASONS`).
+SUBMIT_REASONS = frozenset({None, "", "up", "key_up", "cap"})
 METHOD_CLASS = {"ptt": "voice", "bt_ptt": "voice", "text": "voice",
                 "two_finger_hold": "touch_temple", "touch_companion": "touch_companion"}
 
@@ -62,6 +70,11 @@ def join_session(lines: list[str]) -> str:
 
 def is_confirm_text(text: str) -> bool:
     return normalize(text) == CONFIRM_WORD
+
+
+def press_aborted(reason: str | None) -> bool:
+    """True when a `voice.session.stop` with this reason aborts the press (see SUBMIT_REASONS)."""
+    return reason not in SUBMIT_REASONS
 
 
 def est_start_ms(t_recv_ms: int, held_ms: int, rtt_ms: float) -> int:

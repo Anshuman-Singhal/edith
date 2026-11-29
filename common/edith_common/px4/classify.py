@@ -1,6 +1,7 @@
 """Outbound MAVLink classifier table (interfaces §6, C50).
 
-Shared by the companion's ``assets/outbound.py`` (WS-B) and the linkshaper wire log (WS-D).
+The ONLY classifier table: shared by the companion's ``assets/outbound.py`` (WS-B) and the
+linkshaper wire log (WS-D).
 ``classify(msg)`` returns ``"MOTION"``, ``"SAFE"``, ``"CONFIG"`` or ``None`` (anything else:
 the adapter drops it and logs ``outbound.blocked``). Works on pymavlink message objects or on
 any object with ``get_type()`` and the same field names.
@@ -21,6 +22,7 @@ CONFIG_COMMANDS = frozenset({E.CMD_SET_MESSAGE_INTERVAL})
 MISSION_UPLOAD_TYPES = frozenset({"MISSION_COUNT", "MISSION_ITEM_INT", "MISSION_CLEAR_ALL"})
 CONFIG_TYPES = frozenset({"HEARTBEAT", "SET_MESSAGE_INTERVAL", "PARAM_SET",
                           "PARAM_REQUEST_READ"})
+FENCE_READ_TYPES = frozenset({"MISSION_REQUEST_LIST", "MISSION_REQUEST_INT", "MISSION_ACK"})
 
 # Human-readable table (for docs and the god-view).
 TABLE: dict[str, tuple[str, ...]] = {
@@ -30,7 +32,8 @@ TABLE: dict[str, tuple[str, ...]] = {
              "DO_SET_MODE 176 != AUTO.LOITER"),
     SAFE: ("DO_SET_MODE 176 AUTO.LOITER (hold) and its retries",),
     CONFIG: ("HEARTBEAT", "SET_MESSAGE_INTERVAL (msg or cmd 511)", "PARAM_SET",
-             "PARAM_REQUEST_READ", "MISSION_COUNT/ITEM_INT/CLEAR_ALL (fence type)"),
+             "PARAM_REQUEST_READ", "MISSION_COUNT/ITEM_INT/CLEAR_ALL (fence type)",
+             "MISSION_REQUEST_LIST/REQUEST_INT/ACK (fence type: the fence read-back)"),
 }
 
 
@@ -63,4 +66,6 @@ def classify(msg) -> str | None:
         return MOTION if t == "MISSION_CLEAR_ALL" else None  # CLEAR_ALL of type ALL clears missions
     if t in CONFIG_TYPES:
         return CONFIG
+    if t in FENCE_READ_TYPES:
+        return CONFIG if int(getattr(msg, "mission_type", 0)) == E.MISSION_TYPE_FENCE else None
     return None

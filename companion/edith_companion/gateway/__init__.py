@@ -1,39 +1,55 @@
 """Gateway: aiohttp WebSocket :7400 `/v1/ws` and HTTP :7401 (interfaces §3, §5).
 
 WS rules:
-- The first frame must be `sys.hello` with the provisioned `token` (C76); the reply is
+- A request with an `Origin` header (a browser) is refused with 403 before the upgrade (L30).
+- The first frame must be `sys.hello` with the provisioned `token` (C76, L30); the reply is
   `{role: companion, proto: [1]}` followed at once by a `hud.state` snapshot.
 - With `allow_text_injection` (set by the supervisor only with `--headless`, C87) a hello whose
   role is `glasses` or `emulator` is refused (close code 4403).
 - `voice.text` is accepted only with `allow_text_injection` and only inside that session's PTT
-  window (`ptt_down`/`bt_ptt_down` .. `ptt_up`/`bt_ptt_up`); it becomes the session final
-  (`voice.final`, `engine: text`, C40). Otherwise it is ignored and logged.
+  window (`ptt_down`/`bt_ptt_down` .. the matching `ptt_up`/`bt_ptt_up`; temple and BT windows
+  are tracked separately, SAF-17); it becomes the session final (`voice.final`, `engine: text`,
+  C40). Otherwise it is ignored and logged.
 - `sys.ping` 1 Hz both ways; pongs echo `t0_ms` and add `t1_ms`/`t2_ms`. RTT only.
 - `hud.state` on change at ≤10 Hz plus a 2 Hz heartbeat (wall clock: glasses rates are wall).
 - Binary frames use `edith_common.binframe`; `audio.up` is forwarded only inside a PTT window.
+- Liveness (review RUN-2, SAF-4): every session has its own writer task and a bounded send queue
+  (`hud.state` is coalesced to the latest one), so one client that stops reading never delays
+  another client, the HUD loop or a broadcast. A send that takes longer than
+  `SEND_TIMEOUT_S` or a full queue closes that session (`gateway.slow_client`). A WebSocket
+  heartbeat (`HEARTBEAT_S` = 2 s: a protocol PING after 2 s with nothing received, closed when
+  no PONG comes within 1 s) reaps a peer that vanished without a FIN, so `session.closed` (I4)
+  fires within ~3 s.
 
 Every accepted inbound message is published on the bus as `glasses.<type>` with a dict
 `{session_id, role, type, src, seq, ts_ms, t_recv_ms, rtt_ms, body}` (`body` = typed model).
-HTTP: `/healthz` (JSON), `/metrics` (Prometheus text), `POST /ui/touch` (companion touch
-confirm: JSON `{token, proposal_id, hold_ms}`; the release is the request's receipt on the
-companion clock and the DOWN is `hold_ms` before it; published as `ui.touch
-{proposal_id, down_ms, up_ms}` for the safety core's `touch_companion` method, voice §5).
-Presenter panel (`./edith up --demo --glasses` only; env `EDITH_LOCAL_SAY=1`, loopback peers
-and the token required, never over the WS): `POST /ui/say {token, text}` → bus `ui.say` (a typed
-utterance pressed as `trigger: text` against the active glasses session), `POST /ui/stop
-{token}` → `ui.stop` (HOLD ALL), `GET /ui/hud?token=` → the current `hud.state` body.
+
+HTTP: `/healthz` (JSON), `/metrics` (Prometheus text). The companion endpoints `/ui/*` (L30):
+loopback peers only (403), `Authorization: Bearer <token>` (401), POST bodies
+`Content-Type: application/json` only (415):
+- `POST /ui/touch/down {proposal_id}` / `POST /ui/touch/up {proposal_id}`: companion touch
+  confirm (`touch_companion`, voice §5). The companion stamps both ends on its own clock
+  (SAF-10); an `up` without a matching `down` or a hold over 10 s is refused. The `up` reply
+  carries the core's verdict: `{ok: true|false, proposal_id, held_ms, reason}`. Bus `ui.touch
+  {proposal_id, down_ms, up_ms, result}`.
+- `POST /ui/stop {}`: HOLD ALL (`ui.stop`), always available in every mode (C08, C33, SAF-11).
+- `GET /ui/hud`: the current `hud.state` body.
+- `POST /ui/say {text}`: the presenter panel (`./edith up --demo --glasses` only, env
+  `EDITH_LOCAL_SAY=1`, never over the WS): bus `ui.say`, a typed press against the active
+  glasses session. Reply `{ok: true, text, result}`; a typed `confirm` is refused with HTTP 409
+  `{ok: false, error: "typed_confirm_refused", hint}` (L29), an unparsed line with 422.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import ipaddress
 import itertools
 import json
 import logging
 import os
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -42,19 +58,27 @@ from edith_common import binframe, envelope
 from edith_common.clock import ScaledClock
 from edith_common.models import SysHello, SysPing, SysPong
 
-from edith_companion.bus import Bus
+from edith_companion.bus import Bus, supervised
 from edith_companion.world import HudProjectorPort, MinimalHudProjector, World
 
-__all__ = ["Gateway", "Session", "CLOSE_AUTH", "CLOSE_REFUSED_ROLE", "CLOSE_PROTO"]
+from . import auth
+
+__all__ = ["Gateway", "Session", "CLOSE_AUTH", "CLOSE_REFUSED_ROLE", "CLOSE_PROTO", "CLOSE_SLOW",
+           "HEARTBEAT_S", "SEND_TIMEOUT_S", "SEND_QUEUE_MAX", "TOUCH_MAX_MS"]
 
 log = logging.getLogger("edith.gateway")
 
 CLOSE_PROTO = 4400
 CLOSE_AUTH = 4401
 CLOSE_REFUSED_ROLE = 4403
+CLOSE_SLOW = 4408
 PROTO = [1]
-PTT_DOWN = ("ptt_down", "bt_ptt_down")
-PTT_UP = ("ptt_up", "bt_ptt_up")
+PTT_DOWN = {"ptt_down": "ptt", "bt_ptt_down": "bt_ptt"}
+PTT_UP = {"ptt_up": "ptt", "bt_ptt_up": "bt_ptt"}
+HEARTBEAT_S = 2.0          # WS PING after 2 s of silence; no PONG within 1 s closes it
+SEND_TIMEOUT_S = 2.0       # one frame stuck this long closes the session
+SEND_QUEUE_MAX = 256       # queued frames (hud.state is coalesced and never queued)
+TOUCH_MAX_MS = 10_000      # longest /ui/touch hold (wall ms)
 _sid = itertools.count(1)
 
 
@@ -64,17 +88,29 @@ class Session:
     role: str
     ws: web.WebSocketResponse
     hello: SysHello
-    ptt_open: bool = False
+    request: web.BaseRequest | None = None
+    ptt: set[str] = field(default_factory=set)          # open windows: "ptt" / "bt_ptt"
     voice_sessions: set[str] = field(default_factory=set)
     rtt_ms: float | None = None
     last_rx_wall: float = field(default_factory=time.monotonic)
     hud_sent: int = 0
+    outq: deque = field(default_factory=deque)           # str | bytes frames, in order
+    hud_raw: str | None = None                           # latest hud.state, not yet sent
+    wake: asyncio.Event = field(default_factory=asyncio.Event)
+    writer: asyncio.Task | None = None
+    dead: bool = False
+
+    @property
+    def ptt_open(self) -> bool:
+        return bool(self.ptt)
 
 
 class Gateway:
     def __init__(self, config, bus: Bus, world: World, clock: ScaledClock | None = None,
                  projector: HudProjectorPort | None = None, health: Any = None) -> None:
         self.cfg = config
+        if not config.token:                 # L30: never run with an empty token
+            config.token = os.environ.get("EDITH_TOKEN") or auth.new_token()
         self.bus = bus
         self.world = world
         self.clock = clock or ScaledClock.from_env()
@@ -87,9 +123,15 @@ class Gateway:
         self._dirty = asyncio.Event()
         self._hud_seq = itertools.count()
         self._last_hud_wall = 0.0
+        self._touch: tuple[str, int, float] | None = None   # (proposal_id, down_ms, wall s)
+        self.heartbeat_s = HEARTBEAT_S
+        self.send_timeout_s = SEND_TIMEOUT_S
+        self.send_queue_max = SEND_QUEUE_MAX
         self.ws_port: int | None = None
         self.http_port: int | None = None
-        self.stats = {"hud_sent": 0, "rx": 0, "rejected_hello": 0, "voice_text_ignored": 0}
+        self.token_path = None
+        self.stats = {"hud_sent": 0, "rx": 0, "rejected_hello": 0, "voice_text_ignored": 0,
+                      "slow_closed": 0}
         bus.subscribe("hud.dirty", lambda _t, _m: self._dirty.set())
 
     # ------------------------------------------------------------------ lifecycle
@@ -99,14 +141,17 @@ class Gateway:
         http_app = web.Application()
         http_app.router.add_get("/healthz", self._healthz)
         http_app.router.add_get("/metrics", self._metrics)
-        http_app.router.add_post("/ui/touch", self._ui_touch)
+        http_app.router.add_post("/ui/touch/down", self._ui_touch_down)
+        http_app.router.add_post("/ui/touch/up", self._ui_touch_up)
         http_app.router.add_post("/ui/say", self._ui_say)
         http_app.router.add_post("/ui/stop", self._ui_stop)
         http_app.router.add_get("/ui/hud", self._ui_hud)
+        self.token_path = auth.write_token(self.cfg.resolved_run_dir(), self.cfg.token)
         self.ws_port = await self._serve(ws_app, self.cfg.ws())
         self.http_port = await self._serve(http_app, self.cfg.http())
-        self._tasks.append(asyncio.create_task(self._hud_loop(), name="gateway.hud"))
-        self._tasks.append(asyncio.create_task(self._ping_loop(), name="gateway.ping"))
+        for name, fn in (("gateway.hud", self._hud_loop), ("gateway.ping", self._ping_loop)):
+            self._tasks.append(asyncio.create_task(supervised(name, fn, bus=self.bus),
+                                                   name=name))
         log.info("gateway ws :%s http :%s", self.ws_port, self.http_port)
 
     async def _serve(self, app: web.Application, port: int) -> int:
@@ -121,52 +166,103 @@ class Gateway:
         for t in self._tasks:
             t.cancel()
         for t in self._tasks:
-            with contextlib.suppress(asyncio.CancelledError):
+            with contextlib.suppress(asyncio.CancelledError, Exception):
                 await t
         for s in list(self.sessions.values()):
-            await s.ws.close()
+            await self._close(s, 1001, "companion stopping")
         for r in self._runners:
-            await r.cleanup()
+            with contextlib.suppress(Exception):
+                await r.cleanup()
 
     @property
     def ws_url(self) -> str:
         return f"ws://{self.cfg.host}:{self.ws_port}/v1/ws"
 
-    # ------------------------------------------------------------------ send
+    # ------------------------------------------------------------------ send (per session)
     def _env(self, type_: str, body) -> str:
         return envelope.make(type_, body, src=self.src, clock=self.clock).model_dump_json()
 
+    def _enqueue(self, s: Session, frame: str | bytes, *, hud: bool = False) -> None:
+        """Hand a frame to the session's writer. Never blocks; a full queue closes it."""
+        if s.dead or s.ws.closed:
+            return
+        if hud:
+            s.hud_raw = frame
+        elif len(s.outq) >= self.send_queue_max:
+            self._kill(s, "send queue full")
+            return
+        else:
+            s.outq.append(frame)
+        s.wake.set()
+
+    async def _writer(self, s: Session) -> None:
+        try:
+            while True:
+                await s.wake.wait()
+                s.wake.clear()
+                while not s.dead:
+                    hud = False
+                    if s.outq:
+                        frame = s.outq.popleft()
+                    elif s.hud_raw is not None:
+                        frame, s.hud_raw, hud = s.hud_raw, None, True
+                    else:
+                        break
+                    send = s.ws.send_bytes if isinstance(frame, bytes) else s.ws.send_str
+                    await asyncio.wait_for(send(frame), self.send_timeout_s)
+                    if hud:
+                        s.hud_sent += 1
+                        self.stats["hud_sent"] += 1
+        except TimeoutError:
+            self._kill(s, f"send stalled > {self.send_timeout_s:g} s")
+        except (ConnectionError, RuntimeError):
+            return                                   # closing; the reader ends the session
+
+    def _kill(self, s: Session, why: str) -> None:
+        """Drop a slow or dead client at once: the reader ends and `session.closed` fires."""
+        if s.dead:
+            return
+        s.dead = True
+        s.outq.clear()
+        self.stats["slow_closed"] += 1
+        log.warning("closing session %s (%s): %s", s.session_id, s.role, why)
+        self.bus.publish("gateway.slow_client", {"session_id": s.session_id, "role": s.role,
+                                                 "reason": why})
+        tr = s.request.transport if s.request is not None else None
+        if tr is not None:
+            tr.abort()
+
+    async def _close(self, s: Session, code: int, why: str) -> None:
+        if s.writer is not None:
+            s.writer.cancel()
+        try:
+            await asyncio.wait_for(s.ws.close(code=code, message=why.encode()[:120]), 1.0)
+        except Exception:  # noqa: BLE001 - a dead peer: drop the transport
+            tr = s.request.transport if s.request is not None else None
+            if tr is not None:
+                tr.abort()
+
     async def _send(self, s: Session, type_: str, body) -> None:
-        if not s.ws.closed:
-            await s.ws.send_str(self._env(type_, body))
+        self._enqueue(s, self._env(type_, body))
 
     async def broadcast(self, type_: str, body) -> None:
         raw = self._env(type_, body)
         for s in list(self.sessions.values()):
-            if not s.ws.closed:
-                with contextlib.suppress(ConnectionError, RuntimeError):
-                    await s.ws.send_str(raw)
+            self._enqueue(s, raw)
 
     async def send_binary(self, header: dict, payload: bytes) -> None:
         frame = binframe.pack(header, payload)
         for s in list(self.sessions.values()):
-            if not s.ws.closed:
-                with contextlib.suppress(ConnectionError, RuntimeError):
-                    await s.ws.send_bytes(frame)
+            self._enqueue(s, frame)
 
     def hud_state(self):
         return self.projector.project(self.world, self.clock.now_ms(), next(self._hud_seq))
 
     async def push_hud(self) -> None:
         self._last_hud_wall = time.monotonic()
-        st = self.hud_state()
-        raw = self._env("hud.state", st)
+        raw = self._env("hud.state", self.hud_state())
         for s in list(self.sessions.values()):
-            if not s.ws.closed:
-                with contextlib.suppress(ConnectionError, RuntimeError):
-                    await s.ws.send_str(raw)
-                    s.hud_sent += 1
-                    self.stats["hud_sent"] += 1
+            self._enqueue(s, raw, hud=True)
 
     async def _hud_loop(self) -> None:
         min_dt = 1.0 / self.cfg.hud_max_hz
@@ -190,22 +286,31 @@ class Gateway:
         while True:
             await asyncio.sleep(1.0 / self.cfg.ping_hz)
             for s in list(self.sessions.values()):
-                with contextlib.suppress(ConnectionError, RuntimeError):
-                    await self._send(s, "sys.ping", SysPing(t0_ms=self.clock.now_ms()))
+                await self._send(s, "sys.ping", SysPing(t0_ms=self.clock.now_ms()))
 
     # ------------------------------------------------------------------ WS
-    async def _ws_handler(self, request: web.Request) -> web.WebSocketResponse:
-        ws = web.WebSocketResponse(heartbeat=None, max_msg_size=8 * 1024 * 1024)
+    async def _ws_handler(self, request: web.Request) -> web.StreamResponse:
+        if request.headers.get("Origin") is not None:     # a browser page (L30)
+            self.stats["rejected_hello"] += 1
+            self.bus.publish("gateway.refused", {"code": 403, "reason": "browser Origin"})
+            log.warning("refusing WS upgrade with Origin %r", request.headers.get("Origin"))
+            return web.json_response({"ok": False, "error": "browser Origin refused"},
+                                     status=403)
+        ws = web.WebSocketResponse(heartbeat=self.heartbeat_s, timeout=1.0,
+                                   max_msg_size=8 * 1024 * 1024)
         await ws.prepare(request)
         session = await self._handshake(ws)
         if session is None:
             return ws
+        session.request = request
+        session.writer = asyncio.create_task(self._writer(session),
+                                             name=f"gateway.tx.{session.session_id}")
         self.sessions[session.session_id] = session
         self.bus.publish("session.open", {"session_id": session.session_id,
                                           "role": session.role})
         try:
             await self._send(session, "sys.hello", SysHello(role="companion", proto=PROTO))
-            await self._send_snapshot(session)
+            self._send_snapshot(session)
             async for msg in ws:
                 session.last_rx_wall = time.monotonic()
                 if msg.type == WSMsgType.TEXT:
@@ -215,16 +320,15 @@ class Gateway:
                 elif msg.type == WSMsgType.ERROR:
                     break
         finally:
+            session.dead = True
+            session.writer.cancel()
             self.sessions.pop(session.session_id, None)
             self.bus.publish("session.closed", {"session_id": session.session_id,
                                                 "role": session.role})  # I4
         return ws
 
-    async def _send_snapshot(self, s: Session) -> None:
-        st = self.hud_state()
-        await self._send(s, "hud.state", st)
-        s.hud_sent += 1
-        self.stats["hud_sent"] += 1
+    def _send_snapshot(self, s: Session) -> None:
+        self._enqueue(s, self._env("hud.state", self.hud_state()), hud=True)
 
     async def _refuse(self, ws, code: int, why: str) -> None:
         self.stats["rejected_hello"] += 1
@@ -253,7 +357,7 @@ class Gateway:
         if h.role == "companion" or 1 not in h.proto:
             await self._refuse(ws, CLOSE_PROTO, f"unsupported role/proto {h.role} {h.proto}")
             return None
-        if h.token != self.cfg.token:
+        if not auth.token_ok(h.token, self.cfg.token):
             await self._refuse(ws, CLOSE_AUTH, "bad token")
             return None
         if self.cfg.allow_text_injection and h.role in ("glasses", "emulator"):
@@ -284,10 +388,11 @@ class Gateway:
         if t == "sys.hello":
             return
         if t == "input.event":
-            if env.body.kind in PTT_DOWN:
-                s.ptt_open = True
-            elif env.body.kind in PTT_UP:
-                s.ptt_open = False
+            k = env.body.kind
+            if k in PTT_DOWN:
+                s.ptt.add(PTT_DOWN[k])
+            elif k in PTT_UP:
+                s.ptt.discard(PTT_UP[k])
         elif t == "voice.session.start":
             s.voice_sessions.add(env.body.session_id)
         elif t == "voice.session.stop":
@@ -337,64 +442,87 @@ class Gateway:
             body.update(self.health_extra())
         return web.json_response(body)
 
-    async def _ui_touch(self, request: web.Request) -> web.Response:
-        up = self.clock.now_ms()
-        try:
-            b = await request.json()
-            pid, hold = str(b["proposal_id"]), float(b["hold_ms"])
-        except (ValueError, KeyError, TypeError):
-            return web.json_response({"ok": False, "error": "need {token, proposal_id, "
-                                      "hold_ms}"}, status=400)
-        tok = b.get("token") or request.headers.get("X-Edith-Token")
-        if tok != self.cfg.token:
-            return web.json_response({"ok": False, "error": "bad token"}, status=401)
-        if not 0 <= hold <= 60_000:
-            return web.json_response({"ok": False, "error": "hold_ms out of range"}, status=400)
-        down = int(up - hold * self.clock.speed)      # hold is wall ms; the core is ScaledClock
-        self.bus.publish("ui.touch", {"proposal_id": pid, "down_ms": down, "up_ms": up})
-        return web.json_response({"ok": True, "proposal_id": pid, "down_ms": down,
-                                  "up_ms": up})
+    @staticmethod
+    def _no(status: int, error: str) -> web.Response:
+        return web.json_response({"ok": False, "error": error}, status=status)
 
-    def _local_panel(self, request: web.Request, token: str | None) -> web.Response | None:
-        """None if this request may use the presenter panel, else the refusal."""
-        if os.environ.get("EDITH_LOCAL_SAY") != "1":
-            return web.json_response({"ok": False, "error": "panel disabled"}, status=404)
+    async def _ui(self, request: web.Request, *, body: bool = True
+                  ) -> tuple[dict | None, web.Response | None]:
+        """L30 checks for `/ui/*`: loopback peer, Bearer token, JSON body. -> (body, refusal)."""
+        if not auth.is_loopback(request):
+            return None, self._no(403, "loopback only")
+        if not auth.token_ok(auth.bearer(request), self.cfg.token):
+            return None, self._no(401, "need Authorization: Bearer <token>")
+        if not body:
+            return {}, None
+        if request.content_type != "application/json":
+            return None, self._no(415, "Content-Type must be application/json")
         try:
-            loop = ipaddress.ip_address((request.remote or "").split("%")[0]).is_loopback
+            b = await request.json() if request.can_read_body else {}
         except ValueError:
-            loop = False
-        if not loop:
-            return web.json_response({"ok": False, "error": "loopback only"}, status=403)
-        if token != self.cfg.token:
-            return web.json_response({"ok": False, "error": "bad token"}, status=401)
-        return None
+            return None, self._no(400, "bad JSON")
+        if not isinstance(b, dict):
+            return None, self._no(400, "body must be a JSON object")
+        return b, None
+
+    async def _ui_touch_down(self, request: web.Request) -> web.Response:
+        down = self.clock.now_ms()                       # DOWN on the companion clock
+        b, no = await self._ui(request)
+        if no is not None:
+            return no
+        pid = b.get("proposal_id")
+        if not isinstance(pid, str) or not pid:
+            return self._no(400, "need {proposal_id}")
+        self._touch = (pid, down, time.monotonic())
+        return web.json_response({"ok": True, "proposal_id": pid, "down_ms": down})
+
+    async def _ui_touch_up(self, request: web.Request) -> web.Response:
+        up = self.clock.now_ms()
+        b, no = await self._ui(request)
+        if no is not None:
+            return no
+        pid = b.get("proposal_id")
+        t, self._touch = self._touch, None
+        if t is None or t[0] != pid:
+            return self._no(409, "no /ui/touch/down for this card")
+        held_wall_ms = (time.monotonic() - t[2]) * 1000
+        if held_wall_ms > TOUCH_MAX_MS:
+            return self._no(409, f"hold over {TOUCH_MAX_MS // 1000} s")
+        rec = {"proposal_id": pid, "down_ms": t[1], "up_ms": up, "result": None,
+               "reason": "no safety core"}
+        self.bus.publish("ui.touch", rec)
+        return web.json_response({"ok": rec["result"] is True, "proposal_id": pid,
+                                  "held_ms": round(held_wall_ms), "reason": rec["reason"]})
 
     async def _ui_say(self, request: web.Request) -> web.Response:
-        try:
-            b = await request.json()
-            text = str(b["text"]).strip()
-        except (ValueError, KeyError, TypeError):
-            return web.json_response({"ok": False, "error": "need {token, text}"}, status=400)
-        if (no := self._local_panel(request, b.get("token"))) is not None:
+        b, no = await self._ui(request)
+        if no is not None:
             return no
+        if os.environ.get("EDITH_LOCAL_SAY") != "1":
+            return self._no(404, "panel disabled")
+        text = str(b.get("text") or "").strip()
         if not text or len(text) > 300:
-            return web.json_response({"ok": False, "error": "text 1..300 chars"}, status=400)
-        rec = {"text": text, "t_recv_ms": self.clock.now_ms(), "result": None}
+            return self._no(400, "need {text}: 1..300 chars")
+        rec = {"text": text, "t_recv_ms": self.clock.now_ms(), "result": None, "error": None,
+               "hint": None}
         self.bus.publish("ui.say", rec)
+        if rec["error"] is not None:                     # 409: typed confirm refused (L29)
+            status = 409 if rec["error"] == "typed_confirm_refused" else 422
+            return web.json_response({"ok": False, "text": text, "error": rec["error"],
+                                      "hint": rec["hint"]}, status=status)
         return web.json_response({"ok": True, "text": text, "result": rec["result"]})
 
     async def _ui_stop(self, request: web.Request) -> web.Response:
-        try:
-            b = await request.json()
-        except ValueError:
-            b = {}
-        if (no := self._local_panel(request, b.get("token"))) is not None:
+        _b, no = await self._ui(request)
+        if no is not None:
             return no
-        self.bus.publish("ui.stop", {"source": "companion"})
-        return web.json_response({"ok": True})
+        rec = {"source": "companion", "result": None}
+        self.bus.publish("ui.stop", rec)
+        return web.json_response({"ok": True, "stop": rec["result"]})
 
     async def _ui_hud(self, request: web.Request) -> web.Response:
-        if (no := self._local_panel(request, request.query.get("token"))) is not None:
+        _b, no = await self._ui(request, body=False)
+        if no is not None:
             return no
         st = self.projector.project(self.world, self.clock.now_ms(), 0)  # glasses seq untouched
         return web.Response(text=st.model_dump_json(), content_type="application/json")

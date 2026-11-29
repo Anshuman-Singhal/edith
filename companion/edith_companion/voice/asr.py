@@ -204,12 +204,15 @@ class LazyEngine:
                 self.model_sha = getattr(self._eng, "model_sha", self.model_sha)
             return self._eng
 
-    def preload(self) -> threading.Thread:
+    def preload(self, on_error=None) -> threading.Thread:
+        """Load on a background thread; a failure is kept in `self.error` and, when given,
+        passed to `on_error(exc)` (called on that thread)."""
         def run():
             try:
                 self.get()
-            except Exception:  # noqa: BLE001 - reported on first use (self.error)
-                pass
+            except Exception as e:  # noqa: BLE001 - reported via on_error and self.error
+                if on_error is not None:
+                    on_error(e)
         t = threading.Thread(target=run, name="edith-asr-load", daemon=True)
         t.start()
         return t

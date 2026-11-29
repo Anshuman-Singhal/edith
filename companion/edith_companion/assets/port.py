@@ -5,14 +5,15 @@ synchronously; each returns an `Execution(status="sent")` at once and queues the
 asset's serial chain (so `arm` is ACKed before `takeoff` goes out). Later lifecycle
 (`accepted`/`rejected`/`failed`, then `in_progress`/`completed` from telemetry watchers) goes to
 `on_execution` (wired to `SafetyCore.on_execution`). `cancel_tasks(asset)` drops the queued
-chain, the running command (its retries) and every watcher (I7, L16); `hold` runs immediately,
-outside the chain.
+chain, the running command (its retries), every watcher and an in-flight hold's retries, so a
+retried LOITER never overrides a newer confirmed command (I7, L16, SAF-15); `hold` runs
+immediately, outside the chain. Any exception in a queued job reports `failed` (SAF-14); a
+search without an area polygon fails instead of inventing one (SAF-16).
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import math
 import uuid
@@ -46,6 +47,7 @@ class AssetPorts:
         self._worker: dict[str, asyncio.Task] = {}
         self._current: dict[str, asyncio.Task | None] = {}
         self._watch: dict[str, set[asyncio.Task]] = {}
+        self._hold: dict[str, asyncio.Task] = {}
         self._n_items: dict[str, int] = {}
 
     # ------------------------------------------------------------------ plumbing
@@ -83,8 +85,13 @@ class AssetPorts:
             job = await q.get()
             t = asyncio.ensure_future(job())
             self._current[aid] = t
-            with contextlib.suppress(asyncio.CancelledError):
+            try:
                 await t
+            except asyncio.CancelledError:
+                if not t.cancelled():               # the worker itself is being cancelled
+                    raise
+            except Exception:  # noqa: BLE001 - job() reports; the chain keeps running
+                log.exception("port job on %s failed", aid)
             self._current[aid] = None
 
     def _submit(self, aid: str, pid: str | None, idx: int, verb: str, send,
@@ -98,6 +105,11 @@ class AssetPorts:
             except CommandFailed as e:
                 st = "rejected" if "rejected" in str(e) else "failed"
                 self._report(self._x(aid, pid, idx, verb, st, str(e)[:200]))
+                return
+            except Exception as e:  # noqa: BLE001 - any error is a failed step (SAF-14)
+                log.exception("%s %s failed", aid, verb)
+                self._report(self._x(aid, pid, idx, verb, "failed",
+                                     f"{type(e).__name__}: {e}"[:200]))
                 return
             self._report(self._x(aid, pid, idx, verb, "accepted",
                                  mav_result=r if isinstance(r, int) else None))
@@ -138,6 +150,10 @@ class AssetPorts:
         for t in list(self._watch.get(asset_id, ())):
             t.cancel()
             out.append(f"{asset_id}.watch")
+        h = self._hold.pop(asset_id, None)
+        if h is not None and not h.done():
+            h.cancel()
+            out.append(f"{asset_id}.hold")
         out += self.ad[asset_id].cancel_tasks()
         return out
 
@@ -162,8 +178,12 @@ class AssetPorts:
                                  stop_id=stop_id))
             if await a.until(lambda: a.mode == M.AUTO_LOITER, 5.0):
                 self._report(self._x(asset_id, None, 0, "hold", "completed", stop_id=stop_id))
+            else:                                    # ACKed but never reached LOITER (SAF-6)
+                self._report(self._x(asset_id, None, 0, "hold", "failed",
+                                     "not in LOITER after 5 s", stop_id=stop_id))
 
-        asyncio.get_running_loop().create_task(go(), name=f"hold.{asset_id}")
+        self._hold[asset_id] = asyncio.get_running_loop().create_task(go(),
+                                                                       name=f"hold.{asset_id}")
         return sent
 
     def arm(self, asset_id: str, *, proposal_id: str, step_idx: int) -> Execution:
@@ -196,9 +216,9 @@ class AssetPorts:
     def upload_mission(self, asset_id: str, area: list[tuple[float, float]], alt_agl_m: float,
                        *, takeoff: bool, proposal_id: str, step_idx: int) -> Execution:
         a = self.ad[asset_id]
-        if len(area) < 3:
-            lat, lon = area[0]
-            area = square_area(lat, lon, 300.0, a.origin)
+        if len(area) < 3:                            # the gate checked only what it saw
+            return self._x(asset_id, proposal_id, step_idx, "search", "failed",
+                           "no search area")
 
         async def up() -> int:
             wps = a.search_waypoints(area, alt_agl_m)

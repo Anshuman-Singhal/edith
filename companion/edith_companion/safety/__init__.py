@@ -20,7 +20,12 @@ Inputs (call in arrival order; every call first runs the timers against `clock.n
     core.on_hud_event(HudEvent)                              card_shown (required for confirm),
                                                              card_cleared, alert_shown/_cleared
     core.on_touch_companion(proposal_id, nonce, down_ms, up_ms=None)   `/ui/touch` hold
-    core.on_glasses_connect() / on_glasses_disconnect()      I4: the card dies with the session
+    core.on_panel_text(session_id, text, intent)             presenter panel press (L29: a
+                                                             typed confirm is refused)
+    core.on_glasses_connect(session_id) / on_glasses_disconnect(session_id)
+                                                             I4: the card dies with the
+                                                             session; a stale session's close
+                                                             is ignored (SAF-5)
     core.on_rtt(ms)                                          from sys.pong (press-start estimate)
     core.on_warning(alert_id)                                a WARNING invalidates the card
     core.on_execution(Execution)                             adapter lifecycle after "sent"
@@ -36,8 +41,9 @@ Emissions `emit(kind, payload)`: "proposal" (CommandProposal snapshot), "proposa
 "safety_stop" (SafetyStop), "execution" (Execution), "feedback" (Feedback), "toast"
 ({text, tier, until_in_ms}), "card.rerender", "undo", "hud_cmd"/"query" (CommandIntent),
 "voice.outcome" ({session_id, outcome: PROPOSED|SAY_AGAIN|REJECTED|STOP_EXECUTED|
-RESPONSE_APPLIED|NOOP, detail}), "voice.ignored", "glasses". Persist all of them to the eventlog
-(I5).
+RESPONSE_APPLIED|NOOP, detail}), "voice.ignored", "glasses", "hold_failed" ({asset_id, stop_id,
+status, detail}: raise a WARNING), "error" (a timer failed and was isolated). Persist all of
+them to the eventlog (I5).
 
 Contracts the runtime must keep:
   * A confirm needs ASR lines: feed every `voice.final` line (or the injected `voice.text`) via

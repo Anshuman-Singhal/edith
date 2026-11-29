@@ -230,3 +230,66 @@ def test_safety_sink_feeds_lines_then_intent():
     assert calls[:2] == [("line", "s", "And then you confirm it."), ("line", "s", "Confirm.")]
     assert calls[2][:4] == ("intent", "s", "And then you confirm it. Confirm.", "scripted")
     assert len(snrs) == 2 and snrs[0] is not None and snrs[0] == snrs[1]   # L28: press SNR
+
+
+def test_final_reaches_the_safety_sink_before_a_stalled_emit():
+    """SAF-4: a client that stops reading must never delay the safety sink (a spoken STOP)."""
+    seen: list[str] = []
+    gate = asyncio.Event()
+
+    async def stalled_emit(kind, body):
+        await gate.wait()                           # the broadcast never drains
+
+    async def go():
+        svc = VoiceService(ScriptedEngine([["all stop"]], words_every_ms=100), stalled_emit,
+                           clock=ScaledClock(0, 1.0), tail_ms=0,
+                           on_final=lambda r: seen.append(r.text))
+        await svc.on_session_start(VoiceSessionStart(session_id="s", trigger="ptt"))
+        for i in range(5):
+            await svc.on_audio(frame(i))
+        await svc.on_press_end()
+        r = await svc.wait_final("s", 2)
+        gate.set()
+        await svc.close()
+        return r
+
+    r = asyncio.run(go())
+    assert r is not None and seen == ["all stop"]
+
+
+@pytest.mark.parametrize("reason", ["second_pointer", "slide", "cancel", "wear", "pause",
+                                    "redown", "early_up", "link", "key_lost", "unknown"])
+def test_aborted_press_gives_no_final(reason):
+    """GLS-2: `voice.session.stop` with a cancel reason discards the press, even after the up."""
+    seen: list[str] = []
+
+    async def go():
+        svc, rec = make([["confirm"]], on_final=lambda r: seen.append(r.text))
+        await svc.on_session_start(VoiceSessionStart(session_id="s", trigger="ptt"))
+        for i in range(5):
+            await svc.on_audio(frame(i))
+        await svc.on_session_stop(VoiceSessionStop(session_id="s", trigger="ptt",
+                                                   reason=reason))
+        await svc.on_press_end()                     # the trailing ptt_up
+        await asyncio.sleep(0.2)
+        await svc.close()
+        return rec, svc
+
+    rec, svc = asyncio.run(go())
+    assert rec.of("voice.final") == [] and seen == []
+    assert svc.stats["aborted"] == 1
+
+
+def test_abort_after_up_still_discards():
+    async def go():
+        svc, rec = make([["confirm"]], tail_ms=150)
+        await svc.on_session_start(VoiceSessionStart(session_id="s", trigger="ptt"))
+        await svc.on_audio(frame(0))
+        await svc.on_press_end()
+        await svc.on_session_stop(VoiceSessionStop(session_id="s", trigger="ptt",
+                                                   reason="second_pointer"))
+        await asyncio.sleep(0.3)
+        await svc.close()
+        return rec
+
+    assert asyncio.run(go()).of("voice.final") == []
