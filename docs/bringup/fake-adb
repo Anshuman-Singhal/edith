@@ -50,7 +50,7 @@ JSON
       "dumpsys display"*) echo "mBaseDisplayInfo=DisplayInfo{\"Built-in Screen\", 1280 x 480, 60.0 fps (FAKE)}";;
       "dumpsys gfxinfo"*) echo "Total frames rendered: 900"; echo "Janky frames: 9 (1.00%)";;
       "settings list"*) echo "fake_natural_mode=1";;
-      "pm list packages"*) echo "package:edith.selftest";;
+      "pm list packages"*) echo "package:${sub##* }";;
       "am start"*) echo "Starting: Intent { cmp=edith.selftest/.SelfTestActivity }";;
       "ip -f inet addr show wlan0") echo "    inet 192.0.2.50/24 brd 192.0.2.255 scope global wlan0";;
       "ls "*) echo "20261130T150000Z";;

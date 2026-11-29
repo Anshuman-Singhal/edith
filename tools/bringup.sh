@@ -6,6 +6,9 @@
 #   tools/bringup.sh --install-only         install / reinstall only (T3)
 #   tools/bringup.sh --dry-run --tier g0    everything against docs/bringup/fake-adb;
 #                                           writes docs/bringup/dryrun.json (schema-validated)
+#   tools/bringup.sh --hud --token T [--peer-ip IP]
+#                                           install + provision the HUD app (D12) instead:
+#                                           am start --es ws ws://IP:7400/v1/ws --es token T
 # Options: --serial S, --apk PATH, --peer ws://ip:7400/v1/selftest, --peer-ip IP, --port N,
 #          --token T, --wifi IP (T2 via that IP), --sample-apk PATH (vendor sample for T3),
 #          --out FILE (record path).
@@ -18,7 +21,7 @@ PKG="edith.selftest"
 ACT="$PKG/.SelfTestActivity"
 REMOTE_RESULTS="/sdcard/Android/data/$PKG/files/results"
 TIER="g0" DRY=0 SERIAL="" APK="" PEER="" PEER_IP="" PORT=7400 TOKEN="" WIFI="" SAMPLE_APK="" OUT=""
-MODE="full"
+MODE="full" HUD=0 LABEL="selftest"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -35,11 +38,13 @@ while [[ $# -gt 0 ]]; do
     --out) OUT="$2"; shift 2 ;;
     --pull-only) MODE="pull"; shift ;;
     --install-only) MODE="install"; shift ;;
+    --hud) HUD=1; MODE="install"; shift ;;
     -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "bringup: unknown argument $1" >&2; exit 2 ;;
   esac
 done
 [[ "$TIER" == "g0" || "$TIER" == "all" ]] || { echo "bringup: --tier g0|all" >&2; exit 2; }
+if [[ $HUD -eq 1 ]]; then PKG="edith.glasses"; ACT="$PKG/edith.app.HudActivity"; LABEL="HUD"; fi
 
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 STARTED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -153,25 +158,27 @@ t2() {
 install_apk() {
   say "T3  Install"
   if [[ -z "$APK" ]]; then
-    for c in "$ROOT/dist/edith-selftest-rayneo-debug.apk" "$ROOT/glasses/selftest/build/outputs/apk/rayneo/debug/selftest-rayneo-debug.apk"; do
+    local cands=("$ROOT/dist/edith-selftest-rayneo-debug.apk" "$ROOT/glasses/selftest/build/outputs/apk/rayneo/debug/selftest-rayneo-debug.apk")
+    [[ $HUD -eq 1 ]] && cands=("$ROOT/dist/edith-hud-rayneo-debug.apk" "$ROOT/glasses/app-android/build/outputs/apk/rayneo/debug/app-android-rayneo-debug.apk")
+    for c in "${cands[@]}"; do
       [[ -f "$c" ]] && { APK="$c"; break; }
     done
   fi
   if [[ $DRY -eq 1 && ( -z "$APK" || ! -f "$APK" ) ]]; then
     APK="$RUN_DIR/fake.apk"; echo "fake apk for dry-run" > "$APK"
   fi
-  [[ -n "$APK" && -f "$APK" ]] || { step install "Install selftest APK" fail "no APK: run ./edith glasses dist --selftest or pass --apk"; return 1; }
+  [[ -n "$APK" && -f "$APK" ]] || { step install "Install $LABEL APK" fail "no APK: run ./edith glasses dist --selftest or pass --apk"; return 1; }
   APK_SHA="$(sha "$APK")"
   local out; out="$(adb_ install -r -g "$APK" 2>&1 | tr -d '\r')"
   if grep -q "INSTALL_FAILED_UPDATE_INCOMPATIBLE" <<<"$out"; then
-    step install "Install selftest APK" info "INSTALL_FAILED_UPDATE_INCOMPATIBLE (debug key from another machine): uninstall + reinstall + re-provision"
+    step install "Install $LABEL APK" info "INSTALL_FAILED_UPDATE_INCOMPATIBLE (debug key from another machine): uninstall + reinstall + re-provision"
     adb_ uninstall "$PKG" >/dev/null 2>&1
     out="$(adb_ install -r -g "$APK" 2>&1 | tr -d '\r')"
   fi
   if grep -q "Success" <<<"$out" && sh_ pm list packages "$PKG" | grep -q "package:$PKG"; then
-    step install "Install selftest APK" pass "installed $PKG (sha256 ${APK_SHA:0:12}…), runtime permissions granted (-g)"
+    step install "Install $LABEL APK" pass "installed $PKG (sha256 ${APK_SHA:0:12}…), runtime permissions granted (-g)"
   else
-    step install "Install selftest APK" fail "install failed: $out"; return 1
+    step install "Install $LABEL APK" fail "install failed: $out"; return 1
   fi
   if [[ -n "$SAMPLE_APK" ]]; then
     out="$(adb_ install -r -g "$SAMPLE_APK" 2>&1 | tr -d '\r')"
@@ -206,6 +213,7 @@ host_t5_t6() {
 provision() {
   say "Provision"
   local pj="$ROOT/runs/bringup/peer.json"
+  if [[ $HUD -eq 1 ]]; then provision_hud; return $?; fi
   if [[ -z "$PEER" && -f "$pj" && $DRY -eq 0 ]]; then
     PORT="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["port"])' "$pj")"
     [[ -n "$TOKEN" ]] || TOKEN="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"] or "")' "$pj")"
@@ -227,6 +235,23 @@ provision() {
   if grep -qiE "error|exception" <<<"$out"; then step provision Provision fail "$out"; return 1; fi
   if [[ -z "$PEER" ]]; then step provision Provision warn "launched without a peer (T9 local only, T11/T13 skipped): start ./edith glasses selftest --serve"
   else step provision Provision pass "launched with peer $PEER${TOKEN:+ and token}"; fi
+}
+
+# HUD app (D12): the companion's WS URL and token (C76); everything else keeps its stored value.
+provision_hud() {
+  if [[ -z "$PEER_IP" ]]; then
+    if [[ $DRY -eq 1 ]]; then PEER_IP="192.0.2.10"; TOKEN="${TOKEN:-dryruntoken}"
+    elif command -v ip >/dev/null; then PEER_IP="$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
+    else PEER_IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"; fi
+  fi
+  local ws="ws://$PEER_IP:$PORT/v1/ws" extras=()
+  [[ -n "$PEER_IP" ]] && extras+=(--es ws "$ws")
+  [[ -n "$TOKEN" ]] && extras+=(--es token "$TOKEN")
+  PROV_CMD="adb shell am start -n $ACT ${extras[*]}"
+  local out; out="$(sh_ am start -n "$ACT" "${extras[@]}")"
+  if grep -qiE "error|exception" <<<"$out"; then step provision Provision fail "$out"; return 1; fi
+  if [[ -z "$TOKEN" || -z "$PEER_IP" ]]; then step provision Provision warn "HUD launched without ws/token: pass --token T (companion token) and --peer-ip IP"
+  else step provision Provision pass "HUD launched with ws $ws and token"; fi
 }
 
 # ---- pull ---------------------------------------------------------------------------------
