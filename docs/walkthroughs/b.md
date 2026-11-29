@@ -61,10 +61,9 @@ VoiceService (Moonshine, `written` profile). Typed lines still work alongside. W
 - **TOO LOUD · TAP TO CONFIRM** (toast, and `confirm refused (rule 6): too loud: press SNR …`):
   the room is too noisy for a voice confirm (L28, < 10 dB). Type `/touch` (companion touch
   hold) — the card is still open — or move somewhere quieter.
-- NAI names: Moonshine writes "NAI one" as `NI-1`/`nigh one`/`9-1`, which the vignette gazetteer
-  does not list yet (WS-D request in docs/requests/c.md). Until then use **"drone one orbit
-  checkpoint three"**, **"… CP 3"** and **"drone two overwatch my position radius one five zero"**
-  (all three Kokoro voices round-trip), or spell "N-A-I one"; `voice: SAY_AGAIN` = re-say it.
+- NAI names: the demo scenarios list Moonshine's usual spellings of "NAI one/two" (`nigh one`,
+  `nye one`, `ni one`, `and i one`, `n a i one`, …) as aliases, so "drone one scout NAI one" works.
+  If you get `voice: SAY_AGAIN`, re-say it or use **"drone one orbit checkpoint three"**.
 
 ### C. WAV injection (rehearsal, no mic)
 ```bash
