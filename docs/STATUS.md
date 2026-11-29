@@ -1,6 +1,6 @@
 # Build status
 
-_Last updated 2026-11-29. Maintained by Anshuman (WS-A). Update this file in the same PR that changes a lane._
+_Last updated 2026-11-29 (all P0 deliverables built). Maintained by Anshuman (WS-A). Update this file in the same PR that changes a lane._
 
 ## Summary
 
@@ -29,7 +29,7 @@ P0 means needed before the first end-to-end demo. P1 and P2 come later (PLAN §5
 | D11 | Kotlin HUD core + desktop emulator + goldens (provisional until Alisha approves) | H · Alisha | ✅ on main | `glasses/hud-core/`, `glasses/emulator-desktop/` |
 | D12 | Glasses HUD app (input FSM, push-to-talk with pre-roll, stereo compositor); `rayneo` + `generic` APKs | G · Arjun | ✅ on main (unverified on device) | `glasses/app-android/` |
 | D6 | End-to-end vignette: all 19 scenario checks pass (`./edith test e2e`); live presenter mode `./edith up --demo` | B · Arjun | ✅ on main | `tools/edith_tools/supervisor/`, `tests/e2e/` |
-| D13b | Full self-test T5–T18 | G · Arjun | ⏳ after D12 | `glasses/selftest/` |
+| D13b | Full self-test T5–T18 + voice/BT/luminance additions (selftest 0.2.0) | G · Arjun | ✅ on main (unverified on device) | `glasses/selftest/`, `docs/bringup/CHECKLIST.md` |
 | D9, D10b, D14, D16, D19 | P1: goal-2 bench, noise bake-off, TFLite export, placement bench, cost model | various | not started | — |
 | D15 | PX4 SIH runs | D · Simon | waiting for approval and a team laptop | `tools/install_px4.sh` |
 | D17–D23 | P2 (Gazebo, TTS, OTS, follow-me, Pareto, SALUTE) | various | not started | — |
@@ -67,6 +67,12 @@ uv sync --all-extras
 ```
 
 `./edith up --headless --scenario scenarios/demo_vignette.yaml --assets mock --detector gt --speed 4` runs the full demo scenario in about 100 s and checks 19 expectations (exit 0 = all pass). `./edith up --demo` is the live presenter mode (add `--mic` to speak, `--glasses` to drive the real glasses; see the Presenter guide in docs/walkthroughs/b.md): type commands ("drone one scout nai one", "confirm", "abort abort", `/jam drone2 25`, `/tap triple`) and watch the panel.
+
+## Known issues
+
+- `./edith test integration`: the TAK partition test is timing-sensitive and failed 1 run in 4 on the 2-CPU build box while other heavy jobs ran; it passes on reruns.
+- Nothing on the glasses side (HUD app, self-test 0.2.0) has run on the real X3 Pro yet; device facts stay UNVERIFIED until session 1 results come back.
+- L28 (noise gate for voice confirm) is an interim ruling; Om to confirm the 10 dB threshold.
 
 ## Waiting on people, not code
 
