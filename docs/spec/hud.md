@@ -218,3 +218,64 @@ measured width and tail-ellipsized (`…`) if a producer overruns.
 - Declutter: `min` drops unmarked unknowns, points, clusters and ADVISORY banners; `warn`
   keeps self, own drones and the WARNING subject, and only WARNING banners. The card, toasts,
   voice state and WARNINGs survive every level.
+
+## 11. Glasses side: `hud-core` + `emulator-desktop` (D11)
+
+Code: `glasses/hud-core/` (KMP `commonMain` + `jvm`; D12 adds the android target) and
+`glasses/emulator-desktop/`. `HudRenderer.draw(DrawScope, HudState?, Live)` draws one 640×480 eye and
+returns the frame's text runs (for the lints) and what it contained (card / alert / inset) for
+`HudEventEmitter.onFrameDrawn` (C105). `HudStereoView` records the eye once into a `GraphicsLayer`
+and draws it into each slot (§8). `HudClient` is the Ktor WS client (`sys.hello` role `emulator` or
+`glasses`, `hud.state` in, `hud.event` / `input.event` / `head.pose` out, reconnect → re-emit).
+
+### 11.1 Glasses-side rendering rules (provisional, for Alisha's review with the goldens)
+
+- **Countdowns** run from receipt: remaining = `*_in_ms − (glasses-monotonic ms since the state arrived)`;
+  the card bar is remaining / 10 s. Border flash uses `flash_until_ms − ts_ms` the same way.
+- **Banner area priority:** COMPANION LOST > toast (`until_in_ms` not expired) > card > undo > alert.
+  A toast therefore hides the card, and a hidden card is never `card_shown`.
+- **Card headers by state:** `CONFIRM TASK` (+ bar + `Ns`), `SENT · <CALLSIGN>`, `ACK <CALLSIGN>` (ok green),
+  `NO ACK — link` / `NOT SENT — timed out` (yellow), `CANCELLED`. The callsign is row A before ` →`.
+  HudState has no ETA yet, so `SENT` shows no ETA.
+- **Confirm hint** (voice row, while `voice.state=await_confirm` and the card awaits): `◉` + the parts
+  enabled in `confirm_with` (`say CONFIRM / CANCEL`, `hold 2 fingers`, `hold on phone`); `…` during
+  lockout. The two-finger progress ring sits at the right end of that row.
+- **COMPANION LOST — LOCAL ONLY:** no `hud.state` / socket down → yellow banner line plus `last update Ns
+  ago`; the last state stays drawn, the voice row reads `VOICE OFFLINE`, and the card is not drawn.
+- **HDG ±:** `heading_unc_deg > 10` → yellow `±N°` beside the tape box, and the caret band is hidden.
+- **DATA line** appears at `data_age_ms ≥ 10 s` (`DATA 45s`, then `DATA 2m`).
+- **Quiet hint:** `quiet` with no transcript → `QUIET · banners held` in the transcript slot.
+- **Chips:** `D1 ORBIT 62%` (cyan; yellow when the link is not ok or battery <25%); link lost →
+  `D2 LINK` + vector ✕ + `<mode> m:ss` (`dll_countdown_s`). >2 assets → first chip + `+N D`.
+- **Night:** every token maps to `#33FF66` × 0.45; rings off; the inset image is green-mapped at 50%.
+- **Map:** heading-up, `range_m` label at the bottom right, own drones `∩` + number, P/V drawn as vector
+  letters inside the quatrefoil (no text below 16 px).
+
+### 11.2 Lints and goldens (all in `./edith glasses test`; `./edith glasses golden` = `gradle golden`)
+
+`LintTest` checks, on every golden state: text-run **ink bbox** (Skia `Font.measureText`) inside its
+region and the safe area; text ≥16 px; every codepoint in the B612 cmap; no lit pixel in the clear zone
+outside the caret band; APL (persistent = state minus alert/card/toast/undo/inset: ≤13%, night ≤3%;
+full state ≤25%, night ≤8%); palette only (each ink pixel is a scaled palette token, ≤1% blend
+pixels; video excluded in day); stroke widths ≥2 px in source; no pointer modifiers; the C102 sweep
+(every label × 12 clocks × {50…950 m, 1.0…1.5 km} ≤470 px at 28 px, labels ≤160 px). `GoldenTest`
+renders 30 states × {eye, SBS} and diffs against `glasses/hud-core/src/test/resources/goldens/`
+(≤0.5% of pixels off by >16/255); `EDITH_REGEN_GOLDENS=1 ./edith glasses golden` rewrites them and
+`contact-sheet.png`. The golden task also writes `dist/hud-contact-sheet.png` (six key states) and
+`dist/hud-contact-sheet-all.png`.
+
+### 11.3 Emulator (`emulator-desktop`)
+
+- `:emulator-desktop:run` (or `uv run python -m edith_tools.commands.h emulator ARGS`):
+  - window: `--connect ws://HOST:7400/v1/ws --token T [--mono] [--heading DEG]` (default URL uses
+    `EDITH_PORT_BASE`); 1280×480 SBS or 640×480 mono.
+  - `--headless [--duration 10] [--out DIR] [--min-snapshots 15]`: connect and render a snapshot every
+    500 ms; exit 0 when ≥15 snapshots rendered.
+  - `--replay FILE.jsonl [--out DIR] [--eye-only]`: no companion; each line is a HudState, a
+    `hud.state` envelope or `{"state": …, "since_ms": n}`; writes `frame_NNNN.{eye,sbs}.png`.
+    `h replay-goldens` replays the D3c goldens into `runs/hud/replay/`.
+- **Keys:** Space hold = PTT (`ptt_down{held_ms}` after 300 ms, `ptt_up` on release); `H` hold =
+  two-finger hold (`duration_ms`, progress ring); `T` tap, `D` double tap, `X` triple tap (STOP);
+  `[` / `]` slide back / fwd; PageDown / PageUp slide down / up; Backspace back; ←/→ head yaw ±5°
+  (`head.pose` 10 Hz, source `scripted`); `M` toggles SBS/mono. Every event carries
+  `ctx{proposal_id, alert_id}` from the state on screen.
