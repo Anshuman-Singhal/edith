@@ -12,6 +12,10 @@ workstreams:
       - uv.lock
       - edith
       - README.md
+      - CONTRIBUTING.md
+      - docs/STATUS.md
+      - docs/HELP_WANTED.md
+      - contrib/**
       - .gitignore
       - .github/**
       - schemas/**
