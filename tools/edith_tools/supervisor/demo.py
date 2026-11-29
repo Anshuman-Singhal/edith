@@ -118,8 +118,8 @@ class DemoPanel:
         """The companion (or a child process) is gone: say so loudly, once."""
         if self.companion != "DOWN":
             self.companion = "DOWN"
-            self.p(f"\n  !! COMPANION DOWN: {why}\n  !! Ctrl-C, then ./edith up again "
-                   "(logs: runs/<ts>/logs/companion.log)")
+            self.p(f"\n  !! COMPANION DOWN: {why}\n  !! the demo is stopping; start it again "
+                   "with ./edith up (the log tail follows)")
 
     def status(self, force: bool = False) -> None:
         answering = getattr(self.g, "answering", True)
