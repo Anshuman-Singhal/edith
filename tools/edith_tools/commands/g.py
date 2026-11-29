@@ -7,6 +7,7 @@
     glasses build [--generic]               # :selftest:assembleRayneoDebug + :app-android (D12) both flavors
     glasses test                            # registry check + JVM/Robolectric tests + APKs + aapt2 + dex checks
     glasses golden                          # WS-H goldens (when hud-core exists)
+    glasses emulator [ARGS]                 # = ./edith hud emulator (desktop HUD, Gradle)
     glasses dist [--selftest] [--no-build] [--rebuild-selftest] [--out DIR]
                                             # dist/edith-hud-{rayneo,generic}-debug.apk (+ selftest) + SHA256SUMS;
                                             # --rebuild-selftest: only the selftest (old one -> dist/archive/)
@@ -1345,8 +1346,9 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 0 if argv else 2
     if argv[0] == "emulator":
-        print("glasses emulator: WS-H (D11) — not part of D13a", file=sys.stderr)
-        return 2
+        from edith_tools.commands.h import cmd_emulator
+
+        return cmd_emulator(argv[1:])
     fn = COMMANDS.get(argv[0])
     if fn is None:
         print(f"edith glasses: unknown subcommand {argv[0]!r}\n{__doc__}", file=sys.stderr)

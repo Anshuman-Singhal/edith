@@ -42,11 +42,15 @@ def _lint(argv: list[str]) -> int:
     return rc
 
 
+USAGE = ("usage: edith scenario lint <files> [--beats] [-q]\n"
+         "       edith sim mock|linkshaper|simd|naip-prepare [args]   (each takes --help)\n"
+         "       edith sim record-px4                                  (D15, approval-gated)")
+
+
 def main(argv: list[str]) -> int:
-    if not argv:
-        print("usage: edith scenario lint <files> [--beats] | edith sim record-px4|mock|linkshaper|simd|naip-prepare",
-              file=sys.stderr)
-        return 2
+    if len(argv) < 2 or argv[1] in ("-h", "--help", "help"):
+        print(USAGE, file=sys.stdout if argv[1:2] else sys.stderr)
+        return 0 if argv[1:2] else 2
     cmd, rest = argv[0], argv[1:]
     if cmd == "scenario" and rest[:1] == ["lint"]:
         return _lint(rest[1:])
@@ -69,5 +73,5 @@ def main(argv: list[str]) -> int:
         from edith_sim.linkshaper.relay import main as ls_main
 
         return ls_main(rest[1:])
-    print(f"edith {' '.join(argv)}: unknown WS-D command", file=sys.stderr)
+    print(f"edith {' '.join(argv)}: unknown command\n{USAGE}", file=sys.stderr)
     return 2

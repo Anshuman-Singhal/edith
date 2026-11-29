@@ -56,6 +56,7 @@ def test_hello_and_snapshot_under_500ms(tmp_path):
     run(go())
 
 
+@pytest.mark.integration  # wall-clock rate windows: not for the shared-CPU unit tier (REPO-11)
 def test_hud_heartbeat_2hz(tmp_path):
     async def go():
         async with Rig(tmp_path) as r:

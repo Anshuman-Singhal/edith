@@ -10,13 +10,16 @@ import socket
 import subprocess
 import sys
 
+from edith_common.ports import port, port_base
+
 from edith_tools.cli.util import android_home, repo_root
 
 REQUIRED_PLATFORMS = ("34", "35", "36")
 REQUIRED_BUILD_TOOLS = "36.0.0"
 GRADLE_WRAPPER = "8.14.3"
-TCP_PORTS = (7400, 18087)
-UDP_PORTS = (14550, 18088)
+TCP_PORTS = ("ws", "http", "cot_router_tcp")       # + $EDITH_PORT_BASE, like ./edith up
+UDP_PORTS = ("cot_router_udp", "mesh_emu_companion")
+GCS_UDP = 14550                                     # QGroundControl's port: never shifted
 
 
 class Report:
@@ -115,38 +118,73 @@ def check_android(r: Report, skip: bool) -> None:
         (r.note if skip else r.bad)("adb", "not found", "sdkmanager 'platform-tools'")
 
 
+def _bind(p: int, kind: int) -> bool:
+    with socket.socket(socket.AF_INET, kind) as s:
+        try:
+            s.bind(("0.0.0.0", p))
+        except OSError:
+            return False
+    return True
+
+
 def check_ports(r: Report) -> None:
-    for port in TCP_PORTS:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    base = port_base()
+    hint = ("another ./edith up, companion or selftest? stop it, or use --port-base / "
+            "EDITH_PORT_BASE")
+    for proto, names, kind in (("tcp", TCP_PORTS, socket.SOCK_STREAM),
+                               ("udp", UDP_PORTS, socket.SOCK_DGRAM)):
+        for name in names:
+            p = port(name, 0, base)
+            if _bind(p, kind):
+                r.ok(f"{proto}/{p}", f"{name} free")
+            else:
+                r.bad(f"{proto}/{p}", f"{name} in use", hint)
+    if _bind(GCS_UDP, socket.SOCK_DGRAM):
+        r.ok(f"udp/{GCS_UDP}", "gcs free")
+    else:
+        r.bad(f"udp/{GCS_UDP}", "in use", "QGroundControl or another GCS holds 14550")
+
+
+def check_demo(r: Report) -> None:
+    """`--demo` preflight for a presentation: the ASR models load and the mic opens."""
+    from edith_companion.voice import models
+
+    why = models.missing("moonshine")
+    if why:
+        r.bad("moonshine", why, "./edith fetch voice (needs `uv sync --all-extras`)")
+    else:
         try:
-            s.bind(("0.0.0.0", port))
-            r.ok(f"tcp/{port}", "free")
-        except OSError:
-            r.bad(f"tcp/{port}", "in use", "stop the process holding it (companion / selftest?)")
-        finally:
-            s.close()
-    for port in UDP_PORTS:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            s.bind(("0.0.0.0", port))
-            r.ok(f"udp/{port}", "free")
-        except OSError:
-            hint = "QGroundControl or another GCS holds 14550" if port == 14550 else ""
-            r.bad(f"udp/{port}", "in use", hint)
-        finally:
-            s.close()
+            from edith_companion.voice.asr import LazyEngine
+
+            eng = LazyEngine.moonshine()
+            eng.get()
+            r.ok("moonshine", f"loads ({eng.name})")
+        except Exception as e:  # noqa: BLE001 - report any load failure (RUN-14)
+            r.bad("moonshine", f"present but fails to load: {type(e).__name__}: {e}",
+                  "uv sync --all-extras; ./edith fetch voice")
+    try:
+        import sounddevice as sd  # type: ignore[import-not-found]
+
+        dev = sd.query_devices(kind="input")
+        with sd.InputStream(samplerate=16_000, channels=1, dtype="float32"):
+            pass
+        r.ok("mic", f"16 kHz input opens ({dev.get('name', '?')})")
+    except Exception as e:  # noqa: BLE001 - ImportError, PortAudio, no device, bad rate
+        r.note("mic", f"--mic will fall back to typing: {type(e).__name__}: {e}")
 
 
 def check_platform_notes(r: Report) -> None:
     if sys.platform == "darwin" and platform.machine() == "x86_64":
         r.note("moonshine", "Intel macOS: moonshine-voice wheels are UNVERIFIED; "
-               "use the vosk/sherpa engines or a Linux/arm64 machine")
+               "run the voice paths on a Linux or arm64 machine (typed --demo still works)")
 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="edith doctor")
     ap.add_argument("--skip-android", action="store_true",
                     help="treat missing Android SDK/adb as a warning (Python-only machines)")
+    ap.add_argument("--demo", action="store_true",
+                    help="also check what the live demo needs: Moonshine loads, the mic opens")
     a = ap.parse_args(argv)
     r = Report()
     print(f"edith doctor ({platform.system()} {platform.machine()}, root {repo_root()})")
@@ -155,6 +193,8 @@ def main(argv: list[str]) -> int:
     check_gradle(r)
     check_android(r, a.skip_android)
     check_ports(r)
+    if a.demo:
+        check_demo(r)
     check_platform_notes(r)
     print(f"{r.fail} failed, {r.warn} warnings")
     return 1 if r.fail else 0

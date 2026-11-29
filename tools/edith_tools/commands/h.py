@@ -4,7 +4,7 @@
     h replay-goldens [--out DIR]    # D3c golden HudStates -> runs/hud/goldens.jsonl -> emulator --replay
 
 `./edith glasses test|golden` (WS-G) already run the hud-core / emulator JVM tests and goldens.
-Not routed from `./edith` yet (ROUTES is WS-A's); run as `uv run python -m edith_tools.commands.h`.
+Routed as `./edith hud ...`; `./edith glasses emulator` and `./edith up --emulator` use it too.
 """
 
 from __future__ import annotations
