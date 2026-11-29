@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from edith_common.px4 import encode as E
 from edith_common.px4 import modes as M
 from pymavlink.dialects.v20 import common as mavlink
@@ -10,10 +12,13 @@ from edith_sim.mock.vehicle import MockVehicle, _Sink
 
 
 class InProcLink:
-    """A minimal GCS (sysid 245) wired to one MockVehicle. ``up=False`` drops uplink bytes."""
+    """A minimal GCS (sysid 245) wired to one MockVehicle. ``up=False`` (or ``blocked(t)``, e.g. a
+    MAVLink jam window) drops uplink bytes."""
 
-    def __init__(self, vehicle: MockVehicle) -> None:
+    def __init__(self, vehicle: MockVehicle,
+                 blocked: Callable[[float], bool] | None = None) -> None:
         self.v = vehicle
+        self.blocked = blocked or (lambda _t: False)
         self._sink = _Sink()
         self.mav = mavlink.MAVLink(self._sink, srcSystem=M.COMPANION_SYSID,
                                    srcComponent=M.COMPANION_COMPID)
@@ -30,7 +35,7 @@ class InProcLink:
         self.mav.send(msg)
         data = b"".join(self._sink.chunks)
         self._sink.chunks = []
-        if self.up:
+        if self.up and not self.blocked(t):
             self.v.feed(data, t)
         else:
             self.v.advance(t)

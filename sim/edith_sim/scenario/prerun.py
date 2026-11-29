@@ -84,10 +84,6 @@ class PreRunResult:
 
 
 
-def _cmd_at(link: InProcLink, msg, t: float) -> None:
-    link.command(msg, t)
-
-
 class PreRun:
     def __init__(self, sc: Scenario, speed: float | None = None) -> None:
         self.sc = sc
@@ -101,7 +97,8 @@ class PreRun:
             v = MockVehicle(self.profile, a.instance, self.origin, (a.spawn.e, a.spawn.n),
                             sc.seed, telemetry=False)
             self.vehicles[a.id] = v
-            self.links[a.id] = InProcLink(v)
+            # the real link drops everything (commands too) inside a `mavlink:` jam window
+            self.links[a.id] = InProcLink(v, blocked=lambda t, aid=a.id: self._jammed(aid, t))
         self.r = PreRunResult(self.s, samples={a.id: [] for a in sc.assets})
         self._q: list = []
         self._n = 0
@@ -109,6 +106,9 @@ class PreRun:
         self._fired: set[str] = set()
         self._alerted: set[str] = set()
         self._last_proposal: Proposal | None = None
+
+    def _jammed(self, aid: str, t: float) -> bool:
+        return any(w.active(f"mavlink:{aid}", t) for w in self.r.jams)
 
     # -- scheduling -----------------------------------------------------------------------
     def _at(self, t: float, fn, *args) -> None:
@@ -235,7 +235,7 @@ class PreRun:
             link.upload(items, t)
             if v.landed:
                 link.command(E.arm(mav, ts), t)
-                self._at(t + ARM_S, partial(_cmd_at, link, E.mission_start(mav, ts)))
+                self._at(t + ARM_S, partial(link.command, E.mission_start(mav, ts)))
             else:
                 link.command(E.mission_start(mav, ts), t)
             return
@@ -255,7 +255,7 @@ class PreRun:
         send = None if msg is None else partial(link.command, msg)
         if v.landed and ("takeoff" in steps or send is not None):
             link.command(E.arm(mav, ts), t)
-            self._at(t + ARM_S, partial(_cmd_at, link, E.takeoff(mav, ts, amsl)))
+            self._at(t + ARM_S, partial(link.command, E.takeoff(mav, ts, amsl)))
             if send is not None:
                 self._pending_orbit[cmd.asset] = {"send": send, "alt": 0.9 * alt}
         elif send is not None:
@@ -282,10 +282,8 @@ class PreRun:
                 fn(tq, *args)
             if t >= next_hb - 1e-9:
                 next_hb += 1.0
-                for aid, link in self.links.items():
-                    link.up = not any(w.active(f"mavlink:{aid}", t) for w in self.r.jams)
+                for link in self.links.values():
                     link.heartbeat(t)
-                    link.up = True
             for aid, v in self.vehicles.items():
                 v.advance(t)
                 self.links[aid].recv()

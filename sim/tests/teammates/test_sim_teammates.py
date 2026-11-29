@@ -39,3 +39,47 @@ def test_teammate_events():
                            210.0, SCENARIO_ORIGIN)
     assert (e2, n2) == (pytest.approx(-60, abs=0.01), pytest.approx(100, abs=0.01))
     assert cot.parse(cot.to_xml(a)).callsign == "VIKING 1-2"
+
+
+def test_teammate_uids_from_person_and_collisions_rejected():
+    """STK-20: Person.uid wins; position-derived numbers that collide are an error."""
+    sim = TeammateSim({"teammates": [
+        {"callsign": "VIKING 1-3", "path": [{"t": 0, "e": 0, "n": 0}]},
+        {"callsign": "SCOUT", "uid": "EDITH-SIM-scout", "path": [{"t": 0, "e": 5, "n": 0}]}]},
+        _Clock(), t0_ms=1_795_000_000_000)
+    assert [e.uid for e in sim.events(1_795_000_000_000)] == ["EDITH-SIM-tm-3", "EDITH-SIM-scout"]
+    with pytest.raises(ValueError, match="collide"):
+        TeammateSim({"teammates": [{"callsign": "VIKING 1-3", "path": [{"t": 0, "e": 0, "n": 0}]},
+                                   {"callsign": "SCOUT", "path": [{"t": 0, "e": 0, "n": 0}]}]},
+                    _Clock())
+
+
+def test_teammate_pli_matches_the_mover_and_paths_must_be_sorted():
+    """STK-20: the PLI position is the scenario mover's (what simd draws); unsorted paths are
+    rejected by the scenario model instead of being drawn somewhere else."""
+    from edith_sim.mover import interp_path
+    from edith_sim.scenario.model import Person
+
+    p = Person.model_validate(SCN["teammates"][0])
+    sim = TeammateSim(SCN, _Clock(), t0_ms=1_795_000_000_000)
+    for t in (0, 33.3, 180, 400):
+        ev = sim.events(1_795_000_000_000 + int(t * 1000))[0]
+        e, n, _ = lla_to_enu(ev.lat, ev.lon, 210.0, SCENARIO_ORIGIN)
+        me, mn, mh = interp_path(p.path, t)
+        assert (e, n) == (pytest.approx(me, abs=0.01), pytest.approx(mn, abs=0.01))
+        assert ev.course == pytest.approx(mh)
+    with pytest.raises(ValueError, match="time order"):
+        Person.model_validate({"callsign": "X", "path": [{"t": 9, "e": 0, "n": 0},
+                                                         {"t": 1, "e": 1, "n": 1}]})
+
+
+def test_path_heading_never_360():
+    """STK-16."""
+    from edith_sim.mover import interp_path
+    from edith_sim.scenario.model import PathPt
+
+    path = [PathPt(t=0, e=0, n=0), PathPt(t=1, e=-1e-18, n=1)]
+    assert interp_path(path, 0.5)[2] == 0.0
+    assert TeammateSim({"teammates": [{"callsign": "VIKING 1-2", "path": [
+        {"t": 0, "e": 0, "n": 0}, {"t": 10, "e": -1e-18, "n": 1}]}]}, _Clock(),
+        t0_ms=1_795_000_000_000).events(1_795_000_005_000)[0].course == 0.0

@@ -7,6 +7,8 @@ import json
 import math
 import random
 
+from edith_common.geo import bearing_enu_deg, wrap360
+
 from edith_sim.scenario.model import PathPt, Scenario
 
 
@@ -29,7 +31,15 @@ def interp_path(path: list[PathPt], t: float) -> tuple[float, float, float]:
 def _hd(a: PathPt, b: PathPt) -> float:
     if (a.e, a.n) == (b.e, b.n):
         return 0.0
-    return math.degrees(math.atan2(b.e - a.e, b.n - a.n)) % 360.0
+    return bearing_enu_deg(b.e - a.e, b.n - a.n)
+
+
+def path_speed(path: list[PathPt], t: float) -> float:
+    """Ground speed (m/s) along a timed path at `t`; 0 before the start and after the end."""
+    for a, b in zip(path, path[1:], strict=False):
+        if a.t < t <= b.t:
+            return math.hypot(b.e - a.e, b.n - a.n) / (b.t - a.t)
+    return 0.0
 
 
 class Mover:
@@ -47,7 +57,7 @@ class Mover:
             th = self._phase[eid] + 2 * math.pi * t / self.LOITER_PERIOD_S
             e += ent.loiter_radius_m * math.cos(th)
             n += ent.loiter_radius_m * math.sin(th)
-            h = (math.degrees(-th)) % 360.0
+            h = wrap360(math.degrees(-th))
         return e, n, h
 
     def entities(self, t: float) -> dict[str, tuple[float, float, float]]:

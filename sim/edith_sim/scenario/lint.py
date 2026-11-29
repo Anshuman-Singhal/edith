@@ -9,7 +9,8 @@ the table formula and the pre-run measurement. Lint fails when:
 1. any ``within_s`` < LB, or < LB + 2 s when LB > 0;
 2. a GT (or event) anchor never occurs in the pre-run;
 3. an event references an unknown id, an expect uses ``by_t``, or a tasking ``say`` lacks
-   ``cmd``;
+   ``cmd``; event ids are duplicated, an ``on:`` key or ``gt`` kind is unknown, or an event
+   never fires in the pre-run (a typo'd trigger that silently does nothing);
 4. with ``--beats``: a beat's anchor falls outside its window.
 """
 
@@ -36,6 +37,9 @@ INF = math.inf
 MARGIN_S = 2.0
 EPS = 1e-6
 ANCHOR_KEYS = {"after", "during", "global", "within_s"}
+ON_KEYS = {"card_shown", "alert_shown", "event", "gt"}
+GT_KINDS = {"asset_mode", "entity_in_fov"}
+GT_ARGS = {"asset", "mode", "entity", "min_dwell_s", "kind"}  # beside `gt: <kind>`
 PREDICATES = {"proposal", "gt", "asset", "alert", "alerts", "cot", "tak", "router_log", "wire",
               "intent", "assoc_friend", "invariant_violations"}
 
@@ -91,7 +95,18 @@ class Linter:
     def static(self) -> None:
         ids = {e.id for e in self.sc.events}
         err = self.rep.errors
+        seen: set[str] = set()
         for ev in self.sc.events:
+            if ev.id in seen:
+                err.append(f"event {ev.id}: duplicate id")
+            seen.add(ev.id)
+            on = ev.on or {}
+            if bad := set(on) - ON_KEYS - GT_ARGS:
+                err.append(f"event {ev.id}: unknown on keys {sorted(bad)}")
+            if on and not set(on) & ON_KEYS:
+                err.append(f"event {ev.id}: on needs one of {sorted(ON_KEYS)}")
+            if isinstance(on.get("gt"), str) and on["gt"] not in GT_KINDS:
+                err.append(f"event {ev.id}: unknown gt kind {on['gt']!r}")
             for k in ("card_shown", "event"):
                 ref = (ev.on or {}).get(k)
                 if ref is not None and ref not in ids:
@@ -284,7 +299,12 @@ class Linter:
 
     def run(self, beats: bool = False) -> LintReport:
         self.static()
+        if any("unknown gt kind" in e for e in self.rep.errors):
+            return self.rep  # the pre-run cannot evaluate that trigger
         self.r = self.pr.run()
+        for ev in self.sc.events:
+            if ev.id not in self.r.event_t:
+                self.rep.errors.append(f"event {ev.id}: never fires in the pre-run")
         for i, ex in enumerate(self.sc.expect):
             self.rep.rows.append(self.check_expect(i, ex))
         if beats:
