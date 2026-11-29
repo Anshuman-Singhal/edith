@@ -236,27 +236,48 @@ measured width and tail-ellipsized (`…`) if a producer overruns.
 
 ## 11. Glasses side: `hud-core` + `emulator-desktop` (D11)
 
-Code: `glasses/hud-core/` (KMP `commonMain` + `jvm`; D12 adds the android target) and
+Code: `glasses/hud-core/` (KMP `commonMain` + `jvm`; D12 adds the android target),
+`glasses/input-fsm/` + `glasses/hud-session/` (pure JVM, shared by the APK and the emulator) and
 `glasses/emulator-desktop/`. `HudRenderer.draw(DrawScope, HudState?, Live)` draws one 640×480 eye and
-returns the frame's text runs (for the lints) and what it contained (card / alert / inset) for
-`HudEventEmitter.onFrameDrawn` (C105). `HudStereoView` records the eye once into a `GraphicsLayer`
-and draws it into each slot (§8). `HudClient` is the Ktor WS client (`sys.hello` role `emulator` or
-`glasses`, `hud.state` in, `hud.event` / `input.event` / `head.pose` out, reconnect → re-emit).
+returns the frame's text runs (for the lints) and what it contained (card / alert / inset, plus the
+proposal held in the state) for `HudEventEmitter.onFrameDrawn` (C105). `HudStereoView` records the eye
+once into a `GraphicsLayer` and draws it into the `StereoCompositor` slots of the measured window
+(§8); it is the one stereo draw path of the APK and the emulator. `HudSession` + `CompanionLink`
+(OkHttp) are the WS client (`sys.hello` role `glasses` or `emulator`, `hud.state` in, `hud.event` /
+`input.event` / `voice.session.*` / `head.pose` out, `sys.ping` answered, reconnect → re-emit), and
+`InputFsm` (`input-fsm`, also used by the selftest's T6/T7 replay) classifies raw touches.
 
 ### 11.1 Glasses-side rendering rules (provisional, for Alisha's review with the goldens)
 
 - **Countdowns** run from receipt: remaining = `*_in_ms − (glasses-monotonic ms since the state arrived)`;
   the card bar is remaining / 10 s. Border flash uses `flash_until_ms − ts_ms` the same way.
-- **Banner area priority:** COMPANION LOST > toast (`until_in_ms` not expired) > card > undo > alert.
-  A toast therefore hides the card, and a hidden card is never `card_shown`.
+- **Banner area priority:** COMPANION LOST > card awaiting confirmation (`await_confirm` / `lockout`) >
+  toast (`until_in_ms` not expired) > card in a settled state (`sent`, `acked`, …) > undo > alert.
+  A toast never displaces a card that can still be confirmed (`TOO LOUD · TAP TO CONFIRM`, `NO ALERT`,
+  `REJECTED …` arrive while it is open; L28, C101). It goes to the **toast slot**: the text of the
+  bottom row (instead of the confirm hint while `voice.state=await_confirm`, else instead of the
+  transcript), 16 px in its tier colour. A settled card under a stop toast is not drawn and not
+  yet `card_shown`.
+- **`card_cleared`** is sent only when the proposal leaves `HudState` (or is replaced), never because
+  something local covers the card (COMPANION LOST, a toast). A card covered and drawn again is not
+  re-announced. `alert_cleared` still follows what is drawn (the card covers the banner, §6).
 - **Card headers by state:** `CONFIRM TASK` (+ bar + `Ns`), `SENT · <CALLSIGN>`, `ACK <CALLSIGN>` (ok green),
   `NO ACK — link` / `NOT SENT — timed out` (yellow), `CANCELLED`. The callsign is row A before ` →`.
   HudState has no ETA yet, so `SENT` shows no ETA.
 - **Confirm hint** (voice row, while `voice.state=await_confirm` and the card awaits): `◉` + the parts
   enabled in `confirm_with` (`say CONFIRM / CANCEL`, `hold 2 fingers`, `hold on phone`); `…` during
   lockout. The two-finger progress ring sits at the right end of that row.
-- **COMPANION LOST — LOCAL ONLY:** no `hud.state` / socket down → yellow banner line plus `last update Ns
-  ago`; the last state stays drawn, the voice row reads `VOICE OFFLINE`, and the card is not drawn.
+- **COMPANION LOST — LOCAL ONLY:** socket down, not provisioned, or connected without a valid `hud.state`
+  for 3 s (the companion heartbeats at 2 Hz) → yellow banner line, then the reason when known
+  (`NOT PROVISIONED`, `AUTH REFUSED · 4401 bad token`, `AUTH REFUSED · 4403 …`, `LINK <code> <why>`,
+  `BAD HUD.STATE · <error>`), then `last update Ns ago`. The last state stays drawn, the voice row
+  reads `VOICE OFFLINE`, and the card is not drawn. After 4401/4403 the glasses stop reconnecting
+  until re-provisioned; otherwise they retry at 0.25, 0.5, 1, 2 s, then every 2 s (±25% jitter).
+- **MIC ERR:** the microphone did not open → the voice row reads `MIC ERR` (yellow) and PTT sends no
+  `voice.session.start`.
+- **Debug overlay** (`debug=true`, bring-up only, never in a golden): up to 4 lines at 30,232–610,326
+  (input source, slop, hold, mic source, RTT, rejected states, the last FSM outputs). Logcat tags:
+  `edith.hud`, `edith.input` (every input and voice session), `edith.link`, `edith.mic`.
 - **HDG ±:** `heading_unc_deg > 10` → yellow `±N°` beside the tape box, and the caret band is hidden.
 - **DATA line** appears at `data_age_ms ≥ 10 s` (`DATA 45s`, then `DATA 2m`).
 - **Quiet hint:** `quiet` with no transcript → `QUIET · banners held` in the transcript slot.
@@ -274,7 +295,7 @@ outside the caret band; APL (persistent = state minus alert/card/toast/undo/inse
 full state ≤25%, night ≤8%); palette only (each ink pixel is a scaled palette token, ≤1% blend
 pixels; video excluded in day); stroke widths ≥2 px in source; no pointer modifiers; the C102 sweep
 (every label × 12 clocks × {50…950 m, 1.0…1.5 km} ≤470 px at 28 px, labels ≤160 px). `GoldenTest`
-renders 30 states × {eye, SBS} and diffs against `glasses/hud-core/src/test/resources/goldens/`
+renders 33 states × {eye, SBS} and diffs against `glasses/hud-core/src/test/resources/goldens/`
 (≤0.5% of pixels off by >16/255); `EDITH_REGEN_GOLDENS=1 ./edith glasses golden` rewrites them and
 `contact-sheet.png`. The golden task also writes `dist/hud-contact-sheet.png` (six key states) and
 `dist/hud-contact-sheet-all.png`.
@@ -289,8 +310,24 @@ renders 30 states × {eye, SBS} and diffs against `glasses/hud-core/src/test/res
   - `--replay FILE.jsonl [--out DIR] [--eye-only]`: no companion; each line is a HudState, a
     `hud.state` envelope or `{"state": …, "since_ms": n}`; writes `frame_NNNN.{eye,sbs}.png`.
     `h replay-goldens` replays the D3c goldens into `runs/hud/replay/`.
-- **Keys:** Space hold = PTT (`ptt_down{held_ms}` after 300 ms, `ptt_up` on release); `H` hold =
-  two-finger hold (`duration_ms`, progress ring); `T` tap, `D` double tap, `X` triple tap (STOP);
-  `[` / `]` slide back / fwd; PageDown / PageUp slide down / up; Backspace back; ←/→ head yaw ±5°
-  (`head.pose` 10 Hz, source `scripted`); `M` toggles SBS/mono. Every event carries
-  `ctx{proposal_id, alert_id}` from the state on screen.
+- The emulator runs the APK's `HudSession`, `CompanionLink` and `InputFsm` (role `emulator`, no mic:
+  PTT sends `voice.session.start|stop` without audio). Keys become raw touches for `InputFsm`, so
+  timing, `gesture_seq` and `ctx` (captured at the first DOWN from the last drawn frame, C101) are
+  the shipped code's.
+- **Keys:** Space hold = one pointer held (`ptt_down{held_ms}` after 300 ms, `ptt_up` on release);
+  `H` hold = two pointers held (`two_finger_hold{duration_ms}` on release, progress ring); `T` tap,
+  `D` double tap, `X` triple tap (STOP) as quick taps; `[` / `]` slide back / fwd and PageDown /
+  PageUp slide down / up as 120 px drags; Backspace back; ←/→ head yaw ±5° (`head.pose` 10 Hz,
+  source `scripted`); `M` toggles SBS/mono.
+
+### 11.4 Glasses input contract (GLS-2, GLS-3)
+
+- `voice.session.stop.reason` from the glasses: `up` (release, or a toggle tapped off), `key_up` (BT key)
+  and `cap` (8 s in every PTT mode; `max_press_ms`) end a press normally, and the utterance is used.
+  Every other reason aborts the press, and its audio must be dropped: `second_pointer`, `slide`,
+  `cancel` (ACTION_CANCEL), `redown`, `wear`, `pause`, `link` (socket lost), `key_lost` (a BT DOWN
+  >1 s after an unanswered DOWN), and `early_up` (a tick that ran before a queued UP opened PTT; the
+  UP's own time says it was a tap, and the tap is still classified). The glasses stop sending audio
+  at once and drop the pre-roll ring. `InputFsm.SUBMIT_REASONS` is the source of truth.
+- A press that gained a second finger after PTT opened never yields `two_finger_hold`.
+- A lost BT key-up is closed by the cap. Touch PTT is blocked only while a BT session is open.

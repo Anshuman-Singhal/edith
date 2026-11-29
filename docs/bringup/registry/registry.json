@@ -1,7 +1,7 @@
 {
   "schema": "edith.bringup.registry/v1",
   "generated_from": "docs/bringup/TESTS.md",
-  "tests_md_sha256": "c3c09fabb880dd9f229ce8e5367809819b9d8adcfe2744b5902c22f42a04607b",
+  "tests_md_sha256": "71119d2b3631f0b76fda97ef31aa58d1ddf9ad29961cee6caff263c8344dc04e",
   "generator": "./edith glasses registry",
   "count": 19,
   "tests": [
@@ -111,7 +111,8 @@
       "procedure": "Log raw events + `TempleAction`, 20 trials per gesture; record the system \"natural mode\" slide direction",
       "pass": "≥19/20 each; keycodes and slide direction recorded",
       "checks": [
-        "Each gesture **≥19/20**; keycodes and the \"natural mode\" slide direction recorded (`t6_raw.jsonl`)"
+        "Each gesture **≥19/20**; keycodes and the \"natural mode\" slide direction recorded (`t6_raw.jsonl`)",
+        "The HUD's InputFsm replay of each prompt's raw touches recorded per slop (`per_gesture[].fsm`, GLS-11); informational, it picks `touch_slop_px`"
       ],
       "implemented": true
     },
@@ -131,7 +132,8 @@
       "checks": [
         "Raw triple-tap event sequence logged: **3** triple-taps in `t7_raw.jsonl` (step `triple_tap`)",
         "DOWN → first captured audio frame p95 **≤100 ms** (cold path; TESTS.md definition)",
-        "**0** confirm-class false triggers in 5 min of normal wear"
+        "**0** confirm-class false triggers in 5 min of normal wear",
+        "The HUD's InputFsm replay per step recorded (`fsm_per_step`): holds → `ptt_down`; wear → no `two_finger_hold` / `triple_tap` (informational)"
       ],
       "implemented": true
     },

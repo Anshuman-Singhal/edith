@@ -1,7 +1,6 @@
 package edith.app
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,9 +9,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioRecord
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
@@ -29,7 +26,10 @@ import edith.app.core.HudSession
 import edith.app.core.MicControl
 import edith.app.core.PcmFrame
 import edith.hud.HudText
-import edith.platform.generic.AndroidMic
+import edith.platform.MicPort
+import edith.platform.PcmStream
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.jsonPrimitive
 
 private const val TAG = "edith.hud"
@@ -72,66 +72,77 @@ object AndroidHudText {
 
 /**
  * AudioRecord 16 kHz mono PCM16 in 20 ms frames (voice §capture). Opened on single-pointer DOWN
- * and released on early UP / slide / second pointer / pause. The RayNeo voice mode is selected with
- * `AudioManager.setParameters("audio_source_record=<v>")` and reset with `=off` on release
- * (string UNVERIFIED, T9); the AudioSource falls back VOICE_RECOGNITION → MIC.
+ * and released on early UP / slide / second pointer / pause. All AudioRecord work (and the RayNeo
+ * `audio_source_record` switch) runs on one background thread, never inside `dispatchTouchEvent`,
+ * so a slow open cannot delay a STOP or let a tick promote a tap to PTT (GLS-5); [isOpen] is the
+ * request. The voice mode is selected with `AudioManager.setParameters("audio_source_record=<v>")`
+ * and reset with `=off` on release (string UNVERIFIED, T9); the AudioSource falls back
+ * `mic_source` → VOICE_RECOGNITION → MIC through the platform's [MicPort] (S3).
  */
 class AndroidMicControl(
-    private val ctx: Context,
+    ctx: Context,
+    private val port: MicPort,
     private val cfg: () -> AppConfig,
     private val sink: (PcmFrame) -> Unit,
 ) : MicControl {
-    @Volatile private var rec: AudioRecord? = null
-    @Volatile private var thread: Thread? = null
+    private val exec = Executors.newSingleThreadExecutor { r -> Thread(r, "edith-mic-ctl").apply { isDaemon = true } }
+    private val perm = { ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
+    @Volatile private var wanted = false
+    @Volatile private var stream: PcmStream? = null
     @Volatile var lastAudioParam: String? = null; private set
-    @Volatile var opens = 0; private set
-    @Volatile var lastError: String? = null; private set
+    @Volatile override var error: String? = null; private set
+    @Volatile override var source: String? = null; private set
+    /** The thread the last AudioRecord call ran on (tests: never the UI thread). */
+    @Volatile var workerThread: String? = null; private set
     private val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
-    override val isOpen: Boolean get() = rec != null
+    override val isOpen: Boolean get() = wanted
+
+    override fun open() { if (!wanted) { wanted = true; exec.execute(::doOpen) } }
+    override fun close() { if (wanted) { wanted = false; exec.execute(::doClose) } }
+
+    /** Waits for queued opens/closes (tests). */
+    fun awaitIdle() { exec.submit {}.get(5, TimeUnit.SECONDS) }
 
     private fun param(v: String) {
         lastAudioParam = "audio_source_record=$v"
         runCatching { am.setParameters(lastAudioParam) }
     }
 
-    @SuppressLint("MissingPermission")
-    override fun open() {
-        if (rec != null) return
-        if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            lastError = "RECORD_AUDIO not granted"; return
-        }
+    private fun doOpen() {
+        workerThread = Thread.currentThread().name
+        if (!wanted || stream != null) return
+        if (!perm()) { fail("RECORD_AUDIO not granted"); return }
         val c = cfg()
-        val mode = c.audioSourceRecord
-        if (mode.isNotBlank() && mode != "none") param(mode)
-        val rate = 16_000
-        val frame = rate / 50
-        val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val names = listOf(c.micSource, "VOICE_RECOGNITION", "MIC").distinct()
-        var r: AudioRecord? = null
-        for (n in names) {
-            val src = AndroidMic.SOURCES[n] ?: continue
-            r = runCatching { AudioRecord(src, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, frame * 2 * 8)) }
-                .getOrNull()?.takeIf { it.state == AudioRecord.STATE_INITIALIZED } ?: continue
-            break
-        }
-        if (r == null) { lastError = "AudioRecord init failed"; return }
-        runCatching { r.startRecording() }.onFailure { lastError = it.toString(); r.release(); return }
-        rec = r; opens++
-        thread = Thread({ loop(r, frame) }, "edith-mic").apply { isDaemon = true; start() }
+        if (c.audioSourceRecord.isNotBlank() && c.audioSourceRecord != "none") param(c.audioSourceRecord)
+        var last: Throwable? = null
+        val s = listOf(c.micSource, "VOICE_RECOGNITION", "MIC").distinct().firstNotNullOfOrNull { n ->
+            runCatching { port.open(n, 16_000, 1).also { st -> runCatching { st.start() }.onFailure { st.close(); throw it } } }
+                .onFailure { last = it }.getOrNull()
+        } ?: run { fail("AudioRecord init failed: ${last?.message ?: "no source"}"); return }
+        stream = s; error = null
+        if (source != s.source) Log.i(HudSession.TAG_MIC, "mic open source=${s.source} rate=${s.actualRate} $lastAudioParam")
+        source = s.source
+        Thread({ loop(s) }, "edith-mic").apply { isDaemon = true; start() }
     }
 
-    private fun loop(r: AudioRecord, frame: Int) {
+    private fun fail(why: String) {
+        if (error != why) Log.w(HudSession.TAG_MIC, "mic open failed: $why")
+        error = why
+    }
+
+    private fun loop(s: PcmStream) {
+        val frame = 320
         val buf = ShortArray(frame)
-        while (rec === r) {
+        while (stream === s) {
             var got = 0
-            while (got < frame && rec === r) {
-                val n = try { r.read(buf, got, frame - got) } catch (_: Throwable) { -1 }
+            while (got < frame && stream === s) {
+                val n = try { s.read(buf, got, frame - got) } catch (_: Throwable) { -1 }
                 if (n < 0) return
                 if (n == 0) { try { Thread.sleep(5) } catch (_: InterruptedException) { return } }
                 got += n
             }
-            if (rec !== r) return
+            if (stream !== s) return
             val now = SystemClock.uptimeMillis()
             val bytes = ByteArray(frame * 2)
             for (i in 0 until frame) { val v = buf[i].toInt(); bytes[2 * i] = v.toByte(); bytes[2 * i + 1] = (v shr 8).toByte() }
@@ -139,31 +150,31 @@ class AndroidMicControl(
         }
     }
 
-    override fun close() {
-        val r = rec ?: return
-        rec = null
-        runCatching { r.stop() }
-        runCatching { r.release() }
-        thread = null
-        param("off")
+    private fun doClose() {
+        workerThread = Thread.currentThread().name
+        if (wanted) return                       // re-opened before this ran
+        stream?.let { stream = null; runCatching { it.close() } }
+        if (lastAudioParam != null && lastAudioParam != "audio_source_record=off") param("off")
     }
 }
 
 /**
- * Rotation-vector sensors → [HeadingFusion] (T8). `pose_remap=ar` remaps the device axes for a
- * display facing the wearer (AXIS_X, AXIS_Z), like a phone held up in landscape (UNVERIFIED).
+ * Rotation-vector sensors → [HeadingFusion] (T8). `pose_remap` maps device axes before
+ * `getOrientation`: `ar` = (AXIS_X, AXIS_Z), a display facing the wearer like a phone held up in
+ * landscape (UNVERIFIED); `none`; or any `<a>,<b>` of x|-x|y|-y|z|-z (GLS-10).
  */
 class PoseSensors(ctx: Context, private val fusion: HeadingFusion, private val remap: () -> String) : SensorEventListener {
     private val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val r = FloatArray(9)
     private val out = FloatArray(9)
     private val o = FloatArray(3)
+    /** Which rotation sensors exist (`rv,game_rv`), for the debug overlay. */
     var sensorsFound = ""; private set
 
     fun start() {
         val rv = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         val game = sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
-        sensorsFound = listOfNotNull(rv?.let { "rv" }, game?.let { "game_rv" }).joinToString(",")
+        sensorsFound = listOfNotNull(rv?.let { "rv" }, game?.let { "game_rv" }).joinToString(",").ifEmpty { "none" }
         rv?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         game?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
     }
@@ -172,7 +183,7 @@ class PoseSensors(ctx: Context, private val fusion: HeadingFusion, private val r
 
     override fun onSensorChanged(e: SensorEvent) {
         SensorManager.getRotationMatrixFromVector(r, e.values)
-        val m = if (remap() == "ar") { SensorManager.remapCoordinateSystem(r, SensorManager.AXIS_X, SensorManager.AXIS_Z, out); out } else r
+        val m = axes(remap())?.let { (x, y) -> SensorManager.remapCoordinateSystem(r, x, y, out); out } ?: r
         SensorManager.getOrientation(m, o)
         val az = Math.toDegrees(o[0].toDouble())
         val pitch = Math.toDegrees(o[1].toDouble())
@@ -188,6 +199,20 @@ class PoseSensors(ctx: Context, private val fusion: HeadingFusion, private val r
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+    companion object {
+        private val AXIS = mapOf(
+            "x" to SensorManager.AXIS_X, "-x" to SensorManager.AXIS_MINUS_X, "y" to SensorManager.AXIS_Y,
+            "-y" to SensorManager.AXIS_MINUS_Y, "z" to SensorManager.AXIS_Z, "-z" to SensorManager.AXIS_MINUS_Z,
+        )
+
+        /** `pose_remap` → (X, Y) for remapCoordinateSystem, or null for `none` (AppConfig validated it). */
+        fun axes(s: String): Pair<Int, Int>? = when (s) {
+            "none" -> null
+            "ar" -> SensorManager.AXIS_X to SensorManager.AXIS_Z
+            else -> s.split(',').let { p -> AXIS[p.getOrNull(0)]?.let { a -> AXIS[p.getOrNull(1)]?.let { b -> a to b } } }
+        }
+    }
 }
 
 /**
@@ -198,7 +223,6 @@ class PoseSensors(ctx: Context, private val fusion: HeadingFusion, private val r
 class InsetDecoder(private val session: HudSession, private val thermalLevel: () -> Int) {
     @Volatile var frame: ImageBitmap? = null; private set
     @Volatile var frameStream: String? = null; private set
-    @Volatile var decoded = 0L; private set
     @Volatile private var running = false
     private var thread: Thread? = null
     private var lastDecodeMs = 0L
@@ -229,7 +253,7 @@ class InsetDecoder(private val session: HudSession, private val thermalLevel: ()
             val bmp = runCatching { BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) }.getOrNull() ?: continue
             session.decodeMs.add((System.nanoTime() - t0) / 1e6)
             lastDecodeMs = now
-            frame = bmp.asImageBitmap(); frameStream = stream; decoded++
+            frame = bmp.asImageBitmap(); frameStream = stream
         }
     }
 }

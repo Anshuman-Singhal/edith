@@ -19,6 +19,9 @@ import java.util.concurrent.Executors
  * For each press: DOWN → first captured audio frame (TESTS.md definition: event time of
  * ACTION_DOWN to the return of the first 20 ms AudioRecord.read after startRecording on a
  * pre-constructed recorder), hold duration, pointer count, device and the SDK DOWN/UP events.
+ * Each step's raw touches are also replayed through the HUD's InputFsm for a few slops
+ * (`fsm_per_step`, GLS-11): e.g. how many right-temple holds would have opened PTT, and what the
+ * wear window would have produced (`two_finger_hold` / `triple_tap` there are confirm-class).
  */
 class T7Ptt(ctx: SelfTestActivity) : Screen(ctx, "T7", "PTT") {
     private data class Prompt(val key: String, val text: String, val presses: Int)
@@ -43,6 +46,8 @@ class T7Ptt(ctx: SelfTestActivity) : Screen(ctx, "T7", "PTT") {
     private var mic: PcmStream? = null
     private val audio = Executors.newSingleThreadExecutor()
     @Volatile private var lastLatency: Double? = null
+    private val fsm by lazy { FsmTap(ctx) }
+    private val fsmPerStep = linkedMapOf<String, Map<String, Map<String, Int>>>()
 
     override fun intro() = listOf(
         "Press-and-hold trials (right, left, two-finger), a triple-tap log,",
@@ -63,6 +68,8 @@ class T7Ptt(ctx: SelfTestActivity) : Screen(ctx, "T7", "PTT") {
     override fun start() {
         val r = newResult()
         p = 0; presses.clear(); latencies.clear(); confirmClass.clear(); pressesInPrompt = 0
+        fsmPerStep.clear(); fsm.take()
+        r.metrics["fsm_replay_config"] = fsm.config()
         rawLog = File(ctx.runDir, "t7_raw.jsonl").bufferedWriter()
         audio.execute {
             try { mic = ctx.platform.mic.open("VOICE_RECOGNITION", 16000, 1) }
@@ -79,14 +86,16 @@ class T7Ptt(ctx: SelfTestActivity) : Screen(ctx, "T7", "PTT") {
         val pr = prompts[p]
         log(mapOf("k" to "touch", "step" to pr.key, "t" to e.tMonoMs, "et" to e.eventTimeMs, "a" to e.action, "n" to e.pointerCount,
             "x" to e.x, "y" to e.y, "dev" to e.deviceId, "dev_name" to e.deviceName))
-        when (e.action) {
-            "ACTION_DOWN" -> {
+        fsm.add(e)
+        when {
+            e.action == "ACTION_DOWN" -> {
                 val m = linkedMapOf<String, Any?>("step" to pr.key, "device" to "${e.deviceId}:${e.deviceName}", "x0" to e.x, "y0" to e.y, "pointers_max" to 1)
                 cur = m; curDownEt = e.eventTimeMs
                 if (pr.key != "wear") measureAudio(m, e.eventTimeMs)
             }
-            "ACTION_POINTER_DOWN", "ACTION_MOVE" -> cur?.let { it["pointers_max"] = maxOf(it["pointers_max"] as Int, e.pointerCount); it["x1"] = e.x; it["y1"] = e.y }
-            "ACTION_UP", "ACTION_CANCEL" -> cur?.let { m ->
+            // actionToString(ACTION_POINTER_DOWN) is "ACTION_POINTER_DOWN(<index>)" (GLS-13)
+            e.action.startsWith("ACTION_POINTER_DOWN") || e.action == "ACTION_MOVE" -> cur?.let { it["pointers_max"] = maxOf(it["pointers_max"] as Int, e.pointerCount); it["x1"] = e.x; it["y1"] = e.y }
+            e.action == "ACTION_UP" || e.action == "ACTION_CANCEL" -> cur?.let { m ->
                 m["hold_ms"] = e.eventTimeMs - curDownEt; m["x1"] = e.x; m["y1"] = e.y; m["up"] = e.action
                 audio.execute { runCatching { (mic as? edith.platform.generic.AudioRecordStream)?.record?.stop() } }
                 presses += m; cur = null
@@ -128,6 +137,7 @@ class T7Ptt(ctx: SelfTestActivity) : Screen(ctx, "T7", "PTT") {
 
     private fun advance() {
         if (phase != Phase.RUNNING) return
+        fsmPerStep[prompts[p].key] = fsm.take()   // the HUD's InputFsm on this step's raw touches (GLS-11)
         p++; pressesInPrompt = 0
         if (p >= prompts.size) { complete(); return }
         if (prompts[p].key == "wear") { wearEndsAt = SystemClock.uptimeMillis() + wearS * 1000L; wearTick() }
@@ -150,6 +160,7 @@ class T7Ptt(ctx: SelfTestActivity) : Screen(ctx, "T7", "PTT") {
         r.metrics["sdk_events_seen"] = sdkSeen.toList()
         r.metrics["wear_s"] = wearS
         r.metrics["wear_confirm_class_triggers"] = confirmClass.toList()
+        r.metrics["fsm_per_step"] = fsmPerStep.toMap()
         r.metrics["raw_log"] = "t7_raw.jsonl"
         // TESTS.md check: the raw triple-tap event sequence (3 triple-taps = 9 DOWN/UP presses).
         r.metrics["triple_tap_raw_presses"] = presses.count { it["step"] == "triple_tap" }

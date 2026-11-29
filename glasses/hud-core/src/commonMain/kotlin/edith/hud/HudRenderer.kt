@@ -50,6 +50,12 @@ data class Live(
     val yawRateDps: Double = 0.0,
     val insetFrame: ImageBitmap? = null,
     val holdProgress: Float? = null,
+    /** Why the companion is lost (`AUTH REFUSED · 4401 bad token`, `NOT PROVISIONED`, …), shown under COMPANION LOST (GLS-4). */
+    val linkNote: String? = null,
+    /** Set when the microphone failed to open: the voice row reads `MIC ERR` (GLS-4). */
+    val micError: String? = null,
+    /** Debug overlay lines (`--es debug true`): input source, slop, mic, last FSM outputs (GLS-4). */
+    val debug: List<String> = emptyList(),
 )
 
 /** One text run as drawn: the lints measure its ink bbox against [region] (C103). */
@@ -59,6 +65,8 @@ data class TextRun(val region: Region, val text: String, val px: Float, val x: F
 class FrameContent {
     val runs = mutableListOf<TextRun>()
     var cardRef: String? = null
+    /** The proposal in the drawn HudState, drawn or not: `card_cleared` is sent only when this changes (GLS-1). */
+    var cardHeld: String? = null
     var alertRef: String? = null
     var insetRef: String? = null
 }
@@ -98,10 +106,12 @@ class HudRenderer(val text: HudText) {
         val fc = FrameContent()
         if (state == null) {
             val p = Palette.day
-            bannerLine(fc, Tier.CAUTION, "COMPANION LOST — LOCAL ONLY", p)
+            bannerLine(fc, Tier.CAUTION, "COMPANION LOST — LOCAL ONLY", p, live.linkNote)
             voiceRow(fc, VoiceState.OFFLINE, rec = false, p)
+            debug(fc, live, p)
             return fc
         }
+        fc.cardHeld = state.proposal?.proposal_id
         val p = Palette.of(state.mode)
         val heading = live.headingDeg ?: state.operator.heading_deg
         minimap(fc, state, heading, p)
@@ -112,7 +122,15 @@ class HudRenderer(val text: HudText) {
         chips(fc, state.assets, p)
         bannerArea(fc, state, heading, live, p)
         bottomRow(fc, state, live, p)
+        debug(fc, live, p)
         fc
+    }
+
+    /** Debug overlay (bring-up only): up to 4 lines across the centre, never in the goldens. */
+    private fun DrawScope.debug(fc: FrameContent, live: Live, p: Palette) {
+        live.debug.take(4).forEachIndexed { i, s ->
+            txt(fc, Region.DEBUG, text.fitTail(s, 16f, Region.DEBUG.box.w.toFloat()), 16f, Region.DEBUG.box.x0.toFloat(), 250f + 22f * i, p.fg, 0.8f)
+        }
     }
 
     // ------------------------------------------------------------------ text helper
@@ -327,22 +345,33 @@ class HudRenderer(val text: HudText) {
     }
 
     /** A one-line banner (toast, undo, COMPANION LOST): tier glyph + 28 px, or 20 px if it does not fit. */
-    private fun DrawScope.bannerLine(fc: FrameContent, tier: Tier, s: String, p: Palette, sub: String? = null) {
+    private fun DrawScope.bannerLine(fc: FrameContent, tier: Tier, s: String, p: Palette, sub: String? = null, sub2: String? = null) {
         val col = p.tier(tier)
         border(col)
         tier(tier, Offset(76f, 346f), col)
         val px = if (text.width(s, 28f) <= HudLayout.ROW1_MAX) 28f else 20f
         txt(fc, Region.BANNER, text.fitTail(s, px, HudLayout.ROW3_MAX), px, bx, if (px == 28f) 356f else 352f, if (tier == Tier.CAUTION) col else p.fg)
         sub?.let { txt(fc, Region.BANNER, text.fitTail(it, 20f, HudLayout.ROW3_MAX), 20f, bx, 380f, p.fg) }
+        sub2?.let { txt(fc, Region.BANNER, text.fitTail(it, 20f, HudLayout.ROW3_MAX), 20f, bx, 404f, p.fg) }
     }
+
+    private fun liveToast(st: HudState, since: Long) = st.toast?.takeIf { it.until_in_ms - since > 0 }
+
+    /** A card awaiting confirmation is never displaced by a toast; its toasts go to the toast slot (GLS-1). */
+    private fun confirmable(c: ProposalView?) = c != null && (c.state == ProposalState.AWAIT_CONFIRM || c.state == ProposalState.LOCKOUT)
 
     private fun DrawScope.bannerArea(fc: FrameContent, st: HudState, heading: Double, live: Live, p: Palette) {
         val since = live.sinceStateMs
-        val toast = st.toast?.takeIf { it.until_in_ms - since > 0 }
+        val toast = liveToast(st, since)
         val undo = st.undo?.takeIf { it.until_in_ms - since > 0 }
         val card = st.proposal
         when {
-            !live.connected -> bannerLine(fc, Tier.CAUTION, "COMPANION LOST — LOCAL ONLY", p, "last update ${since / 1000}s ago")
+            !live.connected -> {
+                val ago = "last update ${since / 1000}s ago"
+                if (live.linkNote == null) bannerLine(fc, Tier.CAUTION, "COMPANION LOST — LOCAL ONLY", p, ago)
+                else bannerLine(fc, Tier.CAUTION, "COMPANION LOST — LOCAL ONLY", p, live.linkNote, ago)   // why first (GLS-4)
+            }
+            confirmable(card) -> card(fc, card!!, since, p)
             toast != null -> bannerLine(fc, toast.tier, toast.text, p)
             card != null -> card(fc, card, since, p)
             undo != null -> {
@@ -410,8 +439,8 @@ class HudRenderer(val text: HudText) {
     }
 
     // ------------------------------------------------------------------ voice row / transcript / confirm hint
-    private fun DrawScope.voiceRow(fc: FrameContent, state: VoiceState, rec: Boolean, p: Palette) {
-        val (label, col) = when (state) {
+    private fun DrawScope.voiceRow(fc: FrameContent, state: VoiceState, rec: Boolean, p: Palette, micError: Boolean = false) {
+        val (label, col) = if (micError && state != VoiceState.OFFLINE) "MIC ERR" to p.unknown else when (state) {
             VoiceState.IDLE, VoiceState.AWAIT_CONFIRM -> "READY" to p.fg
             VoiceState.LISTENING -> "LISTENING" to p.ok
             VoiceState.PROCESSING -> "PROCESSING" to p.fg
@@ -426,16 +455,24 @@ class HudRenderer(val text: HudText) {
 
     private fun DrawScope.bottomRow(fc: FrameContent, st: HudState, live: Live, p: Palette) {
         val c = st.proposal
-        if (live.connected && st.voice.state == VoiceState.AWAIT_CONFIRM && c != null &&
-            (c.state == ProposalState.AWAIT_CONFIRM || c.state == ProposalState.LOCKOUT)
-        ) {
+        // The toast slot: a toast raised while a card awaits confirmation (TOO LOUD · TAP TO CONFIRM, NO ALERT …).
+        val slotToast = liveToast(st, live.sinceStateMs)?.takeIf { live.connected && confirmable(c) }
+        if (live.connected && st.voice.state == VoiceState.AWAIT_CONFIRM && confirmable(c)) {
             hintRing(Offset(39f, 445f), p.fg)
-            val s = if (c.state == ProposalState.LOCKOUT || c.lockout_in_ms - live.sinceStateMs > 0) "…" else confirmHint(c.confirm_with)
-            txt(fc, Region.HINT, text.fitTail(s, 16f, 555f), 16f, 52f, 451f, p.fg)
+            if (slotToast != null) {
+                txt(fc, Region.HINT, text.fitTail(slotToast.text, 16f, 555f), 16f, 52f, 451f, p.tier(slotToast.tier))
+            } else {
+                val s = if (c!!.state == ProposalState.LOCKOUT || c.lockout_in_ms - live.sinceStateMs > 0) "…" else confirmHint(c.confirm_with)
+                txt(fc, Region.HINT, text.fitTail(s, 16f, 555f), 16f, 52f, 451f, p.fg)
+            }
             live.holdProgress?.let { progressRing(Offset(596f, 445f), 10f, it, p.ok) }
             return
         }
-        voiceRow(fc, if (live.connected) st.voice.state else VoiceState.OFFLINE, st.status.rec, p)
+        voiceRow(fc, if (live.connected) st.voice.state else VoiceState.OFFLINE, st.status.rec, p, live.micError != null)
+        if (slotToast != null) {
+            txt(fc, Region.TRANSCRIPT, text.fitTail(slotToast.text, 16f, 340f), 16f, 260f, 451f, p.tier(slotToast.tier))
+            return
+        }
         val partial = st.voice.partial
         val heard = st.voice.last_heard?.takeIf { live.sinceStateMs < HudLayout.TRANSCRIPT_FADE_MS }
         val t = partial ?: heard

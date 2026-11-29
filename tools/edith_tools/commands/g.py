@@ -1089,9 +1089,9 @@ def cmd_test(argv: list[str]) -> int:
     rc = cmd_registry(["--check"])
     if rc:
         return rc
-    tasks = [":platform-api:test", ":selftest-proto:test"]
+    tasks = [":platform-api:test", ":selftest-proto:test", ":input-fsm:test"]
     if (GLASSES / "hud-core/build.gradle.kts").is_file():
-        tasks.append(":hud-core:allTests")
+        tasks += [":hud-core:allTests", ":hud-session:test"]
     if (GLASSES / "emulator-desktop/build.gradle.kts").is_file():
         tasks.append(":emulator-desktop:test")
     fl = "Rayneo" if has_rayneo_sdk() else "Generic"

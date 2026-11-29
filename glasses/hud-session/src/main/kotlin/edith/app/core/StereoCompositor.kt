@@ -1,10 +1,8 @@
 package edith.app.core
 
+import edith.hud.Slot
 import edith.platform.StereoLayout
 import kotlin.math.min
-
-/** Where one eye's 640×480 canvas lands in the window: translate by ([x], [y]) then scale by [scale]. */
-data class Slot(val x: Float, val y: Float, val scale: Float, val slotW: Int, val slotH: Int)
 
 data class Composition(val mode: StereoLayout.Mode, val winW: Int, val winH: Int, val slots: List<Slot>) {
     val eyeW: Int get() = slots.first().slotW
@@ -14,7 +12,7 @@ data class Composition(val mode: StereoLayout.Mode, val winW: Int, val winH: Int
 /**
  * StereoCompositor (L5, hud.md §8): each slot comes from the MEASURED window — `w/2 × h` in SBS,
  * `w × h` in MONO — via platform-api's [StereoLayout.detect] (aspect ≥ 2.5 ⇒ SBS, overridable by
- * the `eyes` intent extra). The HUD canvas is scaled to fit each slot and centred; one global
+ * the `eyes` intent extra). hud-core's `HudStereoView` draws into these slots. The HUD canvas is scaled to fit each slot and centred; one global
  * [dx] (default 0) shifts the left eye right and the right eye left. Nothing hard-codes 640.
  */
 class StereoCompositor(private val canvasW: Int = 640, private val canvasH: Int = 480) {

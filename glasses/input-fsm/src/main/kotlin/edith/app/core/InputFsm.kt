@@ -26,7 +26,7 @@ sealed interface Out {
     data object MicRelease : Out
     /** Start a voice session: flush the ring (`preroll: true`) and then stream live frames. */
     data class PttOpen(val trigger: String) : Out
-    /** End the voice session; [reason] goes into `voice.session.stop`. */
+    /** End the voice session; [reason] goes into `voice.session.stop` ([InputFsm.submits] says whether it is ASR'd). */
     data class PttClose(val trigger: String, val reason: String) : Out
 }
 
@@ -43,6 +43,10 @@ data class FsmConfig(
     /** Toggle fallback: a single tap is confirmed after this long with no second tap. */
     val toggleDecisionMs: Long = 450,
     val toggleCapMs: Long = 8000,
+    /** Hold and BT PTT sessions are closed (reason `cap`) this long after they open, like the toggle (GLS-3). */
+    val maxPressMs: Long = 8000,
+    /** A BT DOWN this long after an unanswered DOWN means the key-up was lost (GLS-3). */
+    val btStaleMs: Long = 1000,
     /** System touch slop (ViewConfiguration.scaledTouchSlop on the device). */
     val slopPx: Float = 8f,
     /** Slide fwd/back follow the system "natural mode" (T6); true swaps them. */
@@ -51,6 +55,8 @@ data class FsmConfig(
     val twoFingerMinMs: Long = 250,
     /** False when taps/slides come from the vendor classifier instead (input_source=sdk). */
     val classifyTaps: Boolean = true,
+    /** False on an X-only temple pad: slide_up/down come from the vendor classifier, raw y is ignored (GLS-10). */
+    val rawVerticalSlides: Boolean = true,
     /** BT HID PTT keycodes (KeyEvent.KEYCODE_*): HEADSETHOOK, MEDIA_PLAY_PAUSE, MEDIA_PLAY, MEDIA_PAUSE, F9. */
     val btKeys: Set<Int> = setOf(79, 85, 126, 127, 139),
 )
@@ -68,6 +74,7 @@ class InputFsm(var cfg: FsmConfig = FsmConfig(), private val ctx: () -> InputCtx
         var maxPointers = 1
         var moved = false
         var ptt = false
+        var pttAt = 0L
         var cancelled = false
         var twoStart: Long? = null
         var twoDone = false
@@ -126,6 +133,11 @@ class InputFsm(var cfg: FsmConfig = FsmConfig(), private val ctx: () -> InputCtx
             out += Out.PttOpen("ptt")
         }
         toggled?.let { if (nowMs - toggledAt >= cfg.toggleCapMs) closeToggle(it, "cap", out) }
+        g?.takeIf { it.ptt && nowMs - it.pttAt >= cfg.maxPressMs }?.let { cur ->   // the rest of the press is dead
+            cur.ptt = false; cur.cancelled = true; tapCount = 0
+            out += Out.PttClose("ptt", "cap"); out += input(InputKind.ptt_up, cur.seq, 1)
+        }
+        btDown?.takeIf { nowMs - it >= cfg.maxPressMs }?.let { closeBt("cap", out) }
         return out
     }
 
@@ -134,17 +146,24 @@ class InputFsm(var cfg: FsmConfig = FsmConfig(), private val ctx: () -> InputCtx
         val out = mutableListOf<Out>()
         if (keyCode !in cfg.btKeys) return out
         if (down) {
-            if (repeat > 0 || btDown != null || g?.ptt == true || toggled != null) return out
+            if (repeat > 0) return out
+            val stale = btDown
+            if (stale != null) { if (downTimeMs - stale < cfg.btStaleMs) return out; closeBt("key_lost", out) }
+            if (g?.ptt == true || toggled != null) return out
             btDown = downTimeMs; btSeq = ++seqCounter
             out += Out.MicArm(downTimeMs)
             out += input(InputKind.bt_ptt_down, btSeq, 0, heldMs = (nowMs - downTimeMs).coerceAtLeast(0), ctx = ctx())
             out += Out.PttOpen("bt_ptt")
         } else if (btDown != null) {
-            btDown = null
-            out += Out.PttClose("bt_ptt", "key_up")
-            out += input(InputKind.bt_ptt_up, btSeq, 0)
+            closeBt("key_up", out)
         }
         return out
+    }
+
+    private fun closeBt(reason: String, out: MutableList<Out>) {
+        btDown = null
+        out += Out.PttClose("bt_ptt", reason)
+        out += input(InputKind.bt_ptt_up, btSeq, 0)
     }
 
     /** A vendor-classified gesture (input_source=sdk), already mapped to a wire kind. */
@@ -183,7 +202,7 @@ class InputFsm(var cfg: FsmConfig = FsmConfig(), private val ctx: () -> InputCtx
         if (t.pointerCount >= 2 && cur.twoStart == null) {
             cur.twoStart = t.tMs
             if (cur.ptt) {
-                cur.ptt = false
+                cur.ptt = false; cur.cancelled = true; tapCount = 0   // a voice press never becomes a two-finger confirm (GLS-6)
                 out += Out.PttClose("ptt", "second_pointer")
                 out += input(InputKind.ptt_up, cur.seq, t.pointerCount)
             } else if (btDown == null && toggled == null) {
@@ -204,7 +223,7 @@ class InputFsm(var cfg: FsmConfig = FsmConfig(), private val ctx: () -> InputCtx
 
     private fun pointerUp(t: Touch, out: MutableList<Out>) {
         val cur = g ?: return
-        if (cur.twoStart != null && !cur.twoDone && t.pointerCount - 1 < 2) endTwo(cur, t.tMs, out)
+        if (!cur.cancelled && cur.twoStart != null && !cur.twoDone && t.pointerCount - 1 < 2) endTwo(cur, t.tMs, out)
     }
 
     private fun up(t: Touch, out: MutableList<Out>) {
@@ -214,37 +233,46 @@ class InputFsm(var cfg: FsmConfig = FsmConfig(), private val ctx: () -> InputCtx
         when {
             cur.cancelled -> {}
             cur.twoStart != null -> if (!cur.twoDone) endTwo(cur, t.tMs, out)
+            // A tick that ran before this queued UP (UI stall) opened PTT: by the UP's own time it is a tap (GLS-2, GLS-5).
+            cur.ptt && t.tMs - cur.downT < cfg.holdMs -> {
+                out += Out.PttClose("ptt", "early_up")
+                out += input(InputKind.ptt_up, cur.seq, 1)
+                tap(cur, t.tMs, out, toggleDecision = false)
+            }
             cur.ptt -> {
+                tapCount = 0
                 out += Out.PttClose("ptt", "up")
                 out += input(InputKind.ptt_up, cur.seq, 1)
             }
             cur.moved || hypot(t.x - cur.x0, t.y - cur.y0) > cfg.slopPx -> {
-                if (!cur.moved && btDown == null && toggled == null) out += Out.MicRelease
                 tapCount = 0
-                if (cfg.classifyTaps) out += input(slideKind(t.x - cur.x0, t.y - cur.y0), cur.seq, 1)
+                val kind = slideKind(t.x - cur.x0, t.y - cur.y0)
+                if (cfg.classifyTaps && (cfg.rawVerticalSlides || kind == InputKind.slide_fwd || kind == InputKind.slide_back)) out += input(kind, cur.seq, 1)
+                if (!cur.moved && btDown == null && toggled == null) out += Out.MicRelease
             }
             else -> tap(cur, t.tMs, out)
         }
     }
 
-    private fun tap(cur: G, tUp: Long, out: MutableList<Out>) {
-        toggled?.let { closeToggle(it, "tap", out) }
+    /** Every input goes out before the mic is released, so STOP never waits on AudioRecord (GLS-5). */
+    private fun tap(cur: G, tUp: Long, out: MutableList<Out>, toggleDecision: Boolean = true) {
+        val closedToggle = toggled?.let { closeToggle(it, "up", out); true } ?: false   // a tap ends a toggle press
         tapCount++
         lastTapUp = tUp
         if (!cfg.classifyTaps) { out += Out.MicRelease; return }
         when (tapCount) {
             1 -> {
                 out += input(InputKind.tap, cur.seq, 1)
-                if (cfg.pttMode == PttMode.TOGGLE && out.none { it is Out.PttClose }) {
+                if (cfg.pttMode == PttMode.TOGGLE && toggleDecision && !closedToggle) {
                     pendingDecisionAt = tUp + cfg.toggleDecisionMs; pendingTap = cur   // ring kept (C109)
-                } else if (out.none { it is Out.PttClose }) {
+                } else if (!closedToggle) {
                     out += Out.MicRelease
                 }
             }
-            2 -> { out += Out.MicRelease; out += input(InputKind.double_tap, cur.seq, 1) }
+            2 -> { out += input(InputKind.double_tap, cur.seq, 1); out += Out.MicRelease }
             else -> {
-                out += Out.MicRelease
                 out += input(InputKind.triple_tap, cur.seq, 1)   // STOP: at once, no window
+                out += Out.MicRelease
                 tapCount = 0; lastTapUp = Long.MIN_VALUE / 2
             }
         }
@@ -262,8 +290,7 @@ class InputFsm(var cfg: FsmConfig = FsmConfig(), private val ctx: () -> InputCtx
         if (cur.ptt || cur.moved || cur.cancelled || cur.twoStart != null || cur.maxPointers > 1) return
         if (btDown != null || toggled != null) return
         if (now - cur.downT < cfg.holdMs) return
-        cur.ptt = true
-        tapCount = 0
+        cur.ptt = true; cur.pttAt = now
         out += input(InputKind.ptt_down, cur.seq, 1, heldMs = now - cur.downT, ctx = cur.ctx)
         out += Out.PttOpen("ptt")
     }
@@ -291,7 +318,7 @@ class InputFsm(var cfg: FsmConfig = FsmConfig(), private val ctx: () -> InputCtx
     fun reset(reason: String): List<Out> {
         val out = abort(0, reason).toMutableList()
         toggled?.let { closeToggle(it, reason, out) }
-        if (btDown != null) { btDown = null; out += Out.PttClose("bt_ptt", reason); out += input(InputKind.bt_ptt_up, btSeq, 0) }
+        if (btDown != null) closeBt(reason, out)
         if (out.none { it is Out.MicRelease }) out += Out.MicRelease
         return out
     }
@@ -299,6 +326,12 @@ class InputFsm(var cfg: FsmConfig = FsmConfig(), private val ctx: () -> InputCtx
     private fun slideKind(dx: Float, dy: Float): InputKind = if (abs(dx) >= abs(dy)) {
         if ((dx > 0) != cfg.slideInvertX) InputKind.slide_fwd else InputKind.slide_back
     } else if (dy > 0) InputKind.slide_down else InputKind.slide_up
+
+    companion object {
+        /** `voice.session.stop.reason` values that end a press normally: the utterance is ASR'd. Every other reason aborts it (GLS-2). */
+        val SUBMIT_REASONS = setOf("up", "key_up", "cap")
+        fun submits(reason: String): Boolean = reason in SUBMIT_REASONS
+    }
 
     private fun input(kind: InputKind, seq: Long, pointers: Int, heldMs: Long? = null, durationMs: Long? = null, ctx: InputCtx? = null) =
         Out.Input(InputEvent(kind = kind, gesture_seq = seq, pointer_count = pointers, held_ms = heldMs, duration_ms = durationMs, ctx = ctx))
