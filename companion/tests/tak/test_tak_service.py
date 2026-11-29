@@ -46,12 +46,36 @@ actions = st.one_of(tracks.map(lambda t: ("track", t)),
                     st.tuples(st.just("tick"), st.floats(0, 40)))
 
 
+class EmuMemory(MemoryTransport):
+    """A MemoryTransport the link monitor treats as mesh-emu: starts `lost`, goes `ok` on any
+    inbound packet (an injected pong), `lost` after 3 s of silence."""
+
+    name = "mesh-emu"
+
+
+def _pong(tr, clk):
+    tr.inject(cot.to_xml(E.build_pong(E.build_ping("companion-01", clk.now_ms()),
+                                      clk.now_ms())).encode())
+
+
+link_actions = st.tuples(st.just("link"), st.sampled_from(["lost", "ok"]))
+
+
 @settings(max_examples=300, deadline=None)
-@given(st.lists(actions, max_size=25))
-def test_guard_no_hostile_from_machine_no_cot_for_friend(seq):
-    svc, tr, clk = _svc()
+@given(st.lists(st.one_of(actions, link_actions), max_size=30), st.booleans())
+def test_guard_no_hostile_from_machine_no_cot_for_friend(seq, flaky_link):
+    """Across any sequence of updates, feedback, ticks and (with `flaky_link`) link loss and
+    recovery: no a-h-* without a human, and nothing but a retraction for a uid whose latest
+    update was friend-associated or that is dismissed, including what a recovery flush sends."""
+    clk = ManualClock()
+    tr = EmuMemory() if flaky_link else MemoryTransport()
+    svc = TakService(TakConfig(transport=tr.name), clk, transport=tr)
+    if flaky_link:
+        _pong(tr, clk)
     human_ok: set[str] = set()       # uids a human has reclassified
     assoc: dict[str, bool] = {}      # uid -> latest update carried assoc_friend_uid
+    exists: set[str] = set()         # track ids the service holds state for
+    dismissed: set[str] = set()      # uids dismissed and not undone
     for a in seq:
         n0 = len(tr.out)
         if a[0] == "track":
@@ -59,12 +83,28 @@ def test_guard_no_hostile_from_machine_no_cot_for_friend(seq):
             if t.affiliation_src == "human":
                 human_ok.add(t.cot_uid)
             assoc[t.cot_uid] = bool(t.assoc_friend_uid)
+            if t.status != "new":
+                exists.add(t.track_id)
+            if t.track_id in exists and t.status == "dismissed" and not t.assoc_friend_uid:
+                dismissed.add(t.cot_uid)
             svc.publish_track(t)
         elif a[0] == "fb":
             _, tid, verb, aff = a
+            uid = f"EDITH-companion-01-trk-{tid}"
             if verb == "reclassify":
-                human_ok.add(f"EDITH-companion-01-trk-{tid}")
+                human_ok.add(uid)
+            if tid in exists and verb == "dismiss":
+                dismissed.add(uid)
+            elif verb == "undo_dismiss":
+                dismissed.discard(uid)
             svc.on_feedback(_fb(tid, verb, clk, affiliation=aff if verb == "reclassify" else None))
+        elif a[0] == "link":
+            if not flaky_link:
+                continue
+            if a[1] == "lost":
+                svc.monitor.force_lost(clk.now_ms())
+            else:
+                _pong(tr, clk)
         else:
             clk.advance(a[1])
             svc.tick()
@@ -72,8 +112,53 @@ def test_guard_no_hostile_from_machine_no_cot_for_friend(seq):
             ev = cot.parse_xml(raw)
             if ev.type.startswith("a-h"):
                 assert ev.uid in human_ok, ev
-            if assoc.get(ev.uid):  # friend-associated: never described; at most a retraction
+            if assoc.get(ev.uid) or ev.uid in dismissed:  # never described; at most a retraction
                 assert ev.type == "t-x-d-d", ev
+
+
+def test_recovery_flush_never_resends_friend_or_dismissed_track():
+    """STK-1: a track published as unknown, updated during a TAK outage and then associated
+    with a teammate (or dismissed) is only retracted on recovery, never re-described."""
+    for late in ("friend", "dismiss"):
+        clk, tr = ManualClock(), EmuMemory()
+        svc = TakService(TakConfig(transport="mesh-emu"), clk, transport=tr)
+        _pong(tr, clk)
+        svc.publish_track(make_track("7", e=100))            # sent while ok → in the lookback
+        svc.publish_track(make_track("8", e=300))            # an unrelated live track
+        clk.advance(1.0)
+        _pong(tr, clk)
+        clk.advance(3.5)
+        svc.tick()
+        assert svc.link_state == "lost"
+        svc.publish_track(make_track("7", e=102))            # queued
+        clk.advance(1.0)
+        if late == "friend":
+            svc.publish_track(make_track("7", e=103, assoc_friend_uid="EDITH-SIM-tm-2"))
+        else:
+            svc.on_feedback(_fb("7", "dismiss", clk))
+        n0 = len(tr.out)
+        clk.advance(1.0)
+        _pong(tr, clk)
+        assert svc.link_state == "ok"
+        got = [(e.uid[-5:], e.type) for e in map(cot.parse_xml, tr.out[n0:])]
+        assert [g for g in got if g[0] == "trk-7"] == [("trk-7", "t-x-d-d")], (late, got)
+        assert ("trk-8", "a-u-G") in got                      # the rest of the flush still goes
+        assert svc.stats["flush_dropped"] >= 2
+
+
+def test_recovery_flush_keeps_delete_before_an_undo():
+    clk, tr = ManualClock(), EmuMemory()
+    svc = TakService(TakConfig(transport="mesh-emu"), clk, transport=tr)
+    _pong(tr, clk)
+    svc.publish_track(make_track("7"))
+    svc.monitor.force_lost(clk.now_ms())
+    svc.on_feedback(_fb("7", "dismiss", clk))
+    clk.advance(0.5)
+    svc.on_feedback(_fb("7", "undo_dismiss", clk))
+    n0 = len(tr.out)
+    _pong(tr, clk)
+    types = [e.type for e in map(cot.parse_xml, tr.out[n0:]) if e.uid.endswith("trk-7")]
+    assert types[types.index("t-x-d-d"):][-1] == "a-u-G" and types.count("t-x-d-d") == 1, types
 
 
 @settings(max_examples=300, deadline=None)
@@ -251,3 +336,131 @@ def test_periodic_pli_and_teammate_merge():
     assert [t.uid for t in got] == ["EDITH-SIM-tm-3"] and got[0].source == "sim"
     assert svc.teammates["EDITH-SIM-tm-3"].callsign == "VIKING 1-3"
     assert svc.stats["inbound_errors"] == 1
+
+
+def test_delete_fallback_stale_now_is_sent():
+    """STK-4: with the ATAK-CIV fallback on, a dismiss sends the delete and the last event
+    re-sent already stale, and the guard records no refusal for it."""
+    clk, tr = ManualClock(), MemoryTransport()
+    svc = TakService(TakConfig(transport="memory", delete_fallback_stale_now=True), clk,
+                     transport=tr)
+    svc.publish_track(make_track("1"))
+    clk.advance(2)
+    svc.on_feedback(_fb("1", "dismiss", clk))
+    d, f = _sent(tr)[-2:]
+    assert d.type == "t-x-d-d"
+    assert (f.type, f.uid, f.time_ms, f.stale_ms) == ("a-u-G", d.uid, clk.now_ms(), clk.now_ms())
+    assert svc.guard.refusals == []
+    # a retract that is not already stale is still refused: only expiry may use the track type
+    ev = cot.parse_xml(tr.out[0])
+    assert svc.guard.check(ev, Provenance("retract", "machine")) is not None
+
+
+def test_malformed_teammate_pli_is_counted_not_fatal():
+    """STK-5: an `a-f-G` PLI that fails TeammatePosition validation (empty uid, lon 200) or a
+    callback that raises is counted in inbound_errors; later PLIs still merge."""
+    svc, tr, clk = _svc()
+    boom = []
+
+    def cb(tp):
+        if not boom:
+            boom.append(tp)
+            raise RuntimeError("callback bug")
+
+    svc.on_teammate(cb)
+    good = E.build_teammate(3, clk.now_ms(), 40.0695, -88.629, 177.0, callsign="VIKING 1-3")
+    for bad in (good.with_(uid=""), good.with_(lon=200.0)):
+        tr.inject(cot.to_xml(bad).encode())
+    assert svc.stats["inbound_errors"] == 2 and svc.teammates == {}
+    tr.inject(cot.to_xml(good).encode())          # callback raises: merged, counted
+    tr.inject(cot.to_xml(good.with_(uid="EDITH-SIM-tm-4")).encode())
+    assert svc.stats["inbound_errors"] == 3
+    assert set(svc.teammates) == {"EDITH-SIM-tm-3", "EDITH-SIM-tm-4"}
+
+
+def test_tcp_reader_survives_a_raising_handler():
+    import asyncio
+
+    from edith_companion.tak.transports import TcpTransport
+
+    async def main():
+        async def serve(_r, w):
+            for k in (1, 2):
+                w.write(cot.to_xml(E.build_ping(f"c{k}", T0)).encode() + b"\n")
+                await w.drain()
+                await asyncio.sleep(0.05)
+
+        server = await asyncio.start_server(serve, "127.0.0.1", 0)
+        t = TcpTransport(reconnect_s=0.05)
+        t.addr = server.sockets[0].getsockname()[:2]
+        got = []
+
+        def on_packet(d):
+            got.append(d)
+            if len(got) == 1:
+                raise ValueError("bad event")
+
+        await t.start(on_packet)
+        for _ in range(100):
+            if len(got) >= 2:
+                break
+            await asyncio.sleep(0.02)
+        await t.stop()
+        server.close()
+        return got
+
+    assert len(asyncio.run(main())) >= 2
+
+
+def test_mesh_mode_units_find_each_other():
+    """STK-6: two companions on the field mesh with no ATAK both reach `ok` (the self PLI is
+    the beacon), then exchange queued tracks."""
+
+    class MeshMemory(MemoryTransport):
+        name = "mesh"
+
+        def send(self, data):
+            super().send(data)
+            self.peer.inject(data)
+
+    clk = ManualClock()
+    ta, tb = MeshMemory(), MeshMemory()
+    ta.peer, tb.peer = tb, ta
+    a = TakService(TakConfig(transport="mesh", companion_id="a"), clk, transport=ta)
+    b = TakService(TakConfig(transport="mesh", companion_id="b"), clk, transport=tb)
+    assert (a.link_state, b.link_state) == ("lost", "lost")
+    a.publish_track(make_track("1", cot_uid="EDITH-a-trk-1"))   # queued while alone
+    a.update_self(40.07, -88.63)
+    b.update_self(40.07, -88.631)
+    assert (a.link_state, b.link_state) == ("ok", "ok")
+    assert "EDITH-a-trk-1" in {cot.parse_xml(d).uid for d in ta.out}
+    for _ in range(60):  # 10 s PLIs keep both ok under the 12 s silence rule
+        clk.advance(1)
+        a.tick()
+        b.tick()
+    assert (a.link_state, b.link_state) == ("ok", "ok")
+
+
+def test_outbox_survives_restart_caps_and_drops_expired(tmp_path, monkeypatch):
+    """STK-7: the runtime outbox is a file in the run dir; it survives a reopen, drops rows
+    already stale at open, and is bounded (oldest machine track rows first)."""
+    from edith_companion.tak.link import Outbox
+
+    monkeypatch.setenv("EDITH_RUN_DIR", str(tmp_path))
+    clk = ManualClock()
+    svc = TakService(TakConfig(transport="mesh-emu"), clk, transport=EmuMemory())
+    svc.publish_track(make_track("1"))
+    svc.on_feedback(_fb("1", "mark", clk))
+    svc.outbox.close()
+    path = tmp_path / "tak_outbox.sqlite"
+    assert path.exists()
+    ob = Outbox(str(path), now_ms=clk.now_ms() + 301_000)     # m-f row stale, h-e row not
+    rows = ob.drain(clk.now_ms() + 301_000)
+    assert [cot.parse_xml(d).how for _u, _k, d in rows] == ["h-e"]
+    assert ob.stats["dropped_expired"] == 1
+    capped = Outbox(":memory:", max_rows=3)
+    capped.enqueue("m", "track", T0, T0 + 9e9, b"mark")
+    for k in range(4):
+        capped.enqueue(f"u{k}", "track", T0, T0 + 9e9, f"mf{k}".encode(), droppable=True)
+    assert [d for _u, _k, d in capped.drain(T0)] == [b"mark", b"mf2", b"mf3"]
+    assert capped.stats["dropped_cap"] == 2

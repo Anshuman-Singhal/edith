@@ -193,6 +193,8 @@ class TcpTransport(Transport):
                 log.debug("TAK tcp: %s", e)
             except asyncio.CancelledError:
                 break
+            except Exception:  # never let one bad event end the reader: drop and reconnect
+                log.exception("TAK tcp reader failed; reconnecting")
             if self._writer is not None:
                 self._writer.close()
                 self._writer = None
