@@ -7,8 +7,8 @@ in the commit that changes a deliverable or a known issue._
 
 The plan is finished: [PLAN.md](PLAN.md) v3, signed off by all eight reviewers in
 [council/](council/). **Every P0 deliverable is built** and the demo scenario passes end to end
-in simulation. A full code review (round 1) found 103 issues across six areas; the fixes are
-merged except the safety-core batch, which is in progress (see [Review round 1](#review-round-1)).
+in simulation. A full code review (round 1) found 103 issues across six areas; all fixes are
+merged (see [Review round 1](#review-round-1)); a second review pass is next.
 Nothing has run on the real glasses yet: the **self-test APK is ready for session 1**
 ([bringup/INSTALL.md](bringup/INSTALL.md), [bringup/CHECKLIST.md](bringup/CHECKLIST.md); build it
 with `./edith glasses dist --selftest` or ask Anshuman for the copy whose hash has been checked).
@@ -35,7 +35,7 @@ P0 means needed before the first end-to-end demo; P1 and P2 come later (PLAN §5
 | D1 | Wire contracts: 31 JSON schemas, 144 fixtures, pydantic models, geo, clock, ports | ✅ | `schemas/`, `common/edith_common/` |
 | D2 | Sim: MockVehicle, link shaper (jamming), scenarios + lint | ✅ | `sim/`, `scenarios/`, `common/edith_common/px4/` |
 | D3a | Companion runtime: gateway, bus, event log, MAVLink adapter, supervisor (`edith up`) | ✅ | `companion/edith_companion/{gateway,bus,eventlog,world,assets}/`, `tools/edith_tools/supervisor/` |
-| D3b | Safety core: confirm gate, proposal FSM, safety stop, invariant monitor | ✅ (review fixes in progress) | `companion/edith_companion/safety/` |
+| D3b | Safety core: confirm gate, proposal FSM, safety stop, invariant monitor | ✅ | `companion/edith_companion/safety/` |
 | D3c | Alert engine + HUD projector | ✅ | `companion/edith_companion/{alerts,hud}/` |
 | D4 | Voice grammar: normalizer, Lark grammar, resolver, read-back rows; 738 synthetic + 180 Moonshine fixtures | ✅ | `companion/edith_companion/intent/` |
 | D5 | TAK/CoT, link monitor, durable outbox, fake router, teammate sim | ✅ | `companion/edith_companion/tak/`, `tools/edith_tools/cot_router.py` |
@@ -92,7 +92,7 @@ Rulings from it are [DECISIONS.md](council/DECISIONS.md) L29–L31. Fixed and me
   timer phase; the Mock survives malformed commands and flies orbits like PX4; scenario lint
   catches duplicate ids, unknown `on:` kinds and events that never fire.
 - **Glasses (GLS-1..16):** a toast no longer clears an open card; the glasses say why a press was
-  aborted (the companion side lands with the safety batch); PTT is capped and a lost BT key-up cannot wedge it; day-one failures show on the HUD; the
+  aborted and the companion discards any press not ended by `up`/`key_up`/`cap`; PTT is capped and a lost BT key-up cannot wedge it; day-one failures show on the HUD; the
   APK and the emulator share `:input-fsm` and `:hud-session`, and the self-test replays touches
   through the HUD's own `InputFsm`.
 - **Repo (REPO-1, 2, 4, 6, 8–13):** port bases can no longer overflow 65535; the e2e CPU gate
@@ -105,16 +105,17 @@ Rulings from it are [DECISIONS.md](council/DECISIONS.md) L29–L31. Fixed and me
   `edith_common` helpers (`ports.random_base`, `paths.repo_root`, `io` JSONL reader and YAML 1.2
   loader).
 
-**In progress:** the safety-core batch (SAF-1..18, the gateway fixes RUN-1, 2, 7, 13, the
-companion side of L29/L30, REPO-3 one classifier table, REPO-7 in-process wiring test). It covers
-the session-scoped triple tap, stops that never wait, gateway Origin/Bearer checks, a gateway that
-survives a failing HUD projection or a client that stops reading, post-confirm card states on the
-HUD, and the SNR gate's digital-silence case. Until it
-merges, treat the safety review findings as open.
+- **Safety core and gateway (SAF-1..18, RUN-1/2/7/13/14, REPO-3/7, L29/L30):** a triple tap
+  after a reconnect always stops; stops never wait behind a broken timer or a stuck card, and each
+  asset holds independently; the frozen observe target is what the gate checks; only the active
+  glasses session counts; a failed hold raises a WARNING; per-session send queues and a 2 s
+  WebSocket heartbeat close dead clients; browser `Origin`s are refused and `/ui/*` are loopback +
+  Bearer + JSON; companion touch confirm is stamped by the companion (`/ui/touch/down|up`); cards
+  show SENT/ACK/NO ACK/NOT SENT/CANCELLED; digital silence can't fake a quiet press; one MAVLink
+  classifier table; an in-process wiring test runs the real companion against Mock in ~3 s.
 
 ## Known issues
 
-- Safety-core review fixes are not on `main` yet (above).
 - Nothing on the glasses side (HUD app, self-test 0.2.0) has run on the real X3 Pro; device facts
   stay UNVERIFIED until session 1 results come back.
 - L28 (noise gate for voice confirm) is an interim ruling; Om to confirm the 10 dB threshold and
