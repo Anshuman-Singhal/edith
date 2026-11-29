@@ -23,7 +23,7 @@ P0 means needed before the first end-to-end demo. P1 and P2 come later (PLAN §5
 | D3a | Companion runtime: gateway, bus, event log, MAVLink adapter, supervisor | B · Arjun | 🟡 Claude building | branch `build/b-d3a` |
 | D3b | Safety core: confirm gate, safety stop, invariant monitor | C · Om | 🟡 Claude building | branch `build/c-d3b` |
 | D3c | Alert ranker + HUD projector | H · Alisha | 🟡 Claude building | branch `build/h-d3c` |
-| D5 | TAK/CoT, link monitor, outbox, fake router, teammate sim | F · Simon | 🟡 Claude building | branch `build/f-d5` |
+| D5 | TAK/CoT, link monitor, outbox, fake router, teammate sim | F · Simon | ✅ on main | `companion/edith_companion/tak/`, `tools/edith_tools/cot_router.py` |
 | D7 | Synthetic camera (RTP H.264 + frame IDs) | D · Simon | 🟡 Claude building | branch `build/d-d7` |
 | D10a | Moonshine ASR engine + audio lure suite | C · Om | ⏳ next (Claude) | `companion/edith_companion/voice/` |
 | D11 | Kotlin HUD core + desktop emulator + goldens | H · Alisha | ⏳ next (Claude) | `glasses/hud-core/`, `glasses/emulator-desktop/` |
@@ -43,7 +43,7 @@ A **locked** lane is being written by Claude right now. Don't edit those files, 
 | `companion/edith_companion/{gateway,bus,eventlog,world,assets,config}/`, `tools/edith_tools/{supervisor/,fake_glasses.py}`, `tools/edith_tools/commands/b.py`, `tests/e2e/` | 🔒 locked (D3a, D6) |
 | `companion/edith_companion/safety/`, `companion/tests/safety/` | 🔒 locked (D3b) |
 | `companion/edith_companion/{alerts,hud}/`, `companion/tests/{alerts,hud}/` | 🔒 locked (D3c) |
-| `companion/edith_companion/tak/`, `sim/edith_sim/teammates/`, `tools/edith_tools/cot_router.py` | 🔒 locked (D5) |
+| `companion/edith_companion/tak/`, `sim/edith_sim/teammates/`, `tools/edith_tools/cot_router.py` | 🟢 open: Simon |
 | `sim/edith_sim/simd/` | 🔒 locked (D7) |
 | `companion/edith_companion/voice/` | 🔒 locked (D10a, next) |
 | `glasses/hud-core/`, `glasses/emulator-desktop/`, `glasses/app-android/` | 🔒 locked (D11, D12, next) |
