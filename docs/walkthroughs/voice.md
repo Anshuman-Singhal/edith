@@ -38,6 +38,5 @@ uv run python -m edith_companion.voice.suites lures                # the L28 aud
 - Voice confirm is refused when the press SNR is under 10 dB (L28, interim until Om confirms
   the threshold; [BACKLOG](../BACKLOG.md) #2). The card then says `TOO LOUD · TAP TO CONFIRM`.
 - "confirmed", "confirm, over", "confer" never confirm (decoy list, voice §5).
-- The audio lure suite (`companion/tests/voice/test_voice_lures.py`) is `slow` + `needs_data`, so
-  no `./edith test` tier runs it yet ([BACKLOG](../BACKLOG.md) #3). Run it with
-  `uv run pytest -m "slow or needs_data" companion/tests/voice` after `./edith fetch voice`.
+- The audio lure suite (`companion/tests/voice/test_voice_lures.py`) is `slow` + `needs_data`:
+  run it with `./edith test voice` after `./edith fetch voice`. CI runs that tier weekly.

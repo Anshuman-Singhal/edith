@@ -22,7 +22,7 @@ Tests on `main` (counts from the 2026-11-29 runs on the 2-CPU build box):
 | `./edith test contract` | 157 | 153 schema/fixture/pydantic + 4 adapter-vs-Mock |
 | `./edith test integration` | 10 | TAK partition/TCP/multicast, gateway heartbeat rate, linkshaper UDP, supervisor skeleton, demo voice paths, WAV → Mock |
 | `./edith test e2e` | 1 | the demo vignette, 19 expects, ≈100 s |
-| `slow` / `needs_data` | 14 | audio lure suite, gazetteer, latency: no tier runs them yet ([BACKLOG](BACKLOG.md) #3) |
+| `./edith test voice` | 11 | `slow` / `needs_data` voice suites: audio lure suite (the L28 bar), gazetteer, ASR, demo voice; needs `./edith fetch voice` (fails without it); CI runs it weekly and on `workflow_dispatch` (job `voice`). The perception/render latency `slow` tests are for a quiet box and are in no tier |
 | `./edith test golden`, `android` | Gradle | HUD goldens + lints, JVM/Robolectric, APKs; run in CI without the RayNeo SDK |
 
 ## What's built
@@ -119,8 +119,6 @@ merges, treat the safety review findings as open.
   stay UNVERIFIED until session 1 results come back.
 - L28 (noise gate for voice confirm) is an interim ruling; Om to confirm the 10 dB threshold and
   the estimator ([BACKLOG](BACKLOG.md) #2).
-- The audio lure suite, the L28 safety bar, runs in no test tier and no CI job
-  ([BACKLOG](BACKLOG.md) #3).
 - Peak CPU in the e2e is only reported on shared CI runners; the < 170 % gate needs
   `EDITH_STRICT_CPU=1` on the 2-CPU box.
 - PyAV's bundled FFmpeg may contain GPL parts, and the companion imports it at run time
