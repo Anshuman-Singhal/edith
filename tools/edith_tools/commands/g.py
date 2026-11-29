@@ -1,4 +1,4 @@
-"""WS-G CLI: `./edith glasses ...` (PLAN §3.8, §4.3, §4.5; D13a).
+"""WS-G CLI: `./edith glasses ...` (PLAN §3.8, §4.3, §4.5; D13a, D13b).
 
     glasses selftest --serve [--port 7400] [--host 0.0.0.0] [--token T] [--out runs/bringup]
     glasses selftest [bringup.sh args]      # run tools/bringup.sh (default --tier g0)
@@ -12,6 +12,9 @@
     glasses check-apk <apk> [--generic]     # aapt2 manifest checks (C106) + com.ffalcon dex check
     glasses registry [--check]              # regenerate registry.json + CHECKLIST.md from TESTS.md
     glasses validate --schema S FILE...     # JSON Schema validation (results/dryrun)
+    glasses b6-prompts [--check]            # regenerate registry/b6_commands.json (B6 prompts, T9 card)
+    glasses score-voice [RUN_DIR] [--engine moonshine|none]
+                                            # offline ASR scoring of peer WAVs (T9 card, B4, B6; B5 laptop RTF)
 
 The `--serve` host peer is pure Python + aiohttp (no companion dependency, C104). Its wire
 protocol is docs/bringup/PROTOCOL.md. Runnable standalone: `python -m edith_tools.commands.g`.
@@ -58,6 +61,10 @@ BRINGUP = ROOT / "docs" / "bringup"
 TESTS_MD = BRINGUP / "TESTS.md"
 REGISTRY_JSON = BRINGUP / "registry" / "registry.json"
 CHECKLIST_MD = BRINGUP / "CHECKLIST.md"
+B6_JSON = BRINGUP / "registry" / "b6_commands.json"    # ships in the APK as an asset (B6, T9 card)
+INTENT_FIXTURES = ROOT / "companion" / "tests" / "intent" / "fixtures"
+B6_COUNT = 100
+T9_CARD_COUNT = 20
 SELFTEST_APK_NAME = "edith-selftest-rayneo-debug.apk"
 SELFTEST_PKG = "edith.selftest"
 HUD_PKG = "edith.glasses"            # app-android applicationId (generic flavor: edith.glasses.generic)
@@ -80,20 +87,33 @@ def sha256_file(p: Path) -> str:
 # registry (generated from the normative TESTS.md, C104)
 
 HOST_TESTS = {"T0", "T1", "T2", "T3", "T4"}
-# What D13a implements (host side: bringup.sh; APK side: SelfTestActivity). D13b adds the rest.
-IMPLEMENTED = HOST_TESTS | {"T5", "T6", "T7", "T9", "T11", "T13", "T14"}
+# Host side: bringup.sh; APK side: SelfTestActivity. D13a did T5/6/7/9/11/13/14; D13b the rest.
+IMPLEMENTED = HOST_TESTS | {f"T{i}" for i in range(5, 19)}
 G0_EXPECTED = {"T0", "T5", "T6", "T7", "T9", "T13", "T14"}
+ADDITION_IDS = ("B1", "B2", "B3", "B4", "B5", "B6", "BT", "LUM", "LEAK")
+
+
+def _cells(line: str, n: int) -> list[str]:
+    cells = [c.strip() for c in line.strip().strip("|").split("|")]
+    if len(cells) != n:
+        raise ValueError(f"TESTS.md row has {len(cells)} cells, expected {n}: {line}")
+    return cells
+
+
+def _section(text: str, title: str) -> str:
+    m = re.search(rf"^## {re.escape(title)}\b.*?$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    return m.group(1) if m else ""
 
 
 def parse_tests_md(text: str) -> list[dict]:
+    checks: dict[str, list[str]] = {}
+    for m in re.finditer(r"^- \*\*(T\d+)\*\* (.+)$", _section(text, "Checks"), re.M):
+        checks.setdefault(m.group(1), []).append(m.group(2).strip())
     tests = []
     for line in text.splitlines():
         if not re.match(r"^\|\s*T\d+\s*\|", line):
             continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) != 6:
-            raise ValueError(f"TESTS.md row has {len(cells)} cells, expected 6: {line}")
-        tid, tier, owner, name, procedure, passc = cells
+        tid, tier, owner, name, procedure, passc = _cells(line, 6)
         tier = "g0" if tier.lower() == "g0" else "all"
         tests.append({
             "id": tid,
@@ -104,9 +124,25 @@ def parse_tests_md(text: str) -> list[dict]:
             "runner": "host" if tid in HOST_TESTS else "apk",
             "procedure": procedure,
             "pass": passc,
+            "checks": checks.get(tid, []),
             "implemented": tid in IMPLEMENTED,
         })
+    unknown = set(checks) - {t["id"] for t in tests}
+    if unknown:
+        raise ValueError(f"TESTS.md checks for unknown tests: {sorted(unknown)}")
     return tests
+
+
+def parse_additions(text: str) -> list[dict]:
+    out = []
+    for line in _section(text, "Additions").splitlines():
+        m = re.match(r"^\|\s*([A-Z]+[0-9]*)\s*\|", line)
+        if not m or m.group(1) == "ID":
+            continue
+        aid, owner, name, procedure, passc, where = _cells(line, 6)
+        out.append({"id": aid, "name": name, "owners": [o.strip() for o in owner.split(",") if o.strip()],
+                    "procedure": procedure, "pass": passc, "runs_in": where})
+    return out
 
 
 def build_registry() -> dict:
@@ -119,7 +155,12 @@ def build_registry() -> dict:
         "generator": "./edith glasses registry",
         "count": len(tests),
         "tests": tests,
+        "additions": parse_additions(text),
     }
+
+
+def _md_cell(s: str) -> str:
+    return s.replace("|", "\\|")
 
 
 def render_checklist(reg: dict) -> str:
@@ -131,22 +172,32 @@ def render_checklist(reg: dict) -> str:
         "",
         "Fill in one copy per session (print it or copy it into your notes). `g0` = needed for",
         "session 1 (the Dec 10 G0 gate). \"Runs in\" says where the test lives: `bringup.sh` on the",
-        "laptop, or the selftest APK on the glasses.",
+        "laptop, or the selftest APK on the glasses. The threshold column is the pass criterion;",
+        "each test's section lists its checks with the thresholds in bold.",
         "",
         "Session: ________  Date: ________  Glasses serial: ________  APK SHA256 checked: [ ]",
         "",
-        "| # | Tier | Owner | Test | Runs in | Done |",
-        "|---|---|---|---|---|---|",
+        "| # | Tier | Owner | Test | Threshold (pass) | Runs in | Done |",
+        "|---|---|---|---|---|---|---|",
     ]
     for t in reg["tests"]:
         where = "bringup.sh" if t["runner"] == "host" else "selftest APK"
+        if t["id"] == "T18":
+            where += " + bringup.sh"
         if not t["implemented"]:
-            where += " (manual until D13b)"
-        out.append(f"| {t['id']} | {t['tier']} | {', '.join(t['owners'])} | {t['name']} | {where} | [ ] |")
+            where += " (manual)"
+        out.append(f"| {t['id']} | {t['tier']} | {', '.join(t['owners'])} | {t['name']} | {_md_cell(t['pass'])} "
+                   f"| {where} | [ ] |")
+    adds = reg.get("additions", [])
+    if adds:
+        out += ["", "Additions (voice B1–B6, BT key, HUD luminance and leakage):", "",
+                "| ID | Owner | Item | Threshold (pass) | Runs in | Done |", "|---|---|---|---|---|---|"]
+        out += [f"| {a['id']} | {', '.join(a['owners'])} | {a['name']} | {_md_cell(a['pass'])} | {a['runs_in']} | [ ] |"
+                for a in adds]
     out.append("")
     for t in reg["tests"]:
         where = "`tools/bringup.sh` (laptop)" if t["runner"] == "host" else "selftest APK (glasses)"
-        impl = "" if t["implemented"] else " — not automated yet (D13b); do it by hand and write the numbers down"
+        impl = "" if t["implemented"] else " — not automated; do it by hand and write the numbers down"
         out += [
             f"## {t['id']} — {t['name']}" + (" `g0`" if "g0" in t["tags"] else ""),
             "",
@@ -154,11 +205,86 @@ def render_checklist(reg: dict) -> str:
             "",
             f"- [ ] **Procedure:** {t['procedure']}",
             f"- [ ] **Pass:** {t['pass']}",
+            *[f"- [ ] Check: {c}" for c in t.get("checks", [])],
+            "- Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________",
+            "- Notes: ____________________________________________________________",
+            "",
+        ]
+    try:
+        card = load_b6()["prompts"][:T9_CARD_COUNT]
+    except (OSError, ValueError, KeyError):
+        card = []
+    if card:
+        out += ["## T9 command card (print it; the wearer reads these in order)", "",
+                "Generated from `registry/b6_commands.json` (the first 20 B6 prompts). The APK sends this text",
+                "with the `commands` segment, so `./edith glasses score-voice` can compute the quiet WER.", ""]
+        out += [f"{c['n']}. {c['text']}" for c in card] + [""]
+    for a in adds:
+        out += [
+            f"## {a['id']} — {a['name']} (addition)",
+            "",
+            f"Owner: **{', '.join(a['owners'])}** · Runs in: {a['runs_in']}",
+            "",
+            f"- [ ] **Procedure:** {a['procedure']}",
+            f"- [ ] **Pass:** {a['pass']}",
             "- Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________",
             "- Notes: ____________________________________________________________",
             "",
         ]
     return "\n".join(out)
+
+
+def build_b6_prompts(n: int = B6_COUNT) -> dict:
+    """B6 prompt set: `n` grammar commands (spoken form, with the expected parse) drawn round-robin
+    over (kind, verb) from WS-C's synthetic intent fixtures. The first T9_CARD_COUNT are the T9
+    command card. Regenerate with `./edith glasses b6-prompts` (not on every fixture change)."""
+    src = INTENT_FIXTURES / "synthetic.jsonl"
+    rows = [json.loads(line) for line in src.read_text().splitlines() if line.strip()]
+    ok = [r for r in rows if r.get("profile") == "spoken" and r["expect"].get("result") == "ok"
+          and len(r["text"]) <= 110]
+    groups: dict[tuple, list[dict]] = {}
+    for r in sorted(ok, key=lambda r: r["id"]):
+        groups.setdefault((r["expect"].get("kind"), r["expect"].get("verb")), []).append(r)
+    order = sorted(groups)
+    picked: list[dict] = []
+    while len(picked) < n and any(groups.values()):
+        for k in order:
+            if groups[k] and len(picked) < n:
+                picked.append(groups[k].pop(0))
+    return {
+        "schema": "edith.bringup.b6/v1",
+        "generated_from": "companion/tests/intent/fixtures/synthetic.jsonl",
+        "generator": "./edith glasses b6-prompts",
+        "count": len(picked), "t9_card": T9_CARD_COUNT,
+        "prompts": [{"n": i + 1, "id": r["id"], "text": r["text"], "expect": r["expect"]}
+                    for i, r in enumerate(picked)],
+    }
+
+
+def load_b6() -> dict:
+    return json.loads(B6_JSON.read_text())
+
+
+def cmd_b6_prompts(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="edith glasses b6-prompts")
+    ap.add_argument("--check", action="store_true", help="only check the committed file")
+    a = ap.parse_args(argv)
+    if a.check:
+        return 0 if _b6_problem() is None else 1
+    doc = build_b6_prompts()
+    B6_JSON.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+    print(f"b6-prompts: wrote {B6_JSON.relative_to(ROOT)} ({doc['count']} prompts)")
+    return 0
+
+
+def _b6_problem() -> str | None:
+    try:
+        doc = load_b6()
+    except (OSError, ValueError) as e:
+        return f"{B6_JSON.relative_to(ROOT)} unreadable ({e}); run ./edith glasses b6-prompts"
+    if doc.get("count") != B6_COUNT or len(doc.get("prompts", [])) != B6_COUNT:
+        return f"{B6_JSON.relative_to(ROOT)}: expected {B6_COUNT} prompts"
+    return None
 
 
 def cmd_registry(argv: list[str]) -> int:
@@ -178,6 +304,14 @@ def cmd_registry(argv: list[str]) -> int:
     for t in reg["tests"]:
         if not t["pass"] or not t["owners"]:
             problems.append(f"{t['id']}: missing pass criterion or owner")
+    if tuple(a["id"] for a in reg["additions"]) != ADDITION_IDS:
+        problems.append(f"additions {[a['id'] for a in reg['additions']]} != {list(ADDITION_IDS)}")
+    for ad in reg["additions"]:
+        if not ad["pass"] or not ad["owners"]:
+            problems.append(f"{ad['id']}: missing pass criterion or owner")
+    b6p = _b6_problem()
+    if b6p:
+        problems.append(b6p)
     if problems:
         print("registry: TESTS.md problems:\n  " + "\n  ".join(problems), file=sys.stderr)
         return 1
@@ -424,6 +558,14 @@ def _r(v):
     return None if v is None else round(v, 3)
 
 
+def _jitter(rtt_by_id: dict[int, float]) -> float | None:
+    """B3 jitter: mean |RTT(i) - RTT(prev)| over echoed frames in frame order (RFC 3550 style)."""
+    v = [rtt_by_id[k] for k in sorted(rtt_by_id)]
+    if len(v) < 2:
+        return None
+    return sum(abs(b - a) for a, b in zip(v, v[1:], strict=False)) / (len(v) - 1)
+
+
 def t13_stats(sent: dict[int, float], echoes: dict[int, tuple[float, float]], fps: int,
               send_span_s: float) -> dict:
     """T13 statistics (TESTS.md §T13 latency definition).
@@ -433,10 +575,12 @@ def t13_stats(sent: dict[int, float], echoes: dict[int, tuple[float, float]], fp
     = (RTT - decode)/2 + decode, i.e. half the network round trip plus the decode time.
     """
     rtt, dec, lat = [], [], []
+    by_id: dict[int, float] = {}
     for fid, (t_rx, d_ms) in echoes.items():
         if fid not in sent:
             continue
         r_ms = (t_rx - sent[fid]) * 1000
+        by_id[fid] = r_ms
         rtt.append(r_ms)
         dec.append(d_ms)
         lat.append(max(0.0, r_ms - d_ms) / 2 + d_ms)
@@ -448,6 +592,7 @@ def t13_stats(sent: dict[int, float], echoes: dict[int, tuple[float, float]], fp
         "sent": n_sent, "echoed": n_echo, "dropped": dropped, "drop_pct": _r(drop_pct),
         "fps_requested": fps, "achieved_fps": _r(n_sent / send_span_s) if send_span_s > 0 else None,
         "rtt_ms_p50": _r(_pct(rtt, 50)), "rtt_ms_p95": _r(_pct(rtt, 95)), "rtt_ms_max": _r(max(rtt) if rtt else None),
+        "rtt_jitter_ms": _r(_jitter(by_id)),
         "decode_ms_p50": _r(_pct(dec, 50)), "decode_ms_p95": _r(_pct(dec, 95)),
         "latency_ms_p50": _r(_pct(lat, 50)), "latency_ms_p95": _r(_pct(lat, 95)),
         "latency_definition": "(rtt - decode)/2 + decode, rtt on the peer clock only",
@@ -468,6 +613,11 @@ class Peer:
         self.token = token
         self.quiet = quiet
         self.frames: list[bytes] | None = None
+        # T12 simulated companion kill: refuse `test=t12` until this perf_counter time.
+        self.t12_refuse_until = 0.0
+        self.t12_back_at: float | None = None
+        self.t12_down_at: float | None = None
+        self.t12_sockets: set = set()
         run_dir.mkdir(parents=True, exist_ok=True)
         self.log_path = run_dir / "peer.log"
 
@@ -539,10 +689,23 @@ def make_app(peer: Peer):
         if not peer.authorized(request):
             return deny(request)
         test = request.query.get("test", "")
+        if test == "t12" and time.perf_counter() < peer.t12_refuse_until:
+            return web.json_response({"error": "t12 outage (simulated companion kill)"}, status=503)
         ws = web.WebSocketResponse(max_msg_size=8 << 20, heartbeat=None)
         await ws.prepare(request)
         peer.log(f"WS open test={test or '?'} from {request.remote}")
         await ws.send_json({"type": "hello", "test": test, "peer_version": 1, "run_dir": str(peer.run_dir)})
+        if test == "t12":
+            peer.t12_sockets.add(ws)
+            if peer.t12_back_at is not None:
+                now = time.perf_counter()
+                rec = {"type": "t12.reconnected", "reconnect_ms": round((now - peer.t12_back_at) * 1000, 1),
+                       "outage_ms": round((now - (peer.t12_down_at or now)) * 1000, 1),
+                       "refused_ms": round((peer.t12_back_at - (peer.t12_down_at or peer.t12_back_at)) * 1000, 1)}
+                peer.t12_back_at = peer.t12_down_at = None
+                peer.append_json("t12.jsonl", {**rec, "remote": request.remote})
+                peer.log(f"T12 reconnected after the outage: {rec['reconnect_ms']} ms after the peer came back")
+                await ws.send_json(rec)
         t9 = {"wav": None, "segment": None, "samples": 0, "sumsq": 0.0}
         t13 = {"sent": {}, "echoes": {}, "task": None}
 
@@ -556,7 +719,8 @@ def make_app(peer: Peer):
                    "rms_dbfs": round(20 * math.log10(rms), 2) if rms > 1e-6 else -120.0}
             t9["wav"] = None
             peer.append_json("t9.jsonl", {**rec, "rate": t9["rate"], "channels": t9["channels"],
-                                          "source": t9["source"]})
+                                          "source": t9["source"], "test": test,
+                                          **({"meta": t9["meta"]} if t9.get("meta") else {})})
             peer.log(f"T9 saved {rec['path']} ({n} samples, {rec['rms_dbfs']} dBFS)")
             return rec
 
@@ -619,7 +783,8 @@ def make_app(peer: Peer):
                     w.setframerate(int(m.get("rate", 16000)))
                     t9.update(wav=w, segment=seg, samples=0, sumsq=0.0, path=str(path.relative_to(ROOT))
                               if path.is_relative_to(ROOT) else str(path), rate=m.get("rate"),
-                              channels=m.get("channels"), source=m.get("source"))
+                              channels=m.get("channels"), source=m.get("source"),
+                              meta=m.get("meta") if isinstance(m.get("meta"), dict) else None)
                     peer.log(f"T9 start {seg} source={m.get('source')} rate={m.get('rate')} ch={m.get('channels')}")
                 elif typ == "t9.end":
                     rec = t9_close()
@@ -635,11 +800,27 @@ def make_app(peer: Peer):
                         t13["echoes"][fid] = (time.perf_counter(), float(m.get("recv_to_decoded_ms", 0.0)))
                 elif typ == "t11.ping":
                     await ws.send_json({"type": "t11.pong", "seq": m.get("seq")})
+                elif typ == "t12.ping":
+                    await ws.send_json({"type": "t12.pong", "seq": m.get("seq")})
+                elif typ == "t12.drop":
+                    down_s = max(0.5, min(60.0, float(m.get("down_s", 5))))
+                    now = time.perf_counter()
+                    peer.t12_down_at, peer.t12_refuse_until = now, now + down_s
+                    peer.t12_back_at = now + down_s
+                    peer.append_json("t12.jsonl", {"type": "t12.drop", "down_s": down_s, "soak_s": m.get("soak_s"),
+                                                   "pings": m.get("pings"), "remote": request.remote})
+                    peer.log(f"T12 drop: closing t12 links, refusing for {down_s} s")
+                    for other in list(peer.t12_sockets):
+                        await other.close(code=1001, message=b"simulated companion kill")
+                    break
+                elif typ == "t12.result":
+                    peer.append_json("t12.jsonl", {**m, "remote": request.remote})
                 elif typ == "bye":
                     break
                 else:
                     await ws.send_json({"type": "error", "error": f"unknown type {typ}"})
         finally:
+            peer.t12_sockets.discard(ws)
             t9_close()
             task = t13["task"]
             if task is not None and not task.done():
@@ -1000,6 +1181,142 @@ def cmd_dist(argv: list[str]) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------------------------
+# Offline voice scoring of the peer's WAVs (T9 card WER, B4, B6; B5 laptop RTF)
+
+
+def _tokens(text: str, profile: str) -> list[str]:
+    try:
+        from edith_companion.intent.normalize import normalize
+        return list(normalize(text, profile).tokens)  # type: ignore[arg-type]
+    except Exception:  # companion not installed, or the normalizer rejected the text
+        return re.findall(r"[a-z0-9]+", text.lower())
+
+
+def wer(ref: list[str], hyp: list[str]) -> float | None:
+    """Word error rate = Levenshtein(ref, hyp) / len(ref)."""
+    if not ref:
+        return None
+    prev = list(range(len(hyp) + 1))
+    for i, r in enumerate(ref, 1):
+        cur = [i] + [0] * len(hyp)
+        for j, h in enumerate(hyp, 1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (r != h))
+        prev = cur
+    return prev[-1] / len(ref)
+
+
+def _intent_summary(text: str):
+    try:
+        from edith_companion.intent import Gazetteer, ParseContext, interpret, summarize
+        ctx = ParseContext()
+        sc = INTENT_FIXTURES / "scenario_fixture.yaml"
+        if sc.is_file():
+            import yaml
+            ctx = ParseContext(gazetteer=Gazetteer.from_scenario(yaml.safe_load(sc.read_text())))
+        return summarize(interpret(text, "written", ctx))
+    except Exception as e:  # never abort scoring over one parse
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+def _intent_match(got: dict, want: dict) -> bool:
+    keys = ("result", "kind", "verb", "asset_ref")
+    return all(got.get(k) == want.get(k) for k in keys if k in want)
+
+
+def score_voice(run_dir: Path, transcribe) -> dict:
+    """Scores every WAV listed in `run_dir/t9.jsonl` whose meta carries `expect_text`.
+
+    `transcribe(path) -> text` is the ASR (Moonshine on the laptop, or a stub in tests). B6 rows
+    also get intent accuracy (`expect`); every row gets RTF (B5's laptop baseline).
+    """
+    rows = [json.loads(line) for line in (run_dir / "t9.jsonl").read_text().splitlines() if line.strip()]
+    out, groups = [], {}
+    for r in rows:
+        meta = r.get("meta") or {}
+        want = meta.get("expect_text")
+        if not want or not r.get("path"):
+            continue
+        wav_path = Path(r["path"])
+        wav_path = wav_path if wav_path.is_absolute() else ROOT / wav_path
+        if not wav_path.is_file():
+            wav_path = run_dir / Path(r["path"]).name
+        rec = {"segment": r["segment"], "set": meta.get("set", "t9"), "speaker": meta.get("speaker"),
+               "env": meta.get("env"), "path": str(r["path"]), "expect_text": want}
+        try:
+            with wave.open(str(wav_path), "rb") as w:
+                audio_s = w.getnframes() / float(w.getframerate() or 16000)
+            t0 = time.perf_counter()
+            hyp = transcribe(wav_path)
+            dt = time.perf_counter() - t0
+            rec.update(hyp=hyp, audio_s=round(audio_s, 3), asr_s=round(dt, 3),
+                       rtf=round(dt / audio_s, 4) if audio_s else None,
+                       wer=_r(wer(_tokens(want, "spoken"), _tokens(hyp, "written"))))
+            if meta.get("expect"):
+                got = _intent_summary(hyp)
+                rec["intent"] = got
+                rec["intent_ok"] = _intent_match(got, meta["expect"])
+        except Exception as e:
+            rec["error"] = f"{type(e).__name__}: {e}"
+        out.append(rec)
+        groups.setdefault(f"{rec['set']}/{rec['speaker'] or '-'}/{rec['env'] or '-'}", []).append(rec)
+
+    def agg(rs: list[dict]) -> dict:
+        ok = [x for x in rs if "error" not in x]
+        ws = [x["wer"] for x in ok if x.get("wer") is not None]
+        it = [x["intent_ok"] for x in ok if "intent_ok" in x]
+        rtf = [x["rtf"] for x in ok if x.get("rtf") is not None]
+        return {"n": len(rs), "errors": len(rs) - len(ok), "wer_mean": _r(sum(ws) / len(ws)) if ws else None,
+                "intent_acc": _r(sum(it) / len(it)) if it else None, "rtf_p50": _r(_pct(rtf, 50)),
+                "rtf_p95": _r(_pct(rtf, 95))}
+
+    return {"schema": "edith.bringup.voice_score/v1", "run_dir": str(run_dir), "rows": out,
+            "groups": {k: agg(v) for k, v in sorted(groups.items())}, "all": agg(out),
+            "thresholds": {"t9_quiet_wer_max": 0.10}}
+
+
+def _latest_run_with(name: str) -> Path | None:
+    base = ROOT / "runs" / "bringup"
+    runs = sorted((p.parent for p in base.glob(f"*/{name}")), key=lambda p: p.name)
+    return runs[-1] if runs else None
+
+
+def cmd_score_voice(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="edith glasses score-voice")
+    ap.add_argument("run_dir", type=Path, nargs="?", default=None,
+                    help="peer run dir (default: latest runs/bringup/<ts> with t9.jsonl)")
+    ap.add_argument("--engine", choices=["moonshine", "none"], default="moonshine",
+                    help="none: list what would be scored, without ASR")
+    a = ap.parse_args(argv)
+    run_dir = a.run_dir or _latest_run_with("t9.jsonl")
+    if run_dir is None or not (run_dir / "t9.jsonl").is_file():
+        print("score-voice: no t9.jsonl (run the selftest T9/B4/B6 against `selftest --serve` first)",
+              file=sys.stderr)
+        return 1
+    if a.engine == "none":
+        def transcribe(_p: Path) -> str:
+            return ""
+    else:
+        try:
+            from edith_companion.voice.asr import MoonshineEngine
+            eng = MoonshineEngine()
+        except Exception as e:
+            print(f"score-voice: Moonshine unavailable ({type(e).__name__}: {e}); "
+                  "or use --engine none to list what would be scored", file=sys.stderr)
+            return 1
+
+        def transcribe(path: Path) -> str:
+            with wave.open(str(path), "rb") as w:
+                return eng.transcribe(w.readframes(w.getnframes())).text
+    res = score_voice(run_dir, transcribe)
+    dst = run_dir / "voice_score.json"
+    dst.write_text(json.dumps(res, indent=2) + "\n")
+    for k, v in res["groups"].items():
+        print(f"  {k:32s} n={v['n']:3d} WER={v['wer_mean']} intent={v['intent_acc']} RTF p50={v['rtf_p50']}")
+    print(f"score-voice: wrote {dst}")
+    return 0
+
+
 def _bringup(argv: list[str]) -> int:
     return subprocess.call(["bash", str(ROOT / "tools" / "bringup.sh"), *argv], cwd=ROOT)
 
@@ -1027,7 +1344,8 @@ def cmd_pull(argv: list[str]) -> int:
 COMMANDS = {
     "selftest": cmd_selftest, "build": cmd_build, "test": cmd_test, "golden": cmd_golden,
     "dist": cmd_dist, "install": cmd_install, "pull": cmd_pull, "check-apk": cmd_check_apk,
-    "registry": cmd_registry, "validate": cmd_validate,
+    "registry": cmd_registry, "validate": cmd_validate, "b6-prompts": cmd_b6_prompts,
+    "score-voice": cmd_score_voice,
 }
 
 

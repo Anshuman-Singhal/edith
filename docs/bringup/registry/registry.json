@@ -1,7 +1,7 @@
 {
   "schema": "edith.bringup.registry/v1",
   "generated_from": "docs/bringup/TESTS.md",
-  "tests_md_sha256": "fe63f3a3af5b2c8996dfeac17da0e6e804e7012162eb6f7b5883647d5d0f20d3",
+  "tests_md_sha256": "c3c09fabb880dd9f229ce8e5367809819b9d8adcfe2744b5902c22f42a04607b",
   "generator": "./edith glasses registry",
   "count": 19,
   "tests": [
@@ -18,6 +18,7 @@
       "runner": "host",
       "procedure": "`getprop` release/sdk/model/board/fingerprint; `dumpsys sensorservice`",
       "pass": "Recorded; API 31–32 confirmed or flagged",
+      "checks": [],
       "implemented": true
     },
     {
@@ -31,6 +32,7 @@
       "runner": "host",
       "procedure": "Settings → General → swipe left ×10 on About Device; enable App Lab; `adb devices`",
       "pass": "Device listed",
+      "checks": [],
       "implemented": true
     },
     {
@@ -44,6 +46,7 @@
       "runner": "host",
       "procedure": "`adb tcpip 5555`, then `adb connect ip:5555`, then `install -r`",
       "pass": "Works, or USB-only noted",
+      "checks": [],
       "implemented": true
     },
     {
@@ -57,6 +60,7 @@
       "runner": "host",
       "procedure": "Install the vendor sample + ours. On `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (debug key from another machine), `bringup.sh` uninstalls, reinstalls and re-provisions (C106)",
       "pass": "Both in the launcher; no crash in 5 min",
+      "checks": [],
       "implemented": true
     },
     {
@@ -70,6 +74,7 @@
       "runner": "host",
       "procedure": "`scrcpy --display 0`; if black, set multi-pass",
       "pass": "Mirror usable for demos",
+      "checks": [],
       "implemented": true
     },
     {
@@ -85,6 +90,11 @@
       "runner": "apk",
       "procedure": "`wm size`; L/R test pattern with grid and safe-area box; right-eye offset ±10 px; **circle-aspect check**; L-only and R-only glyphs",
       "pass": "Size recorded; one fused image, no double vision; circle not squashed (else the stereo mode is wrong); corners visible; ≤5% janky frames at 30 fps (`gfxinfo`)",
+      "checks": [
+        "Circle-aspect: the fused circle is round (a squashed circle means the stereo mode is wrong); operator answer `circle_round` = **yes**",
+        "L-only glyph only in the left eye, R-only only in the right; all 4 corner marks visible; right-eye offset recorded (**±10 px** max)",
+        "Janky frames **≤5%** at 30 fps (APK FrameMetrics and `bringup.sh` `gfxinfo`)"
+      ],
       "implemented": true
     },
     {
@@ -100,6 +110,9 @@
       "runner": "apk",
       "procedure": "Log raw events + `TempleAction`, 20 trials per gesture; record the system \"natural mode\" slide direction",
       "pass": "≥19/20 each; keycodes and slide direction recorded",
+      "checks": [
+        "Each gesture **≥19/20**; keycodes and the \"natural mode\" slide direction recorded (`t6_raw.jsonl`)"
+      ],
       "implemented": true
     },
     {
@@ -115,6 +128,11 @@
       "runner": "apk",
       "procedure": "Hold right temple 1 s, left temple 1 s, two-finger hold; 5 min of normal wear and frame adjusting; log the raw event sequence of a triple-tap",
       "pass": "Our app gets DOWN/UP (or choose toggle); **DOWN → first captured audio frame ≤100 ms**; **0** confirm-class false triggers",
+      "checks": [
+        "Raw triple-tap event sequence logged: **3** triple-taps in `t7_raw.jsonl` (step `triple_tap`)",
+        "DOWN → first captured audio frame p95 **≤100 ms** (cold path; TESTS.md definition)",
+        "**0** confirm-class false triggers in 5 min of normal wear"
+      ],
       "implemented": true
     },
     {
@@ -128,7 +146,10 @@
       "runner": "apk",
       "procedure": "List sensors; N/E/S/W vs. a phone compass after figure-8 calibration; 5 min still",
       "pass": "Error ≤15°; drift ≤5°/5 min (target)",
-      "implemented": false
+      "checks": [
+        "N/E/S/W error **≤15°** each vs. a phone compass after figure-8; drift **≤5°** in 5 min still"
+      ],
+      "implemented": true
     },
     {
       "id": "T9",
@@ -143,6 +164,9 @@
       "runner": "apk",
       "procedure": "10 s in each RayNeo mode and each stock source; bystander at 1 m; 20 commands. PCM streams to `selftest --serve`, which writes WAVs to `runs/bringup/<ts>/` for offline ASR scoring",
       "pass": "Rate and channels as requested; wearer ≥10 dB above bystander; quiet WER ≤10% (offline)",
+      "checks": [
+        "Rate and channels as requested; wearer − bystander **≥10 dB**; quiet WER **≤10%** (offline, `./edith glasses score-voice`)"
+      ],
       "implemented": true
     },
     {
@@ -156,7 +180,10 @@
       "runner": "apk",
       "procedure": "Enumerate IDs/sizes/fps; preview 640×480 and 1280×720 for 5 min",
       "pass": "≥10 fps sustained at 720p; no session errors",
-      "implemented": false
+      "checks": [
+        "720p: every 10 s window **≥10 fps** for 5 min; **0** camera session errors; 640×480 recorded"
+      ],
+      "implemented": true
     },
     {
       "id": "T11",
@@ -169,6 +196,9 @@
       "runner": "apk",
       "procedure": "TCP up/down against `selftest --serve`; 2.4 vs. 5 GHz; router and hotspot",
       "pass": "≥10 Mbit/s each way; RTT p95 <30 ms (router)",
+      "checks": [
+        "Down and up **≥10 Mbit/s**; RTT p95 **<30 ms** (router); band and router/hotspot written down"
+      ],
       "implemented": true
     },
     {
@@ -180,9 +210,12 @@
         "Arjun"
       ],
       "runner": "apk",
-      "procedure": "Full app: 30 min, then kill the companion",
+      "procedure": "Selftest: 30 min WS soak to `selftest --serve` (1 Hz pings), then the peer drops the link and refuses it for 5 s (a simulated companion kill). Full app: 30 min with `./edith up`, then kill the companion",
       "pass": "Reconnect <3 s; HUD shows staleness",
-      "implemented": false
+      "checks": [
+        "Reconnect after the peer returns **<3 s** (peer-measured); STALE shown during the outage = **yes**"
+      ],
+      "implemented": true
     },
     {
       "id": "T13",
@@ -197,6 +230,9 @@
       "runner": "apk",
       "procedure": "`selftest --serve` sends 320×240 JPEG at 15 fps with `frame_id`; the glasses echo `{frame_id, recv→decoded ms}`. Latency is RTT-based, so no clocks are compared. List H.264 codecs",
       "pass": "Latency p95 ≤150 ms, drops <2%, decode p95 <10 ms",
+      "checks": [
+        "Latency p95 **≤150 ms**; drops **<2%**; decode p95 **<10 ms**; H.264 decoders listed"
+      ],
       "implemented": true
     },
     {
@@ -212,6 +248,9 @@
       "runner": "apk",
       "procedure": "100→20% at full load (HUD + mic + inset + camera at 10 fps) and HUD-only; log every 10 s; also try while charging",
       "pass": "Full load ≥30 min, HUD-only ≥60 min (targets); `CURRENT_NOW` readable",
+      "checks": [
+        "Full load **≥30 min**, HUD-only **≥60 min** (100→20%, targets); `CURRENT_NOW` readable"
+      ],
       "implemented": true
     },
     {
@@ -225,7 +264,10 @@
       "runner": "apk",
       "procedure": "Same runs plus thermal status, headroom, IR temperature",
       "pass": "No `MODERATE` within 20 min of HUD + audio; camera onset time recorded",
-      "implemented": false
+      "checks": [
+        "No `MODERATE` within **20 min** of HUD + audio; camera thermal onset time recorded; IR temperature of the temple written down"
+      ],
+      "implemented": true
     },
     {
       "id": "T16",
@@ -238,7 +280,10 @@
       "runner": "apk",
       "procedure": "In sun: brightness 50–200, fonts 16–32, swatches `fg` / `friend` / `#FFD400` / `#FF3030`; 3 viewers",
       "pass": "Banner read in <1 s by 3/3; no reboot",
-      "implemented": false
+      "checks": [
+        "Swatches `fg` `#E8FFE8` / `friend` `#33DDFF` / `#FFD400` / `#FF3030` at brightness 50–200 and fonts 16–32 px; banner read in **<1 s** by **3/3** viewers; no reboot"
+      ],
+      "implemented": true
     },
     {
       "id": "T17",
@@ -251,7 +296,10 @@
       "runner": "apk",
       "procedure": "Remove, replace, idle 10 min",
       "pass": "Behaviour documented; clean resume",
-      "implemented": false
+      "checks": [
+        "Remove / replace / idle 10 min: lifecycle and screen events logged; clean resume (**no** crash, **no** ANR, peer link back)"
+      ],
+      "implemented": true
     },
     {
       "id": "T18",
@@ -263,9 +311,107 @@
         "Anshuman"
       ],
       "runner": "apk",
-      "procedure": "`benchmark_model` CPU/GPU/NNAPI/QNN on YOLOX-Nano fp32/fp16/int8; record `CURRENT_NOW` sign, units and update period",
+      "procedure": "`benchmark_model` CPU/GPU/NNAPI/QNN on YOLOX-Nano fp32/fp16/int8 (`bringup.sh --tier all`, once the model is fetched); in the APK: camera → frame timing, a synthetic CPU reference workload with the energy harness, and `CURRENT_NOW` sign, units and update period",
       "pass": "p50/p95 ms, mJ/inference, thermal status, `CURRENT_NOW` semantics recorded",
-      "implemented": false
+      "checks": [
+        "`CURRENT_NOW` sign (discharging), units (µA vs. mA) and update period (ms) recorded; p50/p95 ms and mJ/inference per workload; thermal status before/after"
+      ],
+      "implemented": true
+    }
+  ],
+  "additions": [
+    {
+      "id": "B1",
+      "name": "Input log",
+      "owners": [
+        "Om",
+        "Arjun"
+      ],
+      "procedure": "Log every temple, ring and BT event raw: T6, T7 and BT write `t6_raw.jsonl`, `t7_raw.jsonl`, `bt_raw.jsonl`",
+      "pass": "Every gesture class and key seen has its raw sequence logged",
+      "runs_in": "selftest APK (T6, T7, BT)"
+    },
+    {
+      "id": "B2",
+      "name": "Mic modes",
+      "owners": [
+        "Om"
+      ],
+      "procedure": "T9: 10 s in each RayNeo mode and stock source; compare `VOICE_RECOGNITION` with `UNPROCESSED` for hidden NS/AGC",
+      "pass": "Rate/channels, wearer − bystander and level per source recorded; NS/AGC noted",
+      "runs_in": "selftest APK (T9) + peer WAVs"
+    },
+    {
+      "id": "B3",
+      "name": "Frame round trip",
+      "owners": [
+        "Om",
+        "Arjun"
+      ],
+      "procedure": "T13: RTT p50/p95 and jitter to the peer",
+      "pass": "RTT and jitter recorded (T13 thresholds apply)",
+      "runs_in": "selftest APK (T13)"
+    },
+    {
+      "id": "B4",
+      "name": "TTS and speaker bleed",
+      "owners": [
+        "Om"
+      ],
+      "procedure": "List `TextToSpeech` engines; speak a read-back phrase while recording `VOICE_RECOGNITION`, then the same time in silence; both WAVs go to the peer",
+      "pass": "Engines listed; bleed (dB over silence) recorded",
+      "runs_in": "selftest APK (B4)"
+    },
+    {
+      "id": "B5",
+      "name": "On-glasses ASR RTF",
+      "owners": [
+        "Om",
+        "Anshuman"
+      ],
+      "procedure": "sherpa-onnx Moonshine-Tiny / zipformer RTF and battery drain on the glasses",
+      "pass": "APK: SKIPPED until an on-device ASR runtime ships (P1); laptop RTF over the B6 WAVs recorded by `./edith glasses score-voice`",
+      "runs_in": "laptop (score-voice)"
+    },
+    {
+      "id": "B6",
+      "name": "Real command set",
+      "owners": [
+        "Om"
+      ],
+      "procedure": "Each consenting team member reads 100 grammar commands, one prompt at a time (TAP = next, 2×TAP = redo), indoors and outdoors in wind; one WAV per command plus its expected text streams to the peer",
+      "pass": "≥100 WAVs per speaker and environment with consent recorded; WER and intent accuracy from `./edith glasses score-voice`",
+      "runs_in": "selftest APK (B6) + laptop"
+    },
+    {
+      "id": "BT",
+      "name": "BT HID PTT key",
+      "owners": [
+        "Arjun"
+      ],
+      "procedure": "Pair the BT HID button; hold it 1 s, 5 times; log KeyEvents (keycode, device, DOWN/UP, repeats) and DOWN → first audio frame",
+      "pass": "**5/5** DOWN+UP delivered; keycode recorded; DOWN → first audio frame p95 **≤100 ms**",
+      "runs_in": "selftest APK (BT)"
+    },
+    {
+      "id": "LUM",
+      "name": "HUD luminance",
+      "owners": [
+        "Alisha"
+      ],
+      "procedure": "Patterns `fg`, night `#33FF66`, white and a HUD-like frame at brightness 1/50/100/200/255; read a luminance meter at the eyebox; the wearer marks the minimum readable level",
+      "pass": "Min/max luminance (cd/m²) recorded per pattern; night <5 cd/m² (target)",
+      "runs_in": "selftest APK (LUM) + meter"
+    },
+    {
+      "id": "LEAK",
+      "name": "Forward light leakage",
+      "owners": [
+        "Alisha"
+      ],
+      "procedure": "Dark room; the wearer shows night, HUD-like and full-white patterns at max brightness; an observer 1, 5 and 10 m in front answers visible yes/no; one photo at fixed exposure per step",
+      "pass": "Visibility per pattern × distance recorded; night pattern not visible at 10 m (target)",
+      "runs_in": "selftest APK (LEAK)"
     }
   ]
 }

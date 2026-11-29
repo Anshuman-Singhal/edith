@@ -5,31 +5,46 @@ Edit tests there and regenerate. How to install and run everything: [INSTALL.md]
 
 Fill in one copy per session (print it or copy it into your notes). `g0` = needed for
 session 1 (the Dec 10 G0 gate). "Runs in" says where the test lives: `bringup.sh` on the
-laptop, or the selftest APK on the glasses.
+laptop, or the selftest APK on the glasses. The threshold column is the pass criterion;
+each test's section lists its checks with the thresholds in bold.
 
 Session: ________  Date: ________  Glasses serial: ________  APK SHA256 checked: [ ]
 
-| # | Tier | Owner | Test | Runs in | Done |
+| # | Tier | Owner | Test | Threshold (pass) | Runs in | Done |
+|---|---|---|---|---|---|---|
+| T0 | g0 | Arjun | Identity | Recorded; API 31–32 confirmed or flagged | bringup.sh | [ ] |
+| T1 | all | Arjun | ADB (USB) | Device listed | bringup.sh | [ ] |
+| T2 | all | Arjun | ADB (Wi-Fi) | Works, or USB-only noted | bringup.sh | [ ] |
+| T3 | all | Arjun | Install | Both in the launcher; no crash in 5 min | bringup.sh | [ ] |
+| T4 | all | Arjun | Screen mirror | Mirror usable for demos | bringup.sh | [ ] |
+| T5 | g0 | Alisha | Binocular | Size recorded; one fused image, no double vision; circle not squashed (else the stereo mode is wrong); corners visible; ≤5% janky frames at 30 fps (`gfxinfo`) | selftest APK | [ ] |
+| T6 | g0 | Arjun | Touch | ≥19/20 each; keycodes and slide direction recorded | selftest APK | [ ] |
+| T7 | g0 | Arjun | PTT | Our app gets DOWN/UP (or choose toggle); **DOWN → first captured audio frame ≤100 ms**; **0** confirm-class false triggers | selftest APK | [ ] |
+| T8 | all | Arjun | Heading | Error ≤15°; drift ≤5°/5 min (target) | selftest APK | [ ] |
+| T9 | g0 | Om | Mic | Rate and channels as requested; wearer ≥10 dB above bystander; quiet WER ≤10% (offline) | selftest APK | [ ] |
+| T10 | all | Arjun | Camera | ≥10 fps sustained at 720p; no session errors | selftest APK | [ ] |
+| T11 | all | Arjun | Wi-Fi | ≥10 Mbit/s each way; RTT p95 <30 ms (router) | selftest APK | [ ] |
+| T12 | all | Arjun | WS soak | Reconnect <3 s; HUD shows staleness | selftest APK | [ ] |
+| T13 | g0 | Arjun | Inset | Latency p95 ≤150 ms, drops <2%, decode p95 <10 ms | selftest APK | [ ] |
+| T14 | g0 | Arjun | Battery | Full load ≥30 min, HUD-only ≥60 min (targets); `CURRENT_NOW` readable | selftest APK | [ ] |
+| T15 | all | Arjun | Thermals | No `MODERATE` within 20 min of HUD + audio; camera onset time recorded | selftest APK | [ ] |
+| T16 | all | Alisha | Daylight | Banner read in <1 s by 3/3; no reboot | selftest APK | [ ] |
+| T17 | all | Arjun | Wear/sleep | Behaviour documented; clean resume | selftest APK | [ ] |
+| T18 | all | Arjun, Anshuman | Inference | p50/p95 ms, mJ/inference, thermal status, `CURRENT_NOW` semantics recorded | selftest APK + bringup.sh | [ ] |
+
+Additions (voice B1–B6, BT key, HUD luminance and leakage):
+
+| ID | Owner | Item | Threshold (pass) | Runs in | Done |
 |---|---|---|---|---|---|
-| T0 | g0 | Arjun | Identity | bringup.sh | [ ] |
-| T1 | all | Arjun | ADB (USB) | bringup.sh | [ ] |
-| T2 | all | Arjun | ADB (Wi-Fi) | bringup.sh | [ ] |
-| T3 | all | Arjun | Install | bringup.sh | [ ] |
-| T4 | all | Arjun | Screen mirror | bringup.sh | [ ] |
-| T5 | g0 | Alisha | Binocular | selftest APK | [ ] |
-| T6 | g0 | Arjun | Touch | selftest APK | [ ] |
-| T7 | g0 | Arjun | PTT | selftest APK | [ ] |
-| T8 | all | Arjun | Heading | selftest APK (manual until D13b) | [ ] |
-| T9 | g0 | Om | Mic | selftest APK | [ ] |
-| T10 | all | Arjun | Camera | selftest APK (manual until D13b) | [ ] |
-| T11 | all | Arjun | Wi-Fi | selftest APK | [ ] |
-| T12 | all | Arjun | WS soak | selftest APK (manual until D13b) | [ ] |
-| T13 | g0 | Arjun | Inset | selftest APK | [ ] |
-| T14 | g0 | Arjun | Battery | selftest APK | [ ] |
-| T15 | all | Arjun | Thermals | selftest APK (manual until D13b) | [ ] |
-| T16 | all | Alisha | Daylight | selftest APK (manual until D13b) | [ ] |
-| T17 | all | Arjun | Wear/sleep | selftest APK (manual until D13b) | [ ] |
-| T18 | all | Arjun, Anshuman | Inference | selftest APK (manual until D13b) | [ ] |
+| B1 | Om, Arjun | Input log | Every gesture class and key seen has its raw sequence logged | selftest APK (T6, T7, BT) | [ ] |
+| B2 | Om | Mic modes | Rate/channels, wearer − bystander and level per source recorded; NS/AGC noted | selftest APK (T9) + peer WAVs | [ ] |
+| B3 | Om, Arjun | Frame round trip | RTT and jitter recorded (T13 thresholds apply) | selftest APK (T13) | [ ] |
+| B4 | Om | TTS and speaker bleed | Engines listed; bleed (dB over silence) recorded | selftest APK (B4) | [ ] |
+| B5 | Om, Anshuman | On-glasses ASR RTF | APK: SKIPPED until an on-device ASR runtime ships (P1); laptop RTF over the B6 WAVs recorded by `./edith glasses score-voice` | laptop (score-voice) | [ ] |
+| B6 | Om | Real command set | ≥100 WAVs per speaker and environment with consent recorded; WER and intent accuracy from `./edith glasses score-voice` | selftest APK (B6) + laptop | [ ] |
+| BT | Arjun | BT HID PTT key | **5/5** DOWN+UP delivered; keycode recorded; DOWN → first audio frame p95 **≤100 ms** | selftest APK (BT) | [ ] |
+| LUM | Alisha | HUD luminance | Min/max luminance (cd/m²) recorded per pattern; night <5 cd/m² (target) | selftest APK (LUM) + meter | [ ] |
+| LEAK | Alisha | Forward light leakage | Visibility per pattern × distance recorded; night pattern not visible at 10 m (target) | selftest APK (LEAK) | [ ] |
 
 ## T0 — Identity `g0`
 
@@ -82,6 +97,9 @@ Owner: **Alisha** · Runs in: selftest APK (glasses)
 
 - [ ] **Procedure:** `wm size`; L/R test pattern with grid and safe-area box; right-eye offset ±10 px; **circle-aspect check**; L-only and R-only glyphs
 - [ ] **Pass:** Size recorded; one fused image, no double vision; circle not squashed (else the stereo mode is wrong); corners visible; ≤5% janky frames at 30 fps (`gfxinfo`)
+- [ ] Check: Circle-aspect: the fused circle is round (a squashed circle means the stereo mode is wrong); operator answer `circle_round` = **yes**
+- [ ] Check: L-only glyph only in the left eye, R-only only in the right; all 4 corner marks visible; right-eye offset recorded (**±10 px** max)
+- [ ] Check: Janky frames **≤5%** at 30 fps (APK FrameMetrics and `bringup.sh` `gfxinfo`)
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
@@ -91,6 +109,7 @@ Owner: **Arjun** · Runs in: selftest APK (glasses)
 
 - [ ] **Procedure:** Log raw events + `TempleAction`, 20 trials per gesture; record the system "natural mode" slide direction
 - [ ] **Pass:** ≥19/20 each; keycodes and slide direction recorded
+- [ ] Check: Each gesture **≥19/20**; keycodes and the "natural mode" slide direction recorded (`t6_raw.jsonl`)
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
@@ -100,15 +119,19 @@ Owner: **Arjun** · Runs in: selftest APK (glasses)
 
 - [ ] **Procedure:** Hold right temple 1 s, left temple 1 s, two-finger hold; 5 min of normal wear and frame adjusting; log the raw event sequence of a triple-tap
 - [ ] **Pass:** Our app gets DOWN/UP (or choose toggle); **DOWN → first captured audio frame ≤100 ms**; **0** confirm-class false triggers
+- [ ] Check: Raw triple-tap event sequence logged: **3** triple-taps in `t7_raw.jsonl` (step `triple_tap`)
+- [ ] Check: DOWN → first captured audio frame p95 **≤100 ms** (cold path; TESTS.md definition)
+- [ ] Check: **0** confirm-class false triggers in 5 min of normal wear
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
 ## T8 — Heading
 
-Owner: **Arjun** · Runs in: selftest APK (glasses) — not automated yet (D13b); do it by hand and write the numbers down
+Owner: **Arjun** · Runs in: selftest APK (glasses)
 
 - [ ] **Procedure:** List sensors; N/E/S/W vs. a phone compass after figure-8 calibration; 5 min still
 - [ ] **Pass:** Error ≤15°; drift ≤5°/5 min (target)
+- [ ] Check: N/E/S/W error **≤15°** each vs. a phone compass after figure-8; drift **≤5°** in 5 min still
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
@@ -118,15 +141,17 @@ Owner: **Om** · Runs in: selftest APK (glasses)
 
 - [ ] **Procedure:** 10 s in each RayNeo mode and each stock source; bystander at 1 m; 20 commands. PCM streams to `selftest --serve`, which writes WAVs to `runs/bringup/<ts>/` for offline ASR scoring
 - [ ] **Pass:** Rate and channels as requested; wearer ≥10 dB above bystander; quiet WER ≤10% (offline)
+- [ ] Check: Rate and channels as requested; wearer − bystander **≥10 dB**; quiet WER **≤10%** (offline, `./edith glasses score-voice`)
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
 ## T10 — Camera
 
-Owner: **Arjun** · Runs in: selftest APK (glasses) — not automated yet (D13b); do it by hand and write the numbers down
+Owner: **Arjun** · Runs in: selftest APK (glasses)
 
 - [ ] **Procedure:** Enumerate IDs/sizes/fps; preview 640×480 and 1280×720 for 5 min
 - [ ] **Pass:** ≥10 fps sustained at 720p; no session errors
+- [ ] Check: 720p: every 10 s window **≥10 fps** for 5 min; **0** camera session errors; 640×480 recorded
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
@@ -136,15 +161,17 @@ Owner: **Arjun** · Runs in: selftest APK (glasses)
 
 - [ ] **Procedure:** TCP up/down against `selftest --serve`; 2.4 vs. 5 GHz; router and hotspot
 - [ ] **Pass:** ≥10 Mbit/s each way; RTT p95 <30 ms (router)
+- [ ] Check: Down and up **≥10 Mbit/s**; RTT p95 **<30 ms** (router); band and router/hotspot written down
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
 ## T12 — WS soak
 
-Owner: **Arjun** · Runs in: selftest APK (glasses) — not automated yet (D13b); do it by hand and write the numbers down
+Owner: **Arjun** · Runs in: selftest APK (glasses)
 
-- [ ] **Procedure:** Full app: 30 min, then kill the companion
+- [ ] **Procedure:** Selftest: 30 min WS soak to `selftest --serve` (1 Hz pings), then the peer drops the link and refuses it for 5 s (a simulated companion kill). Full app: 30 min with `./edith up`, then kill the companion
 - [ ] **Pass:** Reconnect <3 s; HUD shows staleness
+- [ ] Check: Reconnect after the peer returns **<3 s** (peer-measured); STALE shown during the outage = **yes**
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
@@ -154,6 +181,7 @@ Owner: **Arjun** · Runs in: selftest APK (glasses)
 
 - [ ] **Procedure:** `selftest --serve` sends 320×240 JPEG at 15 fps with `frame_id`; the glasses echo `{frame_id, recv→decoded ms}`. Latency is RTT-based, so no clocks are compared. List H.264 codecs
 - [ ] **Pass:** Latency p95 ≤150 ms, drops <2%, decode p95 <10 ms
+- [ ] Check: Latency p95 **≤150 ms**; drops **<2%**; decode p95 **<10 ms**; H.264 decoders listed
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
@@ -163,41 +191,153 @@ Owner: **Arjun** · Runs in: selftest APK (glasses)
 
 - [ ] **Procedure:** 100→20% at full load (HUD + mic + inset + camera at 10 fps) and HUD-only; log every 10 s; also try while charging
 - [ ] **Pass:** Full load ≥30 min, HUD-only ≥60 min (targets); `CURRENT_NOW` readable
+- [ ] Check: Full load **≥30 min**, HUD-only **≥60 min** (100→20%, targets); `CURRENT_NOW` readable
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
 ## T15 — Thermals
 
-Owner: **Arjun** · Runs in: selftest APK (glasses) — not automated yet (D13b); do it by hand and write the numbers down
+Owner: **Arjun** · Runs in: selftest APK (glasses)
 
 - [ ] **Procedure:** Same runs plus thermal status, headroom, IR temperature
 - [ ] **Pass:** No `MODERATE` within 20 min of HUD + audio; camera onset time recorded
+- [ ] Check: No `MODERATE` within **20 min** of HUD + audio; camera thermal onset time recorded; IR temperature of the temple written down
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
 ## T16 — Daylight
 
-Owner: **Alisha** · Runs in: selftest APK (glasses) — not automated yet (D13b); do it by hand and write the numbers down
+Owner: **Alisha** · Runs in: selftest APK (glasses)
 
 - [ ] **Procedure:** In sun: brightness 50–200, fonts 16–32, swatches `fg` / `friend` / `#FFD400` / `#FF3030`; 3 viewers
 - [ ] **Pass:** Banner read in <1 s by 3/3; no reboot
+- [ ] Check: Swatches `fg` `#E8FFE8` / `friend` `#33DDFF` / `#FFD400` / `#FF3030` at brightness 50–200 and fonts 16–32 px; banner read in **<1 s** by **3/3** viewers; no reboot
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
 ## T17 — Wear/sleep
 
-Owner: **Arjun** · Runs in: selftest APK (glasses) — not automated yet (D13b); do it by hand and write the numbers down
+Owner: **Arjun** · Runs in: selftest APK (glasses)
 
 - [ ] **Procedure:** Remove, replace, idle 10 min
 - [ ] **Pass:** Behaviour documented; clean resume
+- [ ] Check: Remove / replace / idle 10 min: lifecycle and screen events logged; clean resume (**no** crash, **no** ANR, peer link back)
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________
 
 ## T18 — Inference
 
-Owner: **Arjun, Anshuman** · Runs in: selftest APK (glasses) — not automated yet (D13b); do it by hand and write the numbers down
+Owner: **Arjun, Anshuman** · Runs in: selftest APK (glasses)
 
-- [ ] **Procedure:** `benchmark_model` CPU/GPU/NNAPI/QNN on YOLOX-Nano fp32/fp16/int8; record `CURRENT_NOW` sign, units and update period
+- [ ] **Procedure:** `benchmark_model` CPU/GPU/NNAPI/QNN on YOLOX-Nano fp32/fp16/int8 (`bringup.sh --tier all`, once the model is fetched); in the APK: camera → frame timing, a synthetic CPU reference workload with the energy harness, and `CURRENT_NOW` sign, units and update period
 - [ ] **Pass:** p50/p95 ms, mJ/inference, thermal status, `CURRENT_NOW` semantics recorded
+- [ ] Check: `CURRENT_NOW` sign (discharging), units (µA vs. mA) and update period (ms) recorded; p50/p95 ms and mJ/inference per workload; thermal status before/after
+- Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
+- Notes: ____________________________________________________________
+
+## T9 command card (print it; the wearer reads these in order)
+
+Generated from `registry/b6_commands.json` (the first 20 B6 prompts). The APK sends this text
+with the `commands` segment, so `./edith glasses score-voice` can compute the quiet WER.
+
+1. drone four follow me
+2. drone one move to five zero zero north of checkpoint three
+3. drone two land
+4. drone one observe grid sixteen tango charlie kilo nine two one one five three eight six one two
+5. drone two orbit my position
+6. drone four return home
+7. drone four scan grid four three four seven eight zero eight three altitude eight zero
+8. drone four launch
+9. brighter
+10. day mode
+11. declutter
+12. dimmer
+13. hide feed
+14. map one k
+15. map two k
+16. map two fifty
+17. map five hundred
+18. night mode
+19. show drone one
+20. drone one status
+
+## B1 — Input log (addition)
+
+Owner: **Om, Arjun** · Runs in: selftest APK (T6, T7, BT)
+
+- [ ] **Procedure:** Log every temple, ring and BT event raw: T6, T7 and BT write `t6_raw.jsonl`, `t7_raw.jsonl`, `bt_raw.jsonl`
+- [ ] **Pass:** Every gesture class and key seen has its raw sequence logged
+- Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
+- Notes: ____________________________________________________________
+
+## B2 — Mic modes (addition)
+
+Owner: **Om** · Runs in: selftest APK (T9) + peer WAVs
+
+- [ ] **Procedure:** T9: 10 s in each RayNeo mode and stock source; compare `VOICE_RECOGNITION` with `UNPROCESSED` for hidden NS/AGC
+- [ ] **Pass:** Rate/channels, wearer − bystander and level per source recorded; NS/AGC noted
+- Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
+- Notes: ____________________________________________________________
+
+## B3 — Frame round trip (addition)
+
+Owner: **Om, Arjun** · Runs in: selftest APK (T13)
+
+- [ ] **Procedure:** T13: RTT p50/p95 and jitter to the peer
+- [ ] **Pass:** RTT and jitter recorded (T13 thresholds apply)
+- Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
+- Notes: ____________________________________________________________
+
+## B4 — TTS and speaker bleed (addition)
+
+Owner: **Om** · Runs in: selftest APK (B4)
+
+- [ ] **Procedure:** List `TextToSpeech` engines; speak a read-back phrase while recording `VOICE_RECOGNITION`, then the same time in silence; both WAVs go to the peer
+- [ ] **Pass:** Engines listed; bleed (dB over silence) recorded
+- Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
+- Notes: ____________________________________________________________
+
+## B5 — On-glasses ASR RTF (addition)
+
+Owner: **Om, Anshuman** · Runs in: laptop (score-voice)
+
+- [ ] **Procedure:** sherpa-onnx Moonshine-Tiny / zipformer RTF and battery drain on the glasses
+- [ ] **Pass:** APK: SKIPPED until an on-device ASR runtime ships (P1); laptop RTF over the B6 WAVs recorded by `./edith glasses score-voice`
+- Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
+- Notes: ____________________________________________________________
+
+## B6 — Real command set (addition)
+
+Owner: **Om** · Runs in: selftest APK (B6) + laptop
+
+- [ ] **Procedure:** Each consenting team member reads 100 grammar commands, one prompt at a time (TAP = next, 2×TAP = redo), indoors and outdoors in wind; one WAV per command plus its expected text streams to the peer
+- [ ] **Pass:** ≥100 WAVs per speaker and environment with consent recorded; WER and intent accuracy from `./edith glasses score-voice`
+- Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
+- Notes: ____________________________________________________________
+
+## BT — BT HID PTT key (addition)
+
+Owner: **Arjun** · Runs in: selftest APK (BT)
+
+- [ ] **Procedure:** Pair the BT HID button; hold it 1 s, 5 times; log KeyEvents (keycode, device, DOWN/UP, repeats) and DOWN → first audio frame
+- [ ] **Pass:** **5/5** DOWN+UP delivered; keycode recorded; DOWN → first audio frame p95 **≤100 ms**
+- Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
+- Notes: ____________________________________________________________
+
+## LUM — HUD luminance (addition)
+
+Owner: **Alisha** · Runs in: selftest APK (LUM) + meter
+
+- [ ] **Procedure:** Patterns `fg`, night `#33FF66`, white and a HUD-like frame at brightness 1/50/100/200/255; read a luminance meter at the eyebox; the wearer marks the minimum readable level
+- [ ] **Pass:** Min/max luminance (cd/m²) recorded per pattern; night <5 cd/m² (target)
+- Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
+- Notes: ____________________________________________________________
+
+## LEAK — Forward light leakage (addition)
+
+Owner: **Alisha** · Runs in: selftest APK (LEAK)
+
+- [ ] **Procedure:** Dark room; the wearer shows night, HUD-like and full-white patterns at max brightness; an observer 1, 5 and 10 m in front answers visible yes/no; one photo at fixed exposure per step
+- [ ] **Pass:** Visibility per pattern × distance recorded; night pattern not visible at 10 m (target)
 - Result: [ ] pass  [ ] fail  [ ] blocked — measured values: ______________________
 - Notes: ____________________________________________________________

@@ -1,0 +1,1365 @@
+{
+ "schema": "edith.bringup.b6/v1",
+ "generated_from": "companion/tests/intent/fixtures/synthetic.jsonl",
+ "generator": "./edith glasses b6-prompts",
+ "count": 100,
+ "t9_card": 20,
+ "prompts": [
+  {
+   "n": 1,
+   "id": "cmd-0000",
+   "text": "drone four follow me",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "self"
+    },
+    "verb": "follow"
+   }
+  },
+  {
+   "n": 2,
+   "id": "cmd-0010",
+   "text": "drone one move to five zero zero north of checkpoint three",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "relative",
+     "name": "CP 3",
+     "offset": {
+      "dir": "N",
+      "dist_m": 500
+     }
+    },
+    "verb": "goto"
+   }
+  },
+  {
+   "n": 3,
+   "id": "cmd-0016",
+   "text": "drone two land",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "result": "ok",
+    "verb": "land"
+   }
+  },
+  {
+   "n": 4,
+   "id": "cmd-0001",
+   "text": "drone one observe grid sixteen tango charlie kilo nine two one one five three eight six one two",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "grid",
+     "mgrs": "16TCK9211538612"
+    },
+    "verb": "observe"
+   }
+  },
+  {
+   "n": 5,
+   "id": "cmd-0011",
+   "text": "drone two orbit my position",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "self"
+    },
+    "verb": "orbit"
+   }
+  },
+  {
+   "n": 6,
+   "id": "cmd-0027",
+   "text": "drone four return home",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "verb": "rtl"
+   }
+  },
+  {
+   "n": 7,
+   "id": "cmd-0002",
+   "text": "drone four scan grid four three four seven eight zero eight three altitude eight zero",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 80
+    },
+    "result": "ok",
+    "target": {
+     "kind": "grid",
+     "mgrs": "16TCK43478083"
+    },
+    "verb": "search"
+   }
+  },
+  {
+   "n": 8,
+   "id": "cmd-0009",
+   "text": "drone four launch",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "verb": "takeoff"
+   }
+  },
+  {
+   "n": 9,
+   "id": "hud-0712",
+   "text": "brighter",
+   "expect": {
+    "kind": "hud",
+    "result": "ok",
+    "verb": "brighter"
+   }
+  },
+  {
+   "n": 10,
+   "id": "hud-0710",
+   "text": "day mode",
+   "expect": {
+    "kind": "hud",
+    "result": "ok",
+    "verb": "day_mode"
+   }
+  },
+  {
+   "n": 11,
+   "id": "hud-0706",
+   "text": "declutter",
+   "expect": {
+    "kind": "hud",
+    "result": "ok",
+    "verb": "declutter"
+   }
+  },
+  {
+   "n": 12,
+   "id": "hud-0714",
+   "text": "dimmer",
+   "expect": {
+    "kind": "hud",
+    "result": "ok",
+    "verb": "dimmer"
+   }
+  },
+  {
+   "n": 13,
+   "id": "hud-0704",
+   "text": "hide feed",
+   "expect": {
+    "kind": "hud",
+    "result": "ok",
+    "verb": "hide_feed"
+   }
+  },
+  {
+   "n": 14,
+   "id": "hud-0720",
+   "text": "map one k",
+   "expect": {
+    "kind": "hud",
+    "result": "ok",
+    "verb": "map_1000"
+   }
+  },
+  {
+   "n": 15,
+   "id": "hud-0722",
+   "text": "map two k",
+   "expect": {
+    "kind": "hud",
+    "result": "ok",
+    "verb": "map_2000"
+   }
+  },
+  {
+   "n": 16,
+   "id": "hud-0716",
+   "text": "map two fifty",
+   "expect": {
+    "kind": "hud",
+    "result": "ok",
+    "verb": "map_250"
+   }
+  },
+  {
+   "n": 17,
+   "id": "hud-0718",
+   "text": "map five hundred",
+   "expect": {
+    "kind": "hud",
+    "result": "ok",
+    "verb": "map_500"
+   }
+  },
+  {
+   "n": 18,
+   "id": "hud-0708",
+   "text": "night mode",
+   "expect": {
+    "kind": "hud",
+    "result": "ok",
+    "verb": "night_mode"
+   }
+  },
+  {
+   "n": 19,
+   "id": "hud-0724",
+   "text": "show drone one",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "hud",
+    "result": "ok",
+    "verb": "show"
+   }
+  },
+  {
+   "n": 20,
+   "id": "qry-0726",
+   "text": "drone one status",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "query",
+    "result": "ok",
+    "verb": "status"
+   }
+  },
+  {
+   "n": 21,
+   "id": "resp-0692",
+   "text": "cancel",
+   "expect": {
+    "kind": "response",
+    "result": "ok",
+    "verb": "cancel"
+   }
+  },
+  {
+   "n": 22,
+   "id": "resp-0690",
+   "text": "confirm",
+   "expect": {
+    "kind": "response",
+    "result": "ok",
+    "verb": "confirm"
+   }
+  },
+  {
+   "n": 23,
+   "id": "resp-0702",
+   "text": "details",
+   "expect": {
+    "kind": "response",
+    "result": "ok",
+    "verb": "details"
+   }
+  },
+  {
+   "n": 24,
+   "id": "resp-0698",
+   "text": "dismiss",
+   "expect": {
+    "kind": "response",
+    "result": "ok",
+    "verb": "dismiss"
+   }
+  },
+  {
+   "n": 25,
+   "id": "resp-0696",
+   "text": "mark",
+   "expect": {
+    "kind": "response",
+    "result": "ok",
+    "verb": "mark"
+   }
+  },
+  {
+   "n": 26,
+   "id": "resp-0700",
+   "text": "say again",
+   "expect": {
+    "kind": "response",
+    "result": "ok",
+    "verb": "say_again"
+   }
+  },
+  {
+   "n": 27,
+   "id": "resp-0694",
+   "text": "watch",
+   "expect": {
+    "kind": "response",
+    "result": "ok",
+    "verb": "watch"
+   }
+  },
+  {
+   "n": 28,
+   "id": "spot-0496",
+   "text": "abort, don't fire",
+   "expect": {
+    "asset_ref": "all",
+    "kind": "safety_stop",
+    "result": "ok",
+    "stop_via": "spotting",
+    "verb": "hold"
+   }
+  },
+  {
+   "n": 29,
+   "id": "cmd-0004",
+   "text": "drone three follow viking one three",
+   "expect": {
+    "asset_ref": "drone3",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "teammate",
+     "uid": "VIKING 1-3"
+    },
+    "verb": "follow"
+   }
+  },
+  {
+   "n": 30,
+   "id": "cmd-0012",
+   "text": "drone one go to three hundred meters north of c p three altitude one hundred",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 100
+    },
+    "result": "ok",
+    "target": {
+     "kind": "relative",
+     "name": "CP 3",
+     "offset": {
+      "dir": "N",
+      "dist_m": 300
+     }
+    },
+    "verb": "goto"
+   }
+  },
+  {
+   "n": 31,
+   "id": "cmd-0020",
+   "text": "drone two land",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "result": "ok",
+    "verb": "land"
+   }
+  },
+  {
+   "n": 32,
+   "id": "cmd-0007",
+   "text": "drone one observe two zero zero south west of checkpoint three radius two hundred",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "params": {
+     "radius_m": 200
+    },
+    "result": "ok",
+    "target": {
+     "kind": "relative",
+     "name": "CP 3",
+     "offset": {
+      "dir": "SW",
+      "dist_m": 200
+     }
+    },
+    "verb": "observe"
+   }
+  },
+  {
+   "n": 33,
+   "id": "cmd-0017",
+   "text": "drone four orbit grid five seven zero three zero six radius two fifty altitude eight zero",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 80,
+     "radius_m": 250
+    },
+    "result": "ok",
+    "target": {
+     "kind": "grid",
+     "mgrs": "16TCK570306"
+    },
+    "verb": "orbit"
+   }
+  },
+  {
+   "n": 34,
+   "id": "cmd-0036",
+   "text": "drone one r t b",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "result": "ok",
+    "verb": "rtl"
+   }
+  },
+  {
+   "n": 35,
+   "id": "cmd-0003",
+   "text": "drone one scout nai one altitude forty meters",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 40
+    },
+    "result": "ok",
+    "target": {
+     "kind": "named",
+     "name": "NAI 1"
+    },
+    "verb": "search"
+   }
+  },
+  {
+   "n": 36,
+   "id": "cmd-0044",
+   "text": "drone three take off to sixty",
+   "expect": {
+    "asset_ref": "drone3",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 60
+    },
+    "result": "ok",
+    "verb": "takeoff"
+   }
+  },
+  {
+   "n": 37,
+   "id": "hud-0727",
+   "text": "show drone two",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "hud",
+    "result": "ok",
+    "verb": "show"
+   }
+  },
+  {
+   "n": 38,
+   "id": "qry-0729",
+   "text": "drone two status",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "query",
+    "result": "ok",
+    "verb": "status"
+   }
+  },
+  {
+   "n": 39,
+   "id": "spot-0497",
+   "text": "drone two orbit two o'clock abort",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "safety_stop",
+    "result": "ok",
+    "stop_via": "spotting",
+    "verb": "hold"
+   }
+  },
+  {
+   "n": 40,
+   "id": "cmd-0013",
+   "text": "drone one follow viking one three standoff three zero",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "params": {
+     "standoff_m": 30
+    },
+    "result": "ok",
+    "target": {
+     "kind": "teammate",
+     "uid": "VIKING 1-3"
+    },
+    "verb": "follow"
+   }
+  },
+  {
+   "n": 41,
+   "id": "cmd-0014",
+   "text": "drone three move to five o'clock two zero zero",
+   "expect": {
+    "asset_ref": "drone3",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "clock": 5,
+     "kind": "clock_range",
+     "range_m": 200
+    },
+    "verb": "goto"
+   }
+  },
+  {
+   "n": 42,
+   "id": "cmd-0023",
+   "text": "drone one land",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "result": "ok",
+    "verb": "land"
+   }
+  },
+  {
+   "n": 43,
+   "id": "cmd-0018",
+   "text": "drone three overwatch grid five six two nine seven one nine nine altitude sixty meters",
+   "expect": {
+    "asset_ref": "drone3",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 60
+    },
+    "result": "ok",
+    "target": {
+     "kind": "grid",
+     "mgrs": "16TCK56297199"
+    },
+    "verb": "observe"
+   }
+  },
+  {
+   "n": 44,
+   "id": "cmd-0035",
+   "text": "drone four circle five hundred south west of n a i two radius fifty",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "params": {
+     "radius_m": 50
+    },
+    "result": "ok",
+    "target": {
+     "kind": "relative",
+     "name": "NAI 2",
+     "offset": {
+      "dir": "SW",
+      "dist_m": 500
+     }
+    },
+    "verb": "orbit"
+   }
+  },
+  {
+   "n": 45,
+   "id": "cmd-0041",
+   "text": "drone four come home",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "verb": "rtl"
+   }
+  },
+  {
+   "n": 46,
+   "id": "cmd-0005",
+   "text": "drone four search grid seven eight nine six four zero zero zero seven five",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "grid",
+     "mgrs": "16TCK7896400075"
+    },
+    "verb": "search"
+   }
+  },
+  {
+   "n": 47,
+   "id": "cmd-0050",
+   "text": "drone two launch to six zero meters",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 60
+    },
+    "result": "ok",
+    "verb": "takeoff"
+   }
+  },
+  {
+   "n": 48,
+   "id": "hud-0730",
+   "text": "show drone three",
+   "expect": {
+    "asset_ref": "drone3",
+    "kind": "hud",
+    "result": "ok",
+    "verb": "show"
+   }
+  },
+  {
+   "n": 49,
+   "id": "qry-0732",
+   "text": "drone three status",
+   "expect": {
+    "asset_ref": "drone3",
+    "kind": "query",
+    "result": "ok",
+    "verb": "status"
+   }
+  },
+  {
+   "n": 50,
+   "id": "spot-0498",
+   "text": "drone two orbit uh abort",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "safety_stop",
+    "result": "ok",
+    "stop_via": "spotting",
+    "verb": "hold"
+   }
+  },
+  {
+   "n": 51,
+   "id": "cmd-0021",
+   "text": "drone one follow me",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "self"
+    },
+    "verb": "follow"
+   }
+  },
+  {
+   "n": 52,
+   "id": "cmd-0026",
+   "text": "drone two move to viking one two",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "teammate",
+     "uid": "VIKING 1-2"
+    },
+    "verb": "goto"
+   }
+  },
+  {
+   "n": 53,
+   "id": "cmd-0024",
+   "text": "drone two land",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "result": "ok",
+    "verb": "land"
+   }
+  },
+  {
+   "n": 54,
+   "id": "cmd-0030",
+   "text": "drone two observe contact two radius one hundred fifty altitude four zero",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 40,
+     "radius_m": 150
+    },
+    "result": "ok",
+    "target": {
+     "kind": "track",
+     "track_alias": "contact 2"
+    },
+    "verb": "observe"
+   }
+  },
+  {
+   "n": 55,
+   "id": "cmd-0037",
+   "text": "drone one circle two fifty west of nai two radius three zero zero altitude eight zero",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 80,
+     "radius_m": 300
+    },
+    "result": "ok",
+    "target": {
+     "kind": "relative",
+     "name": "NAI 2",
+     "offset": {
+      "dir": "W",
+      "dist_m": 250
+     }
+    },
+    "verb": "orbit"
+   }
+  },
+  {
+   "n": 56,
+   "id": "cmd-0047",
+   "text": "drone one return home",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "result": "ok",
+    "verb": "rtl"
+   }
+  },
+  {
+   "n": 57,
+   "id": "cmd-0006",
+   "text": "drone one scan grid eight seven four six two nine five two zero seven",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "grid",
+     "mgrs": "16TCK8746295207"
+    },
+    "verb": "search"
+   }
+  },
+  {
+   "n": 58,
+   "id": "cmd-0054",
+   "text": "drone two take off to forty",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 40
+    },
+    "result": "ok",
+    "verb": "takeoff"
+   }
+  },
+  {
+   "n": 59,
+   "id": "hud-0733",
+   "text": "show drone four",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "hud",
+    "result": "ok",
+    "verb": "show"
+   }
+  },
+  {
+   "n": 60,
+   "id": "qry-0735",
+   "text": "drone four status",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "query",
+    "result": "ok",
+    "verb": "status"
+   }
+  },
+  {
+   "n": 61,
+   "id": "spot-0499",
+   "text": "drone one go to um stop",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "safety_stop",
+    "result": "ok",
+    "stop_via": "spotting",
+    "verb": "hold"
+   }
+  },
+  {
+   "n": 62,
+   "id": "cmd-0028",
+   "text": "drone four follow viking one three",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "teammate",
+     "uid": "VIKING 1-3"
+    },
+    "verb": "follow"
+   }
+  },
+  {
+   "n": 63,
+   "id": "cmd-0055",
+   "text": "drone three move to my position altitude forty meters",
+   "expect": {
+    "asset_ref": "drone3",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 40
+    },
+    "result": "ok",
+    "target": {
+     "kind": "self"
+    },
+    "verb": "goto"
+   }
+  },
+  {
+   "n": 64,
+   "id": "cmd-0025",
+   "text": "drone four land",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "verb": "land"
+   }
+  },
+  {
+   "n": 65,
+   "id": "cmd-0031",
+   "text": "drone two watch viking one three radius five zero",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "params": {
+     "radius_m": 50
+    },
+    "result": "ok",
+    "target": {
+     "kind": "teammate",
+     "uid": "VIKING 1-3"
+    },
+    "verb": "observe"
+   }
+  },
+  {
+   "n": 66,
+   "id": "cmd-0043",
+   "text": "drone one circle three o'clock one zero zero",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "clock": 3,
+     "kind": "clock_range",
+     "range_m": 100
+    },
+    "verb": "orbit"
+   }
+  },
+  {
+   "n": 67,
+   "id": "cmd-0058",
+   "text": "drone four come home",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "verb": "rtl"
+   }
+  },
+  {
+   "n": 68,
+   "id": "cmd-0008",
+   "text": "drone two scout n a i two",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "named",
+     "name": "NAI 2"
+    },
+    "verb": "search"
+   }
+  },
+  {
+   "n": 69,
+   "id": "cmd-0061",
+   "text": "drone one take off",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "result": "ok",
+    "verb": "takeoff"
+   }
+  },
+  {
+   "n": 70,
+   "id": "qry-0736",
+   "text": "status",
+   "expect": {
+    "kind": "query",
+    "result": "ok",
+    "verb": "status"
+   }
+  },
+  {
+   "n": 71,
+   "id": "spot-0500",
+   "text": "stop firing",
+   "expect": {
+    "asset_ref": "all",
+    "kind": "safety_stop",
+    "result": "ok",
+    "stop_via": "spotting",
+    "verb": "hold"
+   }
+  },
+  {
+   "n": 72,
+   "id": "cmd-0029",
+   "text": "drone three follow me",
+   "expect": {
+    "asset_ref": "drone3",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "self"
+    },
+    "verb": "follow"
+   }
+  },
+  {
+   "n": 73,
+   "id": "cmd-0060",
+   "text": "drone one move to one zero zero north west of n a i one",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "relative",
+     "name": "NAI 1",
+     "offset": {
+      "dir": "NW",
+      "dist_m": 100
+     }
+    },
+    "verb": "goto"
+   }
+  },
+  {
+   "n": 74,
+   "id": "cmd-0065",
+   "text": "drone one land",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "result": "ok",
+    "verb": "land"
+   }
+  },
+  {
+   "n": 75,
+   "id": "cmd-0039",
+   "text": "drone four look at contact two radius thirty",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "params": {
+     "radius_m": 30
+    },
+    "result": "ok",
+    "target": {
+     "kind": "track",
+     "track_alias": "contact 2"
+    },
+    "verb": "observe"
+   }
+  },
+  {
+   "n": 76,
+   "id": "cmd-0045",
+   "text": "drone three orbit five hundred west of n a i two radius one five zero",
+   "expect": {
+    "asset_ref": "drone3",
+    "kind": "command",
+    "params": {
+     "radius_m": 150
+    },
+    "result": "ok",
+    "target": {
+     "kind": "relative",
+     "name": "NAI 2",
+     "offset": {
+      "dir": "W",
+      "dist_m": 500
+     }
+    },
+    "verb": "orbit"
+   }
+  },
+  {
+   "n": 77,
+   "id": "cmd-0090",
+   "text": "drone two return",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "result": "ok",
+    "verb": "rtl"
+   }
+  },
+  {
+   "n": 78,
+   "id": "cmd-0015",
+   "text": "drone one search grid nine two eight two three zero nine one",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "grid",
+     "mgrs": "16TCK92823091"
+    },
+    "verb": "search"
+   }
+  },
+  {
+   "n": 79,
+   "id": "cmd-0064",
+   "text": "drone one take off to sixty",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 60
+    },
+    "result": "ok",
+    "verb": "takeoff"
+   }
+  },
+  {
+   "n": 80,
+   "id": "spot-0501",
+   "text": "hold up wait",
+   "expect": {
+    "asset_ref": "all",
+    "kind": "safety_stop",
+    "result": "ok",
+    "stop_via": "spotting",
+    "verb": "hold"
+   }
+  },
+  {
+   "n": 81,
+   "id": "cmd-0033",
+   "text": "drone three follow viking one two",
+   "expect": {
+    "asset_ref": "drone3",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "teammate",
+     "uid": "VIKING 1-2"
+    },
+    "verb": "follow"
+   }
+  },
+  {
+   "n": 82,
+   "id": "cmd-0066",
+   "text": "drone one go to viking one three altitude one zero zero",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 100
+    },
+    "result": "ok",
+    "target": {
+     "kind": "teammate",
+     "uid": "VIKING 1-3"
+    },
+    "verb": "goto"
+   }
+  },
+  {
+   "n": 83,
+   "id": "cmd-0070",
+   "text": "drone four land",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "verb": "land"
+   }
+  },
+  {
+   "n": 84,
+   "id": "cmd-0040",
+   "text": "drone one observe my position radius one hundred",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "params": {
+     "radius_m": 100
+    },
+    "result": "ok",
+    "target": {
+     "kind": "self"
+    },
+    "verb": "observe"
+   }
+  },
+  {
+   "n": 85,
+   "id": "cmd-0049",
+   "text": "drone one orbit viking one two radius three zero altitude eighty",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "params": {
+     "alt_agl_m": 80,
+     "radius_m": 30
+    },
+    "result": "ok",
+    "target": {
+     "kind": "teammate",
+     "uid": "VIKING 1-2"
+    },
+    "verb": "orbit"
+   }
+  },
+  {
+   "n": 86,
+   "id": "cmd-0091",
+   "text": "drone two r t b",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "result": "ok",
+    "verb": "rtl"
+   }
+  },
+  {
+   "n": 87,
+   "id": "cmd-0019",
+   "text": "drone three scout grid sixteen tango charlie kilo five zero six one six four",
+   "expect": {
+    "asset_ref": "drone3",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "grid",
+     "mgrs": "16TCK506164"
+    },
+    "verb": "search"
+   }
+  },
+  {
+   "n": 88,
+   "id": "cmd-0067",
+   "text": "drone four take off",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "verb": "takeoff"
+   }
+  },
+  {
+   "n": 89,
+   "id": "spot-0502",
+   "text": "drone three hold altitude",
+   "expect": {
+    "asset_ref": "drone3",
+    "kind": "safety_stop",
+    "result": "ok",
+    "stop_via": "spotting",
+    "verb": "hold"
+   }
+  },
+  {
+   "n": 90,
+   "id": "cmd-0034",
+   "text": "drone one follow viking one two standoff one zero zero",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "params": {
+     "standoff_m": 100
+    },
+    "result": "ok",
+    "target": {
+     "kind": "teammate",
+     "uid": "VIKING 1-2"
+    },
+    "verb": "follow"
+   }
+  },
+  {
+   "n": 91,
+   "id": "cmd-0068",
+   "text": "drone two move to seven o'clock one point five k",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "clock": 7,
+     "kind": "clock_range",
+     "range_m": 1500
+    },
+    "verb": "goto"
+   }
+  },
+  {
+   "n": 92,
+   "id": "cmd-0075",
+   "text": "drone four land",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "verb": "land"
+   }
+  },
+  {
+   "n": 93,
+   "id": "cmd-0046",
+   "text": "drone four observe N A I one",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "named",
+     "name": "NAI 1"
+    },
+    "verb": "observe"
+   }
+  },
+  {
+   "n": 94,
+   "id": "cmd-0069",
+   "text": "drone two orbit checkpoint three radius seventy five",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "params": {
+     "radius_m": 75
+    },
+    "result": "ok",
+    "target": {
+     "kind": "named",
+     "name": "CP 3"
+    },
+    "verb": "orbit"
+   }
+  },
+  {
+   "n": 95,
+   "id": "cmd-0092",
+   "text": "drone two r t b",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "command",
+    "result": "ok",
+    "verb": "rtl"
+   }
+  },
+  {
+   "n": 96,
+   "id": "cmd-0022",
+   "text": "drone four scout checkpoint three",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "named",
+     "name": "CP 3"
+    },
+    "verb": "search"
+   }
+  },
+  {
+   "n": 97,
+   "id": "cmd-0083",
+   "text": "drone three launch",
+   "expect": {
+    "asset_ref": "drone3",
+    "kind": "command",
+    "result": "ok",
+    "verb": "takeoff"
+   }
+  },
+  {
+   "n": 98,
+   "id": "spot-0503",
+   "text": "drone two orbit abort abort",
+   "expect": {
+    "asset_ref": "drone2",
+    "kind": "safety_stop",
+    "result": "ok",
+    "stop_via": "spotting",
+    "verb": "hold"
+   }
+  },
+  {
+   "n": 99,
+   "id": "cmd-0042",
+   "text": "drone one follow viking one three",
+   "expect": {
+    "asset_ref": "drone1",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "teammate",
+     "uid": "VIKING 1-3"
+    },
+    "verb": "follow"
+   }
+  },
+  {
+   "n": 100,
+   "id": "cmd-0071",
+   "text": "drone four go to n a i one",
+   "expect": {
+    "asset_ref": "drone4",
+    "kind": "command",
+    "result": "ok",
+    "target": {
+     "kind": "named",
+     "name": "NAI 1"
+    },
+    "verb": "goto"
+   }
+  }
+ ]
+}
