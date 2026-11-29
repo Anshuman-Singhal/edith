@@ -52,15 +52,14 @@ class Result:
 
 class Evaluator:
     def __init__(self, run_dir: Path, t0_ns: int, fired: dict[str, float], end_s: float,
-                 relay_t0_ns: int | None = None, companion_id: str = "companion-01") -> None:
+                 companion_id: str = "companion-01") -> None:
         d = Path(run_dir)
         self.t0_ms = t0_ns / 1e6
         self.fired, self.end = dict(fired), end_s
         self.ev = [dict(r, _t=(r["t_ms"] - self.t0_ms) / 1000) for r in _jsonl(d / "events.jsonl")
                    if "t_ms" in r]
         self.gt = _jsonl(d / "gt_events.jsonl")
-        off = ((relay_t0_ns or t0_ns) - t0_ns) / 1e9
-        self.wire = [dict(r, _t=r["t_sim_ms"] / 1000 + off)
+        self.wire = [dict(r, _t=r["t_sim_ms"] / 1000)  # the relay's t0 is T0
                      for r in _jsonl(d / "mavlink_wire.jsonl")]
         self.cot = [dict(r, _t=(r["t_ms"] - self.t0_ms) / 1000)
                     for r in _jsonl(d / "cot_router.jsonl") if "t_ms" in r]
@@ -388,9 +387,9 @@ class Evaluator:
         return out
 
 
-def evaluate_run(run_dir: Path, t0_ns: int, fired: dict, end_s: float, expects: list[dict],
-                 relay_t0_ns: int | None = None) -> dict:
-    ev = Evaluator(run_dir, t0_ns, fired, end_s, relay_t0_ns)
+def evaluate_run(run_dir: Path, t0_ns: int, fired: dict, end_s: float,
+                 expects: list[dict]) -> dict:
+    ev = Evaluator(run_dir, t0_ns, fired, end_s)
     res = ev.evaluate(expects)
     return {"passed": sum(r.ok for r in res), "failed": sum(not r.ok for r in res),
             "results": [{"i": r.idx, "ok": r.ok, "expect": r.expect, "detail": r.detail}

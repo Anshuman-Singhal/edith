@@ -263,6 +263,9 @@ class Supervisor:
                 self.scenario = load_scenario(a.scenario)
             except (OSError, ValueError) as e:
                 raise Refusal(f"edith up: cannot load scenario {a.scenario}: {e}") from e
+            if a.speed > self.scenario.max_speed:      # STK-12: lint bounds hold up to it
+                raise Refusal(f"edith up: --speed {a.speed:g} exceeds the scenario's max_speed "
+                              f"{self.scenario.max_speed:g} ({a.scenario})")
             if a.n_assets is not None and a.n_assets != len(self.scenario.assets):
                 raise Refusal(f"edith up: --n-assets {a.n_assets} disagrees with the scenario "
                               f"({len(self.scenario.assets)} assets); drop --n-assets")
@@ -415,7 +418,7 @@ class Supervisor:
 
         self.shaper = Shaper(wire_log=WireLog(self.run_dir / "mavlink_wire.jsonl"))
         self.relay = Relay(self.shaper, self.clock, self.assets(),
-                           tak=self.args.tak == "mesh-emu", base=self.base)
+                           tak=self.args.tak == "mesh-emu", base=self.base, t0_ns=self.t0_ns)
         self.relay.start()
 
     def jam(self, t_s: float, duration_s: float, links: list[str]) -> None:
@@ -569,11 +572,9 @@ class Supervisor:
                 time.sleep(1.0)  # let the last log lines land
                 ex = evaluate_run(self.run_dir, self.t0_ns, summary["scenario"]["fired"],
                                   self.args.duration or self.scenario.duration_s,
-                                  self.scenario.expect,
-                                  getattr(self.relay, "_t0", None))
+                                  self.scenario.expect)
                 summary["expects"] = ex
                 summary["t0_ns"] = self.t0_ns
-                summary["relay_t0_ns"] = getattr(self.relay, "_t0", None)
                 for r in ex["results"]:
                     print(f"  expect {r['i']:2d} {'PASS' if r['ok'] else 'FAIL'}  "
                           f"{r['detail'][:150]}", flush=True)

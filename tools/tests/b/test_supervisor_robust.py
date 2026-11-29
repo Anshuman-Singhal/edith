@@ -281,3 +281,30 @@ def test_companion_crash_mid_scenario_fails_fast(tmp_path):
 def test_generated_tokens_are_argv_safe():
     """A generated token never starts with '-' (argparse would read it as a flag)."""
     assert all(not v("--headless").token.startswith("-") for _ in range(300))
+
+
+def test_speed_above_scenario_max_speed_refused(capsys):
+    """STK-12: demo_live's lint bounds are for speed 1 (max_speed: 1)."""
+    assert main(["--headless", "--scenario", "scenarios/demo_live.yaml", "--speed", "4",
+                 "--dry-run"]) == 2
+    assert "max_speed 1" in capsys.readouterr().err
+    Supervisor(v("--headless", "--scenario", "scenarios/demo_vignette.yaml", "--speed", "4"))
+
+
+def test_every_child_shares_the_clock(tmp_path):
+    """Every child gets both EDITH_T0_NS and EDITH_SPEED (one ScaledClock for the run), and the
+    in-process relay's sim time 0 is the scenario T0 (wire log t_sim_ms = scenario time)."""
+    from edith_common.clock import ENV_SPEED, ENV_T0
+
+    sup = Supervisor(v("--headless", "--scenario", "scenarios/demo_vignette.yaml", "--speed",
+                       "4", "--run-dir", str(tmp_path), "--port-base", str(random_base())))
+    e = sup.env()
+    assert int(e[ENV_T0]) == sup.t0_ns and float(e[ENV_SPEED]) == 4.0
+    sup.procs = sup.plan()
+    sup.write_manifest()
+    sup.start_linkshaper()
+    try:
+        assert sup.relay.sim_s() < 0                     # T0 is in the future at startup
+        assert abs(sup.relay.sim_s() - (sup.clock.now_ns() - sup.t0_ns) / 1e9) < 0.05
+    finally:
+        sup.relay.stop()
