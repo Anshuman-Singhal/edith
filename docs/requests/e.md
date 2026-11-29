@@ -37,3 +37,12 @@
   schema form). Feed `on_teammate(TeammatePosition)`, `on_tak_status(state, t_ms)`,
   `on_ptt(down)`. Use `alert_eligible()` / `cot_eligible()` as the perception-side gates.
 - blocking: D6.
+
+## 2026-12-01 · WS-B → WS-E · note on the vignette's `min_px_h` and coasting tracks
+- The vignette now sets `gt_detector.min_px_h: 5` (lead-authorized, see d.md); gt_detector.py
+  is unchanged.
+- Observed: a re-acquired, then unmeasured (coasting) track keeps `status: confirmed` while its
+  CE90 grows to >100 m and its estimate drifts ~25 m. The companion (B) now keeps a track that
+  matched a live DISMISS disc suppressed for the disc lifetime (escalation / ≥30 % closure
+  still override) and clears an unwatched track's alert when the track is lost. Consider
+  capping coast time before a confirmed track is reported as lost.
