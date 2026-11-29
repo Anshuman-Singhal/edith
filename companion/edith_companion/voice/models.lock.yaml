@@ -13,6 +13,11 @@ kokoro:
   # voices-v1.0.bin holds every Kokoro v1.0 voice; these are the ones the suites use (C109).
   voices_used: [af_heart, am_michael, bf_emma]
   babble_voices: [af_bella, am_adam, bm_george, af_sky, bf_isabella, am_puck]
+vosk:
+  package: vosk==0.3.45
+  model_dir: models/voice/vosk/vosk-model-small-en-us-0.15
+  # voice §5 rule 6 (P1): the closed grammar must also return "confirm"
+  grammar: [confirm, cancel, say again, conform, confirmed, inform, concern, come from, firm, "[unk]"]
 artifacts:
   # --- Moonshine small-streaming-en (files of the download.moonshine.ai manifest group; the
   # optional decoder_kv_with_attention.ort for word timestamps is not used) ---
@@ -39,3 +44,7 @@ artifacts:
   - {name: kokoro_voices, license: Apache-2.0, ship: false,
      url: "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
      sha256: bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d, dest: models/voice/kokoro/voices-v1.0.bin}
+  # --- Vosk closed-grammar verifier (C48 AND-agreement with decoys; P1, prototyped in D10a) ---
+  - {name: vosk_small_en, license: Apache-2.0, unpack: zip,
+     url: "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
+     sha256: 30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498, dest: models/voice/vosk}

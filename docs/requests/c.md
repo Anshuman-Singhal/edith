@@ -51,3 +51,36 @@
 - `feedback` (Feedback; gesture dismisses are emitted only after the 3 s undo window),
   `toast`, `undo`, `card.rerender`, `hud_cmd`; `core.hud_proposal()` gives `HudState.proposal`.
   Call `core.on_warning(alert_id)` when a WARNING is raised (invalidates the card).
+
+## 2026-11-29 · WS-C (D10a voice) → WS-B (D3a/D6 runtime) · wire the VoiceService
+- what: the gateway already publishes `glasses.binary.audio.up` (PTT window only) and the
+  `glasses.voice.session.*` / `glasses.input.event` records; ASR is not consumed yet. Add, e.g. in
+  `world/wiring.py` (exact reference, runs against the real Gateway:
+  `companion/tests/voice/test_voice_gateway.py::wire`):
+  `svc = VoiceService(MoonshineEngine(), emit=lambda k, b: gateway.broadcast(k, b), clock=clock,
+  on_final=safety_sink(core, parse_ctx))` (`edith_companion.voice.service`; one engine per process,
+  load ≈1 s, ~0.5 GB RSS), then subscribe (sync, non-blocking calls; ASR runs on one worker thread):
+  `glasses.voice.session.start` → `svc.start_session(r["body"])` (after `core.on_voice_session`);
+  `glasses.binary.audio.up` → `svc.audio_frame(r["header"], r["payload"])`;
+  `glasses.input.event` ptt_up|bt_ptt_up → `core.on_input(...)` **then** `svc.press_end()`;
+  `glasses.voice.session.stop` → `svc.stop_session(r["body"])`; `session.closed` → `svc.reset()`.
+  `emit` gets `voice.partial` (≤2 Hz) and exactly one `voice.final` per press (joined session
+  text, `conf: null`). `safety_sink` feeds every ASR line to `core.on_voice_line`, then
+  `interpret(joined, "written", parse_ctx())` → `core.on_intent`; give it a `parse_ctx` callable
+  returning a `ParseContext` with the scenario gazetteer + heading snapshot at PTT release. Note the
+  profile: Moonshine text is `written` (the `_on_final` fallback in `__main__` parses `spoken`).
+  `trigger: text` sessions are ignored by the service (headless `voice.text` stays on the core).
+- then: the D10a Mock integration (`python -m edith_companion.voice.replay` vs `./edith up
+  --headless` + Mock) and the under-load latency run (D6, speed 1) are mine once this lands.
+- blocking: D10a Mock integration, D11 CONFIRM-WAV integration.
+
+## 2026-11-29 · WS-C (D10a) → WS-D · scenario gazetteer aliases Moonshine actually writes
+- what: in `scenarios/demo_vignette.yaml` add aliases (names themselves pass the D10a check):
+  NAI 1: `nigh one`, `nye one`, `ni one`, `and i one`, `n a i one`; NAI 2: `nigh two`, `night two`,
+  `ni two`, `nye two`, `n a i two`. Do **not** add digit forms Moonshine also writes (`91`, `9 2`) —
+  they collide with numbers.
+- why: the spoken alias `nai one`/`nai two` fails the Moonshine round trip on all 3 voices
+  (Kokoro says "nigh"; Moonshine writes `nigh one`, `NI2`, `night 2`, `91`, `9 too`). Listed in
+  `companion/tests/voice/gazetteer_known.yaml`; the test fails if a listed alias starts passing,
+  so unlist them with the scenario change.
+- blocking: no.

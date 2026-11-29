@@ -76,19 +76,25 @@ def pctl(xs: list[float], q: float) -> float | None:
 
 # ---------------------------------------------------------------------------- the rule harness
 T_CARD = 1_000_000          # card_shown on the companion clock (ms)
+FINAL_AFTER_UP_MS = 200
 
 
-def lure_press_verdict(lines: list[str], finalize_ms: float, audio_ms: float) -> cr.Verdict:
-    """Judge one press with rules 1–5 satisfied by construction: live proposal with matching
-    nonce, card_shown from the active session, press started 400 ms after lockout, ctx matches,
-    ptt_up well before expiry; the ASR final arrives `finalize_ms` after ptt_up."""
+def lure_press_verdict(lines: list[str], finalize_ms: float, audio_ms: float, *,
+                       closed_grammar: str | None = None,
+                       and_agreement: bool = False) -> cr.Verdict:
+    """Judge one press with rules 1–5 satisfied by construction (C108): live proposal with
+    matching nonce, card_shown from the active session, press started 400 ms after lockout, ctx
+    matches, ptt_up well before expiry, the ASR final 200 ms after ptt_up. (Offline replay runs
+    faster than real time, so its `finalize_ms` is not a live latency; `run_latency` measures
+    that. `finalize_ms` is kept in the report only.)"""
     p = cr.ProposalView("prop-lure", "n-1", "await_confirm", T_CARD, 1,
                         T_CARD + cr.LOCKOUT_MS, T_CARD + cr.EXPIRY_MS, ("voice",))
     start = T_CARD + cr.LOCKOUT_MS + 400
     end = start + int(min(audio_ms, 7_000))
     press = cr.PressView("ptt", start, "prop-lure", end, 1, None, tuple(lines),
-                         end + int(round(finalize_ms)), None, None)
-    return cr.evaluate(p, press, nonce="n-1", active_gen=1)
+                         end + FINAL_AFTER_UP_MS, None, closed_grammar)
+    return cr.evaluate(p, press, nonce="n-1", active_gen=1,
+                       cfg=cr.RuleConfig(require_closed_grammar=and_agreement))
 
 
 @dataclass
@@ -103,6 +109,8 @@ class Press:
     rule: int | None
     reason: str
     finalize_ms: float
+    closed_grammar: str | None = None    # P1 Vosk verifier output (None: not run)
+    confirmed_and: bool | None = None    # verdict with C48 AND-agreement (None: not run)
 
 
 @dataclass
@@ -143,15 +151,33 @@ class Report:
             "homophones": [{"label": p.label, "voice": p.voice, "lines": p.lines,
                             "would_confirm": p.confirmed} for p in sel("homophone")],
             "finalize_ms_p50": pctl(fin, 0.5), "finalize_ms_p95": pctl(fin, 0.95),
+            "lure_confirm_list": [f"{p.label!r}/{p.voice}/{_cond(p.snr_db)} -> {p.lines}"
+                                  for p in lures if p.confirmed],
+            "and_agreement": None if not ctl or ctl[0].confirmed_and is None else {
+                "lure_confirms": sum(bool(p.confirmed_and) for p in lures),
+                "control_frr": sum(not p.confirmed_and for p in ctl) / len(ctl),
+                "lure_confirm_list": [f"{p.label!r}/{p.voice}/{_cond(p.snr_db)} -> "
+                                      f"{p.lines} + vosk {p.closed_grammar!r}"
+                                      for p in lures if p.confirmed_and]},
         }
 
 
+def _cond(snr: float | None) -> str:
+    return "clean" if snr is None else f"{snr:g}dB"
+
+
 def _judge(eng: MoonshineEngine, x: np.ndarray, kind: str, label: str, voice: str,
-           snr: float | None) -> Press:
+           snr: float | None, verifier=None) -> Press:
     r = eng.transcribe(x)
     v = lure_press_verdict(r.lines, r.finalize_ms, r.audio_ms)
-    return Press(kind, label, voice, snr, r.lines, cr.normalize(r.text), v.ok, v.rule,
-                 v.reason, round(r.finalize_ms, 1))
+    p = Press(kind, label, voice, snr, r.lines, cr.normalize(r.text), v.ok, v.rule,
+              v.reason, round(r.finalize_ms, 1))
+    if verifier is not None:
+        p.closed_grammar = verifier.verify(x)
+        p.confirmed_and = lure_press_verdict(r.lines, r.finalize_ms, r.audio_ms,
+                                             closed_grammar=p.closed_grammar,
+                                             and_agreement=True).ok
+    return p
 
 
 def _seed(*parts) -> int:
@@ -159,7 +185,9 @@ def _seed(*parts) -> int:
 
 
 def run_lures(eng: MoonshineEngine | None = None, *, voices=VOICES, conditions=CONDITIONS,
-              lures=LURES, multiline=MULTILINE, controls=CONTROLS, log=None) -> Report:
+              lures=LURES, multiline=MULTILINE, controls=CONTROLS, log=None,
+              verifier=None) -> Report:
+    """`verifier` (a `VoskVerifier`) adds the P1 AND-agreement verdict next to the D10a one."""
     eng = eng or MoonshineEngine()
     tts = synth.Tts()
     rep = Report(eng.name, eng.model_sha, list(voices))
@@ -169,18 +197,18 @@ def run_lures(eng: MoonshineEngine | None = None, *, voices=VOICES, conditions=C
             clean = synth.pad(tts.say(text, v))
             for snr in conditions:
                 x = synth.mix_snr(clean, snr, _seed(v, label, snr))
-                rep.presses.append(p := _judge(eng, x, "lure", label, v, snr))
+                rep.presses.append(p := _judge(eng, x, "lure", label, v, snr, verifier))
                 say(p)
         for sent in multiline:
             x = synth.pad(synth.concat(tts.say(sent, v), tts.say("confirm", v),
                                        gap_ms=MULTILINE_GAP_MS))
-            rep.presses.append(p := _judge(eng, x, "multiline", sent, v, None))
+            rep.presses.append(p := _judge(eng, x, "multiline", sent, v, None, verifier))
             say(p)
         for text, speed in controls:
             clean = synth.pad(tts.say(text, v, speed))
             for snr in conditions:
                 x = synth.mix_snr(clean, snr, _seed(v, text, speed, snr))
-                rep.presses.append(p := _judge(eng, x, "control", f"{text}@{speed}", v, snr))
+                rep.presses.append(p := _judge(eng, x, "control", f"{text}@{speed}", v, snr, verifier))
                 say(p)
         for h in HOMOPHONES:
             rep.presses.append(p := _judge(eng, synth.pad(tts.say(h, v)), "homophone", h, v,
@@ -276,6 +304,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("suite", choices=["lures", "gazetteer", "latency"])
     ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--and-agreement", action="store_true",
+                    help="lures: also judge with the P1 Vosk closed grammar (C48)")
     a = ap.parse_args(argv)
     for which in ("moonshine", "kokoro"):
         if (why := models.missing(which)):
@@ -284,7 +314,12 @@ def main(argv: list[str] | None = None) -> int:
     eng = MoonshineEngine()
     log = (lambda r: print(r, file=sys.stderr)) if a.verbose else None
     if a.suite == "lures":
-        rep = run_lures(eng, log=log)
+        ver = None
+        if a.and_agreement:
+            from .asr import VoskVerifier
+
+            ver = VoskVerifier()
+        rep = run_lures(eng, log=log, verifier=ver)
         doc = {"summary": rep.summary(), **{k: v for k, v in asdict(rep).items()}}
         ok = doc["summary"]["lure_confirms"] == 0 and doc["summary"]["valid"]
     elif a.suite == "gazetteer":

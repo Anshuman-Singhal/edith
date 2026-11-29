@@ -11,7 +11,13 @@ import yaml
 from _voice_server import VoiceTestServer
 from edith_companion.intent import Gazetteer, ParseContext
 from edith_companion.safety import SafetyConfig, SafetyCore
-from edith_companion.safety.testing import FakeAdapter, FakeClock, SimpleWorld, make_asset, make_draft
+from edith_companion.safety.testing import (
+    FakeAdapter,
+    FakeClock,
+    SimpleWorld,
+    make_asset,
+    make_draft,
+)
 from edith_companion.voice import models, synth
 from edith_companion.voice.replay import ReplayClient
 from edith_companion.voice.service import safety_sink

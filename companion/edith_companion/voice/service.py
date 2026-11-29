@@ -5,11 +5,15 @@ Wiring (WS-B gateway; see docs/requests/c.md "D10a"):
 
     svc = VoiceService(MoonshineEngine(), emit=send_down, clock=clock,
                        on_final=safety_sink(core, parse_ctx))
-    voice.session.start  -> await svc.on_session_start(body)
-    binary audio.up      -> await svc.on_audio(raw_ws_bytes)         (never blocks on the ASR)
-    input.event ptt_up / bt_ptt_up -> await svc.on_press_end()
-    voice.session.stop   -> await svc.on_session_stop(body)
-    glasses disconnect   -> await svc.reset()
+    voice.session.start  -> svc.start_session(body)
+    binary audio.up      -> svc.audio_frame(header, payload)   (or svc.audio(raw_ws_bytes))
+    input.event ptt_up / bt_ptt_up -> svc.press_end()
+    voice.session.stop   -> svc.stop_session(body)
+    glasses disconnect   -> svc.reset()
+
+These are plain (non-blocking) calls for sync bus callbacks; they need a running event loop.
+`await svc.on_session_start(...)`, `on_audio`, `on_audio_frame`, `on_press_end`,
+`on_session_stop` are the same as coroutines.
 
 Per press: frames are taken in `seq` order (duplicates and late frames dropped, short gaps
 filled with silence), pre-roll frames (`preroll: true`, from finger DOWN, C46) are part of the
@@ -92,6 +96,11 @@ class _Sess:
 _END = object()
 
 
+class _Done:
+    def __await__(self):
+        return iter(())
+
+
 class VoiceService:
     def __init__(self, engine: AsrEngine, emit: Emit, *, clock: ScaledClock | None = None,
                  on_final: Callable[[SessionResult], Any] | None = None,
@@ -142,17 +151,19 @@ class VoiceService:
 
     # ------------------------------------------------------------------ inputs
     async def on_session_start(self, msg: VoiceSessionStart | dict) -> None:
+        self.start_session(msg)
+
+    def start_session(self, msg: VoiceSessionStart | dict) -> None:
         if isinstance(msg, dict):
             msg = VoiceSessionStart.model_validate(msg)
         if msg.trigger == "text" or msg.session_id in self._sess:
             return
         if self._open is not None:                 # a new press ends the previous one
-            await self._end(self._open, tail=False)
+            self._end(self._open, tail=False)
         s = _Sess(msg.session_id, msg.trigger)
         self._sess[msg.session_id] = s
         self._open = msg.session_id
-        s.asr = await self._call(self.engine.open_session)
-        s.task = asyncio.create_task(self._consume(s))
+        s.task = asyncio.get_running_loop().create_task(self._consume(s))
         now = time.monotonic()
         orphans, self._orphans = self._orphans, []
         for t, h, p in orphans:                    # frames that raced ahead of the start
@@ -162,15 +173,21 @@ class VoiceService:
                 self.stats["orphan_dropped"] += 1
 
     async def on_audio(self, buf: bytes | bytearray | memoryview) -> None:
+        self.audio(buf)
+
+    async def on_audio_frame(self, hdr: dict, payload: bytes) -> None:
+        self.audio_frame(hdr, payload)
+
+    def audio(self, buf: bytes | bytearray | memoryview) -> None:
         """One binary WS frame (`[u32 len][JSON header][pcm]`)."""
         try:
             hdr, payload = binframe.unpack(buf)
         except (ValueError, ValidationError):
             self.stats["bad_frames"] += 1
             return
-        await self.on_audio_frame(hdr, payload)
+        self.audio_frame(hdr, payload)
 
-    async def on_audio_frame(self, hdr: dict, payload: bytes) -> None:
+    def audio_frame(self, hdr: dict, payload: bytes) -> None:
         if hdr.get("stream") != "audio.up":
             return
         if hdr.get("codec") != "pcm_s16le" or hdr.get("sr", SR) != SR or hdr.get("ch", 1) != 1 \
@@ -207,33 +224,42 @@ class VoiceService:
         s.queue.put_nowait(payload)
 
     async def on_press_end(self) -> None:
-        """`ptt_up` / `bt_ptt_up` received: the open press ends after the tail."""
-        if self._open is not None:
-            await self._end(self._open, tail=True)
+        self.press_end()
 
     async def on_session_stop(self, msg: VoiceSessionStop | dict) -> None:
+        self.stop_session(msg)
+
+    def press_end(self) -> None:
+        """`ptt_up` / `bt_ptt_up` received: the open press ends after the tail."""
+        if self._open is not None:
+            self._end(self._open, tail=True)
+
+    def stop_session(self, msg: VoiceSessionStop | dict) -> None:
         if isinstance(msg, dict):
             msg = VoiceSessionStop.model_validate(msg)
         if msg.session_id in self._sess:
-            await self._end(msg.session_id, tail=True)
+            self._end(msg.session_id, tail=True)
 
-    async def reset(self) -> None:
-        """Glasses session dropped: abandon every open press without a final."""
+    def reset(self) -> _Done:
+        """Glasses session dropped: abandon every open press without a final. (Awaitable, so
+        `await svc.reset()` also works.)"""
         self._open = None
         self._orphans.clear()
         for s in list(self._sess.values()):
             if not s.done.is_set() and s.task is not None:
                 s.task.cancel()
                 if s.asr is not None:
-                    await self._call(s.asr.close)
+                    self._pool.submit(s.asr.close)
                 s.done.set()
+        return _Done()
 
     async def close(self) -> None:
-        await self.reset()
+        self.reset()
+        await asyncio.sleep(0)
         self._pool.shutdown(wait=False)
 
     # ------------------------------------------------------------------ the session loop
-    async def _end(self, sid: str, *, tail: bool) -> None:
+    def _end(self, sid: str, *, tail: bool) -> None:
         s = self._sess.get(sid)
         if s is None or s.ending:
             return
@@ -252,6 +278,7 @@ class VoiceService:
 
     async def _consume(self, s: _Sess) -> None:
         try:
+            s.asr = await self._call(self.engine.open_session)
             while True:
                 item = await s.queue.get()
                 chunks, end = [], item is _END

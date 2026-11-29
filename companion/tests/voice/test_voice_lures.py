@@ -10,6 +10,7 @@ import pytest
 from edith_companion.safety import confirm_rule as cr
 from edith_companion.voice import suites
 
+
 def test_suite_shape():
     """The pre-registered sizes (no models needed)."""
     assert len(suites.LURES) >= 40 and len({lbl for lbl, _ in suites.LURES}) == len(suites.LURES)

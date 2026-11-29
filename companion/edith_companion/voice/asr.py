@@ -23,7 +23,7 @@ import numpy as np
 from . import models
 
 __all__ = ["SR", "FRAME_SAMPLES", "AsrResult", "AsrSession", "AsrEngine", "MoonshineEngine",
-           "ScriptedEngine", "pcm16_to_float", "float_to_pcm16"]
+           "ScriptedEngine", "VoskVerifier", "pcm16_to_float", "float_to_pcm16"]
 
 SR = 16_000
 FRAME_SAMPLES = 320            # 20 ms
@@ -214,3 +214,34 @@ class ScriptedEngine:
     def open_session(self) -> _ScriptedSession:
         lines = self.scripts.pop(0) if self.scripts else []
         return _ScriptedSession(self, list(lines))
+
+
+# ---------------------------------------------------------------------------- P1 verifier
+class VoskVerifier:
+    """Closed-grammar second opinion for rule 6 (C48 AND-agreement, P1; prototyped in D10a).
+    `verify(pcm)` returns what `vosk==0.3.45` hears when it may only choose among the pinned
+    grammar (confirm + decoys + "[unk]"); the press's `PressView.closed_grammar`."""
+
+    def __init__(self, model_dir: str | Path | None = None, grammar: list[str] | None = None):
+        reason = models.missing("vosk") if model_dir is None else None
+        if reason:
+            raise FileNotFoundError(reason)
+        import json
+
+        import vosk
+
+        vosk.SetLogLevel(-1)
+        cfg = models.lock()["vosk"]
+        self._vosk = vosk
+        self._model = vosk.Model(str(model_dir or models.repo_root() / cfg["model_dir"]))
+        self._grammar = json.dumps(grammar or cfg["grammar"])
+        self.name = cfg["package"].replace("==", "-")
+
+    def verify(self, pcm: bytes | np.ndarray) -> str:
+        import json
+
+        b = float_to_pcm16(pcm16_to_float(pcm))
+        r = self._vosk.KaldiRecognizer(self._model, SR, self._grammar)
+        for i in range(0, len(b), 3200):
+            r.AcceptWaveform(b[i:i + 3200])
+        return json.loads(r.FinalResult()).get("text", "").strip()

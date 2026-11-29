@@ -36,8 +36,14 @@ def lock() -> dict:
 
 
 def _artifact_paths(prefix: str) -> list[Path]:
+    """Files that prove each artifact is present (an unpacked archive: its fetch marker)."""
     root = repo_root()
-    return [root / a["dest"] for a in lock()["artifacts"] if a["name"].startswith(prefix)]
+    out = []
+    for a in lock()["artifacts"]:
+        if a["name"].startswith(prefix):
+            d = root / a["dest"]
+            out.append(d.with_name(d.name + ".sha256") if a.get("unpack") else d)
+    return out
 
 
 def moonshine_dir() -> Path:
@@ -50,7 +56,8 @@ def kokoro_files() -> tuple[Path, Path]:
 
 
 def missing(which: str = "moonshine") -> str | None:
-    """None when every pinned file of `which` (moonshine | kokoro) is present, else a reason."""
+    """None when every pinned file of `which` (moonshine | kokoro | vosk) is present, else a
+    reason."""
     gone = [p for p in _artifact_paths(which) if not p.is_file()]
     if gone:
         return (f"{len(gone)} pinned {which} file(s) missing under models/voice/ "
