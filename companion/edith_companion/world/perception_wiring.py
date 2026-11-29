@@ -67,7 +67,13 @@ class PerceptionLoop:
         self.fs: dict[str, FrameSource] = {}
         self.od: dict[str, OffloadDetector] = {}
         self.pending: dict[str, list[tuple[int, list[dict]]]] = {}
-        self.alerted: set[str] = set()
+        self.alerted: dict[str, str] = {}          # track_id -> alert_id
+        # track_id -> (until_ms, range_m at match): a track that matched a live DISMISS disc
+        # stays suppressed as that object for the disc's lifetime even if its (coasting)
+        # estimate later drifts out of the 15 m disc; tier escalation and ≥30 % closure still
+        # override, as in the engine (PLAN §3.5, C99).
+        self.dismissed: dict[str, tuple[int, float]] = {}
+        self.human: set[str] = set()               # tracks with watch/mark feedback
         self.stats = {"batches": 0, "processed": 0, "tracks": 0, "alerts": 0, "no_meta": 0}
         for a in comp.cfg.assets:
             self.p.add_feed(FeedConfig(a.asset_id, "metric", a.instance))
@@ -76,9 +82,34 @@ class PerceptionLoop:
             self.pending[a.asset_id] = []
         bus = comp.bus
         bus.subscribe("glasses.input.event", self._on_input)
+        bus.subscribe("feedback.*", self._on_feedback)
         bus.subscribe("tak.link", lambda _t, m: self.p.on_tak_status(m["state"], m["t_ms"]))
         bus.subscribe("tak.teammate", lambda _t, tp: self.p.on_teammate(tp.model_dump()))
         self._task: asyncio.Task | None = None
+
+    def _on_feedback(self, _t: str, fb) -> None:
+        tid = getattr(fb, "track_id", None)
+        if tid is None:
+            return
+        if fb.verb in ("watch", "mark"):
+            self.human.add(tid)
+        elif fb.verb == "dismiss":
+            t = self.c.world.tracks.get(tid)
+            op = self.c.world.operator
+            rng = range_m(op.lat, op.lon, t.geo.lat, t.geo.lon) if t is not None else 0.0
+            self.dismissed[tid] = (self.c.clock.now_ms() + 600_000, rng)
+
+    def _sticky_suppressed(self, t: Track, engine, now: int) -> bool:
+        op = self.c.world.operator
+        rng = range_m(op.lat, op.lon, t.geo.lat, t.geo.lon)
+        hit = self.dismissed.get(t.track_id)
+        if hit is None and engine.suppressed(t, now):
+            self.dismissed[t.track_id] = hit = (now + 600_000, rng)
+        if hit is None or now >= hit[0]:
+            return False
+        close = rng < CLOSE_M and t.geo_quality == "metric"   # CAUTION -> WARNING escalation
+        closed = hit[1] > 0 and rng <= 0.7 * hit[1]
+        return not (close or closed)
 
     def _on_input(self, _t: str, r: dict) -> None:
         k = r["body"].kind
@@ -151,22 +182,27 @@ class PerceptionLoop:
         c.bus.publish("track.update", {"track_id": t.track_id, "det_ids": list(t.det_ids),
                                        "status": t.status, "cls": t.cls,
                                        "assoc_friend_uid": t.assoc_friend_uid})
-        tak = c.modules.get("tak")
-        if tak is not None:
-            with contextlib.suppress(Exception):
-                tak.publish_track(t)
-        if t.track_id in self.alerted or not alert_eligible(td):
-            return
         bridge = c.gateway.projector
         engine = c.modules.get("alerts")
-        if engine is None or not hasattr(bridge, "offer"):
+        suppressed = engine is not None and self._sticky_suppressed(t, engine, now)
+        tak = c.modules.get("tak")
+        if tak is not None and not suppressed:  # the DISMISS disc gates CoT too (C99)
+            with contextlib.suppress(Exception):
+                tak.publish_track(t)
+        if t.status == "lost" and t.track_id in self.alerted and t.track_id not in self.human:
+            from edith_common.models import AlertRef
+
+            with contextlib.suppress(Exception):  # an alert never outlives its track
+                bridge.apply(engine.clear(AlertRef(track_id=t.track_id), now))
             return
-        if engine.suppressed(t, now):
+        if t.track_id in self.alerted or not alert_eligible(td) or suppressed:
+            return
+        if engine is None or not hasattr(bridge, "offer"):
             return
         a = c.world.assets.get(t.source_assets[0]) if t.source_assets else None
         op = c.world.operator
         al = track_alert(t, op.lat, op.lon, now, a.callsign if a else "DRONE")
-        self.alerted.add(t.track_id)
+        self.alerted[t.track_id] = al.alert_id
         self.stats["alerts"] += 1
         bridge.offer(al, now, t)
         if al.tier == "warning" and c.safety is not None:

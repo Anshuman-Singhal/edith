@@ -295,6 +295,8 @@ class Evaluator:
             want = bool(spec["live"])
             ok = any(bool(self.live_uids(t, match)) == want for t in samples)
             return ok, f"live={want} {'seen' if ok else 'never'} in [{lo:.1f}, {hi:.1f}]"
+        if self.last_entry is not None:  # published during the dwell (GT-anchored expect)
+            lo = min(lo, self.last_entry)
         ok = any(lo <= r["_t"] <= hi and match(r) for r in self.cot)
         return ok, f"cot {spec} {'seen' if ok else 'not seen'} in [{lo:.1f}, {hi:.1f}]"
 
