@@ -20,20 +20,24 @@ WS-B wiring (all calls are sync and must run on the service's asyncio loop):
     await tak.stop()
 
 Rates: tracks ≤1 Hz per uid (a how/type change goes out at once) and re-sent at least every
-30 s while live. While the link is `lost` every outbound event goes to the SQLite outbox;
-recovery sends lookback → queue → latest live-track states (incl. LKPs), dropping expired.
+30 s while live. While the link is `lost` every outbound event goes to the SQLite outbox
+(except the `mesh` self PLI, which is the beacon peers need to hear us at all); recovery sends
+lookback → queue → latest live-track states (incl. LKPs), dropping expired. Every flushed event
+is re-checked against the current track state and the scope guard first: nothing describing a
+track that has since become friend-associated, dismissed or retracted is re-sent (C52, C99).
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from edith_common.clock import ScaledClock
-from edith_common.geo import SCENARIO_ORIGIN, Origin, hae_m, range_m
+from edith_common.geo import SCENARIO_ORIGIN, Origin, hae_m, range_m, wrap360
 from edith_common.models import AssetState, Feedback, TeammatePosition, Track
 
 from . import events as E
@@ -59,7 +63,7 @@ class TakConfig:
     team: str = "Cyan"
     role: str = "Team Lead"
     origin: Origin = SCENARIO_ORIGIN      # geoid N for hae; ground hae for tracks
-    outbox_path: str = ":memory:"
+    outbox_path: str | None = None        # None → $EDITH_RUN_DIR/tak_outbox.sqlite, else memory
     mesh_lost_after_s: float = 12.0
     track_min_interval_s: float = 1.0
     track_heartbeat_s: float = 30.0
@@ -107,15 +111,26 @@ class _Disc:
     track_id: str
 
 
+def _outbox_path(cfg: TakConfig) -> str:
+    if cfg.outbox_path is not None:
+        return cfg.outbox_path
+    run_dir = os.environ.get("EDITH_RUN_DIR")
+    if not run_dir:
+        return ":memory:"
+    os.makedirs(run_dir, exist_ok=True)
+    return os.path.join(run_dir, "tak_outbox.sqlite")
+
+
 def to_teammate(ev: CotEvent, transport: str) -> TeammatePosition | None:
-    """Inbound friendly ground PLI → `TeammatePosition` (None for anything else)."""
+    """Inbound friendly ground PLI → `TeammatePosition` (None for anything else; raises
+    `ValidationError` for a malformed one)."""
     if not ev.type.startswith("a-f-G") or not (-90 <= ev.lat <= 90):
         return None
     sim = ev.how == "m-s" or (ev.remarks or "").startswith("EXERCISE")
     return TeammatePosition(
         uid=ev.uid, callsign=ev.callsign or ev.uid, team=ev.group_name or "",
         role=ev.group_role or "", pos={"lat": ev.lat, "lon": ev.lon, "hae_m": ev.hae},
-        course_deg=(ev.course or 0.0) % 360.0, speed_mps=max(0.0, ev.speed or 0.0),
+        course_deg=wrap360(ev.course or 0.0), speed_mps=max(0.0, ev.speed or 0.0),
         ts_ms=ev.time_ms, stale_ms=ev.stale_ms,
         source="sim" if sim else ("server" if transport == "tcp" else "mesh"))
 
@@ -129,13 +144,13 @@ class TakService:
                                                      cfg.mcast_iface)
         self.transport.on_packet, self.transport.on_down = self._on_packet, self._on_transport_down
         self.guard = ScopeGuard()
-        self.outbox = Outbox(cfg.outbox_path)
+        self.outbox = Outbox(_outbox_path(cfg), now_ms=self.clock.now_ms())
         self.monitor = LinkMonitor(self.transport.name, self.clock.now_ms(),
                                    mesh_lost_after_s=cfg.mesh_lost_after_s,
                                    on_change=self._on_link_change)
         self.teammates: dict[str, TeammatePosition] = {}
         self.stats = {"sent": 0, "queued": 0, "refused": 0, "inbound": 0, "inbound_errors": 0,
-                      "pings": 0, "flushes": 0}
+                      "pings": 0, "flushes": 0, "flush_dropped": 0}
         self._own_prefix = f"EDITH-{cfg.companion_id}-"
         self._tracks: dict[str, _TrackState] = {}
         self._live: dict[str, CotEvent] = {}          # uid → latest live track event
@@ -162,7 +177,10 @@ class TakService:
     async def _run(self) -> None:
         while True:
             now = self.clock.now_ms()
-            self.tick(now)
+            try:
+                self.tick(now)
+            except Exception:  # a bug in one tick path must not stop pings and PLIs
+                log.exception("TAK tick failed")
             wait_ms = 100
             dl = self.monitor.deadline_ms()
             if dl is not None:
@@ -185,24 +203,32 @@ class TakService:
         return self.monitor.state
 
     # ------------------------------------------------------------ egress (the only one)
-    def _emit(self, ev: CotEvent, prov: Provenance, now: int) -> bool:
+    def _emit(self, ev: CotEvent, prov: Provenance, now: int, keep_until_ms: int | None = None
+              ) -> bool:
+        """Guard, then send (link ok) or queue (lost). `keep_until_ms`: how long a queued copy
+        stays worth replaying, when that differs from the event's own stale."""
         if self.guard.check(ev, prov) is not None:
             self.stats["refused"] += 1
             return False
         data = to_xml(ev).encode()
         if prov.kind == "track":
             self._live[ev.uid] = ev
-        elif prov.kind == "delete":
+        elif prov.kind in ("delete", "retract"):
             self._live.pop(ev.uid, None)
+        keep = ev.stale_ms if keep_until_ms is None else keep_until_ms
         if self.monitor.state == "ok":
             self.transport.send(data)
             self.stats["sent"] += 1
-            self._lookback.append((now, ev.uid, prov.kind, ev.time_ms, ev.stale_ms, data))
+            self._lookback.append((now, ev.uid, prov.kind, ev.time_ms, keep, data))
             horizon = now - int((self.monitor.lost_after_s + 2.0) * 1000)
             while self._lookback and self._lookback[0][0] < horizon:
                 self._lookback.popleft()
+        elif prov.kind == "self" and self.monitor.mode == "mesh":
+            self.transport.send(data)  # the mesh beacon: peers can't answer what they never hear
+            self.stats["sent"] += 1
         else:
-            self.outbox.enqueue(ev.uid, prov.kind, ev.time_ms, ev.stale_ms, data)
+            self.outbox.enqueue(ev.uid, prov.kind, ev.time_ms, keep, data,
+                                droppable=prov.kind == "track" and ev.how == "m-f")
             self.stats["queued"] += 1
         return True
 
@@ -226,26 +252,41 @@ class TakService:
             cb(state, now)
 
     def _flush(self, now: int) -> None:
-        """Recovery order (C54, C99): lookback → queue → latest live-track states."""
+        """Recovery order (C54, C99): lookback → queue → latest live-track states, each event
+        re-checked against what we know *now*. A queued delete keeps its place after the
+        updates it retracts (those are dropped anyway); an undo after it is sent after it."""
         items = self.outbox.drain(now)
-        items += [to_xml(ev).encode() for ev in self._live.values() if ev.stale_ms > now]
-        for data in items:
-            self.transport.send(data)
-        self.stats["sent"] += len(items)
+        items += [(uid, "track", to_xml(ev).encode()) for uid, ev in self._live.items()
+                  if ev.stale_ms > now]
+        by_uid = {st.uid: st for st in self._tracks.values()}
+        for uid, kind, data in items:
+            if self._still_sendable(uid, kind, data, by_uid.get(uid)):
+                self.transport.send(data)
+                self.stats["sent"] += 1
+            else:
+                self.stats["flush_dropped"] += 1
         self.stats["flushes"] += 1
+
+    def _still_sendable(self, uid: str, kind: str, data: bytes, st: _TrackState | None) -> bool:
+        if kind == "track" and st is not None and (st.assoc or st.dismissed or not st.live):
+            return False  # friend-associated, dismissed or retracted since it was queued
+        prov = self._prov(st, kind) if st is not None else Provenance(kind)
+        return self.guard.check(parse(data), prov) is None
 
     def _on_transport_down(self) -> None:
         self.monitor.force_lost(self.clock.now_ms())
 
     # ------------------------------------------------------------ inbound
     def _on_packet(self, data: bytes) -> None:
-        now = self.clock.now_ms()
         try:
-            ev = parse(data)
-        except Exception as e:  # malformed peer traffic is never fatal
+            self._handle_packet(data)
+        except Exception as e:  # malformed peer traffic (or a callback bug) is never fatal
             self.stats["inbound_errors"] += 1
-            log.debug("bad inbound CoT: %s", e)
-            return
+            log.warning("bad inbound CoT: %s", e)
+
+    def _handle_packet(self, data: bytes) -> None:
+        now = self.clock.now_ms()
+        ev = parse(data)
         self.stats["inbound"] += 1
         if ev.type == "t-x-c-t-r":
             if ev.uid.startswith(self._own_prefix):
@@ -361,7 +402,7 @@ class TakService:
     def _refuse_cls(self, st: _TrackState, now: int) -> bool:
         if st.cls in ("person", "vehicle"):
             return False
-        self.guard._refuse(CotEvent(st.uid, f"a-u-?{st.cls}", "m-f", now, now),
+        self.guard.refuse(CotEvent(st.uid, f"a-u-?{st.cls}", "m-f", now, now),
                            self._prov(st), f"no §7 type for class {st.cls!r}")
         self.stats["refused"] += 1
         return True
@@ -380,9 +421,9 @@ class TakService:
         if st.live and st.last_ev is not None:
             self._emit(E.build_delete(st.last_ev, now, self.cfg.exercise),
                        self._prov(st, "delete"), now)
-            if self.cfg.delete_fallback_stale_now:
+            if self.cfg.delete_fallback_stale_now:  # same event, already stale (ATAK-CIV)
                 self._emit(st.last_ev.with_(time_ms=now, start_ms=None, stale_ms=now),
-                           self._prov(st, "delete"), now)
+                           self._prov(st, "retract"), now, keep_until_ms=st.last_ev.stale_ms)
         st.live = False
 
     def _in_disc(self, st: _TrackState) -> bool:
@@ -426,7 +467,7 @@ class TakService:
             return "refused"
         human = st.marked or st.affiliation_src == "human"
         if not st.live and not human and self._in_disc(st):
-            self.guard._refuse(self._track_event(st, now), self._prov(st),
+            self.guard.refuse(self._track_event(st, now), self._prov(st),
                                "inside a DISMISS disc (C99)")
             self.stats["refused"] += 1
             return "disc"

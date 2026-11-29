@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
 from edith_common.geo import Origin
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 
 class _M(BaseModel):
@@ -24,6 +24,17 @@ class PathPt(_M):
     e: float
     n: float
     heading: float | None = None
+
+
+def _sorted_path(path: list[PathPt]) -> list[PathPt]:
+    if any(b.t < a.t for a, b in zip(path, path[1:], strict=False)):
+        raise ValueError("path points must be in time order (t non-decreasing)")
+    if not path:
+        raise ValueError("path needs at least one point")
+    return path
+
+
+TimedPath = Annotated[list[PathPt], AfterValidator(_sorted_path)]
 
 
 class OriginM(_M):
@@ -59,7 +70,7 @@ class Asset(_M):
 class Person(_M):
     callsign: str
     uid: str | None = None
-    path: list[PathPt]
+    path: TimedPath
     sprite: str | None = None
 
 
@@ -75,7 +86,7 @@ class Entity(_M):
     id: str
     cls: Literal["vehicle", "person", "animal"]
     sprite: str | None = None
-    path: list[PathPt]
+    path: TimedPath
     loiter_radius_m: float | None = None
 
 
