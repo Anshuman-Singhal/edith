@@ -59,7 +59,12 @@ data class FsmConfig(
     val rawVerticalSlides: Boolean = true,
     /** BT HID PTT keycodes (KeyEvent.KEYCODE_*): HEADSETHOOK, MEDIA_PLAY_PAUSE, MEDIA_PLAY, MEDIA_PAUSE, F9. */
     val btKeys: Set<Int> = setOf(79, 85, 126, 127, 139),
-)
+) {
+    companion object {
+        /** `slide_axes` → [rawVerticalSlides]: `x` no, `xy` yes, `auto` unless the temple pad reports X only (GLS-10). */
+        fun rawVertical(slideAxes: String, xOnlyPad: Boolean): Boolean = when (slideAxes) { "x" -> false; "xy" -> true; else -> !xOnlyPad }
+    }
+}
 
 /**
  * Raw-event input state machine (C46, C47, C101, C106; hud.md §7). Fed from
