@@ -1,4 +1,4 @@
-"""WS-D CLI: ``scenario lint``, ``sim record-px4|mock|linkshaper`` (PLAN §4.3, D2, D15)."""
+"""WS-D CLI: ``scenario lint``, ``sim record-px4|mock|linkshaper|simd|naip-prepare`` (PLAN §4.3, D2, D7, D15)."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def _lint(argv: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     if not argv:
-        print("usage: edith scenario lint <files> [--beats] | edith sim record-px4|mock|linkshaper",
+        print("usage: edith scenario lint <files> [--beats] | edith sim record-px4|mock|linkshaper|simd|naip-prepare",
               file=sys.stderr)
         return 2
     cmd, rest = argv[0], argv[1:]
@@ -57,6 +57,14 @@ def main(argv: list[str]) -> int:
         from edith_sim.mock.udp import main as mock_main
 
         return mock_main(rest[1:])
+    if cmd == "sim" and rest[:1] == ["simd"]:
+        from edith_sim.simd.__main__ import main as simd_main
+
+        return simd_main(rest[1:])
+    if cmd == "sim" and rest[:1] == ["naip-prepare"]:
+        from edith_sim.simd.naip import main as naip_main
+
+        return naip_main(rest[1:])
     if cmd == "sim" and rest[:1] == ["linkshaper"]:
         from edith_sim.linkshaper.relay import main as ls_main
 

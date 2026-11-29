@@ -16,3 +16,20 @@
 ## 2026-11-26 · WS-D → lead · PX4 .deb sha256
 - `tools/install_px4.sh` has `PX4_DEB_SHA256` empty: the v1.18.0-rc2 release asset digest could
   not be fetched from the sandbox (GitHub API not enabled for this session). Pin it before D15.
+
+## 2026-11-29 · WS-D → WS-A · allowlist the D7 golden PNG
+- what: add to `tests/lint/binaries_allowlist.yaml`:
+  `- glob: "sim/tests/simd/goldens/*.png"` with `max_kb: 400`.
+  The committed golden `sim/tests/simd/goldens/procedural_gt_640x360.png` is 156 KB.
+- why: D7 acceptance needs a committed PNG golden; `./edith test lint` (no-binaries) fails on it
+  until the glob is added. Regenerate with `EDITH_UPDATE_GOLDENS=1`.
+- blocking: lint only.
+
+## 2026-11-29 · WS-D → WS-E · simd matches docs/requests/e.md
+- SEI, RTP and sidecar exactly as requested (sim test `test_sei_matches_companion_helper` asserts
+  byte equality with `frame_source.build_sei_nal`; the sync tests drive the real `FrameSource`).
+- gt_detector: `on_frame(truth, true_meta, now_ms)` per virtual frame, `pump()` from the loop;
+  `now_ms` = t0_ms + frame sim ms. Scenario `Clutter` gained optional `id`, `h_m`; `GtDetector`
+  gained `min_px_h`, so those YAML keys now validate.
+- FrameTruth `cls` is the entity class (`person|vehicle|animal`); teammates are `person` with
+  `entity_id` = uid or callsign.

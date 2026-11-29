@@ -33,3 +33,21 @@
   task/TAK variants) plus the `+N` queue (text + 2 × 20 px glyphs) ≤400 px. Please share the real
   `Alert.row2` templates so the test can sweep them, and bundle `B612-Bold.ttf` under
   `glasses/hud-core/` (D4 finds it via `EDITH_B612_TTF`, then `glasses/**`, then `models/fonts/`).
+
+## 2026-11-29 · WS-C (D3b safety) → WS-B (D3a runtime) · wiring contract
+- what: wire `edith_companion.safety.SafetyCore(adapter, clock, emit, world=..., resolver=...)`
+  (API in `safety/__init__.py`). Required: (1) the outbound classifier calls
+  `core.authorize_motion(asset_id, proposal_id)` before EVERY MOTION send; (2) the adapter
+  implements `safety.ports.AssetPort` non-blocking (returns `Execution` "sent"; later lifecycle via
+  `core.on_execution`), with `cancel_tasks(asset)` cancelling follow re-issue/retries/pending
+  uploads; (3) feed every ASR `voice.final` line via `core.on_voice_line` (the intent text alone
+  never confirms) and `voice.session.start` via `core.on_voice_session` (binds the session to the
+  open press); (4) feed outbound records to `InvariantMonitor.feed("outbound", ...)` and persist
+  every `emit` kind to the eventlog (I5); (5) call `on_glasses_connect/disconnect`, `on_rtt`.
+- why: D3b keeps the confirm predicate and FSM in one place (C85); I1/I7 are enforced at the wire.
+- blocking: D3a integration, D6, D10a WAV→dispatch.
+
+## 2026-11-29 · WS-C (D3b) → WS-H (alerts/hud) · emissions to consume
+- `feedback` (Feedback; gesture dismisses are emitted only after the 3 s undo window),
+  `toast`, `undo`, `card.rerender`, `hud_cmd`; `core.hud_proposal()` gives `HudState.proposal`.
+  Call `core.on_warning(alert_id)` when a WARNING is raised (invalidates the card).

@@ -1,0 +1,150 @@
+"""Glue between the world model and WS-H/WS-F modules (D3c, D5 wiring; D6 completes it).
+
+- `HudBridge` implements the gateway's `HudProjectorPort` with WS-H's real `HudProjector` +
+  `AlertEngine`: each HUD tick builds a `hud.WorldView` from `World` and projects
+  `HudState` from it and `AlertEngine.view(now)`; it also runs `AlertEngine.tick(now)` (≥2 Hz:
+  the gateway projects at ≥2 Hz) and forwards `hud.event`s to the engine.
+- `LinkAlerts` turns `asset.link` / TAK link changes into `link_lost` / `tak_link` CAUTION alerts
+  (row 2 from `alerts.row2`) and clears them on recovery.
+- Engine `Effects`: feedback → bus `feedback.<verb>` (TAK `on_feedback` consumes it);
+  `invalidate_card` → bus `safety.invalidate` (the safety FSM, D3b, acts on it).
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from edith_common.models import Alert, AlertRef, AlertSignals, HudEvent, HudProposal, HudState
+
+from edith_companion.alerts import row2
+from edith_companion.alerts.engine import AlertEngine, Effects
+from edith_companion.hud.projector import HudProjector
+from edith_companion.hud.world_view import (
+    LinksView,
+    OperatorView,
+    ToastView,
+    VoiceView,
+    WorldView,
+)
+
+__all__ = ["HudBridge", "LinkAlerts", "world_view"]
+
+ALERT_TTL_MS = 10 * 60_000
+
+
+def world_view(world, now_ms: int) -> WorldView:
+    op = world.operator
+    v = world.voice or {}
+    toast = None
+    if world.toast and world.toast_until_ms > now_ms:
+        t = world.toast
+        toast = ToastView(t["text"], t.get("tier", "advisory"), world.toast_until_ms,
+                          stop="HOLD" in t["text"] or "STOP" in t["text"])
+    return WorldView(
+        ts_ms=now_ms,
+        operator=OperatorView(op.lat, op.lon, op.heading_deg, op.heading_unc_deg),
+        links=LinksView(tak=world.tak, gps="sim", rec=True),
+        assets=tuple(world.assets.values()),
+        tracks=tuple(t for t in world.tracks.values() if not isinstance(t, dict)),
+        teammates=tuple(t for t in world.teammates.values() if not isinstance(t, dict)),
+        proposal=getattr(world, "proposal", None),
+        proposal_phase=getattr(world, "proposal_phase", None),
+        voice=VoiceView(v.get("state", "idle"), v.get("partial"), v.get("last_heard")),
+        toast=toast,
+    )
+
+
+class HudBridge:
+    def __init__(self, bus, engine: AlertEngine | None = None,
+                 projector: HudProjector | None = None) -> None:
+        self.bus = bus
+        self.engine = engine or AlertEngine()
+        self.projector = projector or HudProjector()
+        self.now_ms = 0
+        self.world = None
+        self.safety = None  # SafetyCore: its hud_proposal() is the card block (D3b owns timing)
+        bus.subscribe("glasses.hud.event", self._on_hud_event)
+
+    def apply(self, eff: Effects) -> Effects:
+        for fb in eff.feedback:
+            self.bus.publish(f"feedback.{fb.verb}", fb)
+        if eff.invalidate_card:
+            self.bus.publish("safety.invalidate", {"reason": eff.reason or "warning"})
+        if eff.shown:
+            self.bus.publish("alert.shown", {"alert_id": eff.shown})
+        return eff
+
+    def _on_hud_event(self, _topic: str, rec: dict) -> None:
+        ev: HudEvent = rec["body"]
+        self.apply(self.engine.on_hud_event(ev, max(self.now_ms, ev.ts_ms)))
+
+    def offer(self, alert: Alert, now_ms: int, track=None) -> Effects:
+        if self.world is not None:
+            self.world.alerts[alert.alert_id] = alert
+        self.bus.publish("alert.created", {"alert_id": alert.alert_id,
+                                           "track_id": alert.ref.track_id,
+                                           "alert_kind": alert.kind, "tier": alert.tier})
+        eff = self.apply(self.engine.offer(alert, now_ms, track))
+        self.bus.publish("hud.dirty", None)
+        return eff
+
+    def project(self, world, now_ms: int, seq: int) -> HudState:
+        self.now_ms = now_ms
+        self.apply(self.engine.tick(now_ms))
+        self.world = world
+        hs = self.projector.project(world_view(world, now_ms), self.engine.view(now_ms))
+        if self.safety is not None:
+            hp = self.safety.hud_proposal()
+            phase = world.proposal_phase
+            if hp is not None and phase and phase not in ("await_confirm", "lockout"):
+                hp["state"] = phase
+            hs = hs.model_copy(update={"proposal": HudProposal(**hp) if hp else None})
+        return hs
+
+
+def _signals() -> AlertSignals:
+    return AlertSignals(conf=1.0, novelty=0.0, proximity=0.0, closing=0.0, recency=1.0,
+                        class_w=0.0, aoi=0.0)
+
+
+class LinkAlerts:
+    """CAUTION `link_lost` per asset and `tak_link` alerts (PLAN §3.5 tier table)."""
+
+    def __init__(self, bus, bridge: HudBridge, world, clock) -> None:
+        self.bus, self.bridge, self.world, self.clock = bus, bridge, world, clock
+        self.live: dict[str, Alert] = {}
+        bus.subscribe("asset.link", self._on_asset_link)
+        bus.subscribe("tak.link", self._on_tak_link)
+
+    def _alert(self, kind: str, label: str, ref: dict[str, Any], text: str) -> Alert:
+        now = self.clock.now_ms()
+        return Alert(alert_id=f"al-{uuid.uuid4().hex[:10]}", tier="caution", score=0.5,
+                     kind=kind, label=label, ref=AlertRef(**ref), bearing_deg=None,
+                     range_m=None, row2=text, actions=["dismiss"], gesture_dismiss=True,
+                     signals=_signals(), created_ms=now, expires_ms=now + ALERT_TTL_MS)
+
+    def _on_asset_link(self, _t: str, m: dict) -> None:
+        aid, state = m["asset_id"], m["state"]
+        a = self.world.assets.get(aid)
+        chip = a.chip if a else aid
+        if state == "lost" and aid not in self.live:
+            fs = a.failsafe if a else None
+            al = self._alert("link_lost", f"{chip} LINK", {"asset_id": aid},
+                             row2.link_lost("lost", fs.dll_action if fs else None,
+                                            fs.dll_countdown_s if fs else None))
+            self.live[aid] = al
+            self.bridge.offer(al, self.clock.now_ms())
+        elif state == "ok" and aid in self.live:
+            self.bridge.apply(self.bridge.engine.clear(self.live.pop(aid).ref,
+                                                       self.clock.now_ms()))
+
+    def _on_tak_link(self, _t: str, m: dict) -> None:
+        state = m["state"]
+        if state == "lost" and "tak" not in self.live:
+            al = self._alert("tak_link", "TAK LINK", {"uid": "tak"}, row2.tak_link(True))
+            self.live["tak"] = al
+            self.bridge.offer(al, self.clock.now_ms())
+        elif state == "ok" and "tak" in self.live:
+            self.bridge.apply(self.bridge.engine.clear(self.live.pop("tak").ref,
+                                                       self.clock.now_ms()))
