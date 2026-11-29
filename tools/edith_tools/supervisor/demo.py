@@ -415,13 +415,9 @@ def glasses_banner(ip: str, ws_port: int, token: str) -> str:
 
 def _ui_request(base: str, path: str, token: str, body: dict | None = None,
                 timeout: float = 5.0) -> dict:
-    """One `/ui/*` call (L30): `Authorization: Bearer <token>`, JSON in and out. The token is
-    also sent the legacy way (body/query) until every companion checks only the header."""
-    url, data = base + path, None
-    if body is None:
-        url += "?" + urllib.parse.urlencode({"token": token})
-    else:
-        data = json.dumps({"token": token, **body}).encode()
+    """One `/ui/*` call (L30): `Authorization: Bearer <token>`, JSON in and out."""
+    url = base + path
+    data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, method="GET" if body is None else "POST",
                                  headers={"Authorization": f"Bearer {token}",
                                           "Content-Type": "application/json"})
@@ -522,19 +518,24 @@ class PanelGlasses:
 
 
 def touch_confirm(sup, hold_ms: int = 1200) -> str:
-    """Companion touch confirm of the open card (`/ui/touch`, method touch_companion)."""
+    """Companion touch confirm of the open card (C33, SAF-10): `POST /ui/touch/down`, hold, then
+    `POST /ui/touch/up`. The companion stamps both ends and replies with the core's verdict."""
     st = sup.glasses.last
     if st is None or st.proposal is None:
         return "no card open"
     from edith_common.ports import port
 
+    base = f"http://127.0.0.1:{port('http', 0, sup.base)}"
+    body = {"proposal_id": st.proposal.proposal_id}
     try:
-        r = _ui_request(f"http://127.0.0.1:{port('http', 0, sup.base)}", "/ui/touch",
-                        sup.args.token, {"hold_ms": hold_ms,
-                                         "proposal_id": st.proposal.proposal_id})
+        _ui_request(base, "/ui/touch/down", sup.args.token, body)
+        time.sleep(hold_ms / 1000)  # runs in an executor thread, not on the event loop
+        r = _ui_request(base, "/ui/touch/up", sup.args.token, body)
     except urllib.error.HTTPError as e:
         return f"touch refused (HTTP {e.code}: {_http_error(e).get('error')})"
-    return "touch confirm sent" if r.get("ok") else "touch refused"
+    if r.get("ok"):
+        return "touch confirm accepted"
+    return f"touch refused ({r.get('reason') or 'no reason given'})"
 
 
 def is_typed_confirm(line: str) -> bool:

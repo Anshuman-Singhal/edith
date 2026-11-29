@@ -195,7 +195,7 @@ def test_demo_glasses_hud_card_and_panel(tmp_path, monkeypatch):
 
         out = _Out()
         sid, card, mirror = asyncio.run(go())
-        assert out.lines[-1] == "touch confirm sent", out.lines
+        assert out.lines[-1] == "touch confirm accepted", out.lines
         m = _metrics(http)
         with pytest.raises(urllib.error.HTTPError) as bad:
             urllib.request.urlopen(urllib.request.Request(

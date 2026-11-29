@@ -27,7 +27,7 @@ stale session never disconnects the active one.
 Home for the range-from-home gate check (SAF-13) is the adapter's (PX4 `HOME_POSITION`, else
 the first position fix while landed or disarmed); until it is known, moving commands fail `HOME UNKNOWN`.
 
-ASR (D10a → D3a, docs/requests/c.md): one `VoiceService` per companion, fed only by the glasses
+ASR (D10a → D3a): one `VoiceService` per companion, fed only by the glasses
 session that opened the voice session. `EDITH_ASR` picks the engine: `auto` (default; Moonshine
 loaded at the first audio press when `./edith fetch voice` has run, else audio presses are
 logged as `voice.unavailable`), `preload` (Moonshine loaded at start-up on a background thread;
@@ -270,7 +270,7 @@ class SafetyWiring:
 
     def _on_asr(self, res) -> None:
         """VoiceService final: log it, feed every line (+ press SNR, L28) to the core, then the
-        D4 `written` parse of the joined text (docs/requests/c.md D10a)."""
+        D4 `written` parse of the joined text."""
         if not res.lines and self.engine is not None and self.engine.error is not None:
             self._asr_down(self.engine.error, res.session_id)     # lazy load failed (RUN-14)
         self.c.bus.publish("voice.final", {
