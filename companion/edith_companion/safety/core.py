@@ -2,12 +2,16 @@
 
 Synchronous and deterministic: every entry point first runs `_poll()` (timers: lockout end,
 expiry, double-tap hold, gesture-dismiss undo, composed-task altitude waits) against
-`clock.now_ms()`, then handles its input. The runtime calls `tick()` periodically (≥10 Hz).
-See `edith_companion.safety` for the public API summary.
+`clock.now_ms()`, then handles its input. Stops are the exception: a triple-tap or a spoken stop
+is handled *before* `_poll()`, and `stop()` isolates every asset, so no timer, adapter or
+state-machine error can delay or block a hold (review SAF-2, SAF-12). The runtime calls
+`tick()` periodically (≥10 Hz). See `edith_companion.safety` for the public API summary.
 """
 
 from __future__ import annotations
 
+import dataclasses
+import logging
 import secrets
 import uuid
 from dataclasses import dataclass, field
@@ -36,7 +40,10 @@ from . import gate as gate_mod
 from .gate import GateConfig
 from .ports import AssetPort, Clock, Draft, Emit, Resolver, WorldView
 
-__all__ = ["SafetyCore", "SafetyConfig", "LIVE_STATES", "TERMINAL_STATES", "TRANSITIONS"]
+__all__ = ["SafetyCore", "SafetyConfig", "LIVE_STATES", "TERMINAL_STATES", "TRANSITIONS",
+           "PANEL_CONFIRM_HINT"]
+
+log = logging.getLogger("edith.safety")
 
 LIVE_STATES = frozenset({"proposed", "await_confirm", "confirmed"})
 TERMINAL_STATES = frozenset({"dispatched", "cancelled", "expired", "superseded", "invalidated"})
@@ -47,6 +54,8 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "confirmed": frozenset({"dispatched", "invalidated"}),
 }
 BARE = ("watch", "mark", "dismiss", "details", "say again", "say_again")
+TAPS = ("tap", "double_tap", "triple_tap")
+PANEL_CONFIRM_HINT = "TYPED CONFIRM REFUSED · CONFIRM ON THE GLASSES, OR /TOUCH"   # L29
 
 
 @dataclass(frozen=True)
@@ -133,6 +142,7 @@ class SafetyCore:
         self._live: str | None = None
         self.gen = 0
         self.connected = True
+        self.active_session: str | None = None     # gateway session id of the active glasses
         self._open: dict[str, _Press] = {}         # "ptt" | "bt_ptt" -> open press
         self._sessions: dict[str, _Press] = {}
         self._tasks: dict[str, _Task] = {}
@@ -194,20 +204,35 @@ class SafetyCore:
         self._poll()
 
     def _poll(self) -> None:
+        """Timers. Each part is isolated: one failing part is logged and never stops the others
+        or the caller's input (a stop, a disconnect)."""
         now = self._now()
+        for part in (self._poll_card, self._poll_gestures, self._poll_tasks):
+            try:
+                part(now)
+            except Exception:  # noqa: BLE001 - the timers never wedge the core (SAF-2)
+                log.exception("safety timer %s failed", part.__name__)
+                self._emit("error", {"where": part.__name__, "ts_ms": now})
+
+    def _poll_card(self, now: int) -> None:
         p = self.live
-        if p is not None:
-            if p.state == "proposed" and p.f.get("card_shown_ms") is not None \
-                    and now >= p.f["lockout_until_ms"]:
-                self._transition(p, "await_confirm", "lockout ended")
-            if now > p.f["expires_ms"] and not self._grace_pending(p, now):
-                self._transition(p, "expired", "ptt_up not received in time")
-                self._toast("NOT SENT — timed out", "caution")
-            elif p.state in LIVE_STATES:
-                a = self.world.asset(p.f["asset_id"])
-                if a is None or a.link.state == "lost":
-                    self._transition(p, "invalidated", "asset link lost")
-                    self._toast(f"{self._chip(p.f['asset_id'])} LINK LOST · NOT SENT", "caution")
+        if p is None:
+            return
+        if p.state == "proposed" and p.f.get("card_shown_ms") is not None \
+                and now >= p.f["lockout_until_ms"]:
+            self._transition(p, "await_confirm", "lockout ended")
+        if p.state == "confirmed":                       # dispatch is in progress, not a card
+            return
+        if now > p.f["expires_ms"] and not self._grace_pending(p, now):
+            self._transition(p, "expired", "ptt_up not received in time")
+            self._toast("NOT SENT — timed out", "caution")
+            return
+        a = self.world.asset(p.f["asset_id"])
+        if a is None or a.link.state == "lost":
+            self._transition(p, "invalidated", "asset link lost")
+            self._toast(f"{self._chip(p.f['asset_id'])} LINK LOST · NOT SENT", "caution")
+
+    def _poll_gestures(self, now: int) -> None:
         if self._pending_double and now >= self._pending_double[1]:
             self._pending_double = None
             self._do_double_tap()
@@ -215,9 +240,11 @@ class SafetyCore:
             aid, _ = self._pending_dismiss
             self._pending_dismiss = None
             self._feedback("dismiss", aid, "gesture")
+
+    def _poll_tasks(self, now: int) -> None:
         for t in list(self._tasks.values()):
             if not t.cancelled and t.actions:
-                self._run_task(t)
+                self._run_task_safe(t)
         if self._sessions:                               # forget finished presses
             for sid, pr in list(self._sessions.items()):
                 if pr.end_recv_ms is not None and pr.pending_confirm is None and (
@@ -235,21 +262,31 @@ class SafetyCore:
         return False
 
     # ------------------------------------------------------------------ glasses session
-    def on_glasses_connect(self) -> None:
+    def on_glasses_connect(self, session_id: str | None = None) -> None:
+        """A glasses session opened: it becomes the active one (a reconnect replaces the old
+        session, whose card dies with it, I4)."""
         self._poll()
         if self.connected:
             self._drop_glasses("glasses session replaced")
         self.gen += 1
         self.connected = True
-        self._emit("glasses", {"state": "connected", "gen": self.gen, "ts_ms": self._now()})
+        self.active_session = session_id
+        self._emit("glasses", {"state": "connected", "gen": self.gen, "session_id": session_id,
+                               "ts_ms": self._now()})
 
-    def on_glasses_disconnect(self) -> None:
+    def on_glasses_disconnect(self, session_id: str | None = None) -> None:
+        """A glasses session closed. Ignored unless it is the active session (a stale socket
+        that closes after the glasses reconnected must not disable the live one, SAF-5)."""
+        if session_id is not None and session_id != self.active_session:
+            return
         self._poll()
         if not self.connected:
             return
         self._drop_glasses("glasses drop")
         self.connected = False
-        self._emit("glasses", {"state": "disconnected", "gen": self.gen, "ts_ms": self._now()})
+        self.active_session = None
+        self._emit("glasses", {"state": "disconnected", "gen": self.gen, "session_id": session_id,
+                               "ts_ms": self._now()})
 
     def _drop_glasses(self, reason: str) -> None:
         p = self.live
@@ -258,6 +295,8 @@ class SafetyCore:
         self._open.clear()
         self._sessions.clear()
         self._pending_double = None
+        self._tap_count.clear()                            # gesture_seq restarts per session
+        self._stopped_seqs.clear()                         # (SAF-1)
         self.displayed_alert = None
         self.gen += 1
 
@@ -299,13 +338,13 @@ class SafetyCore:
     # ------------------------------------------------------------------ inputs
     def on_input(self, ev: InputEvent, t_recv_ms: int | None = None,
                  rtt_ms: float | None = None) -> None:
+        k = ev.kind
+        if k in TAPS:
+            self._on_tap(ev)
+            return
         self._poll()
         now = self._now() if t_recv_ms is None else int(t_recv_ms)
         rtt = self.rtt_ms if rtt_ms is None else float(rtt_ms)
-        k = ev.kind
-        if k in ("tap", "double_tap", "triple_tap"):
-            self._on_tap(ev)
-            return
         if not self.connected:
             return
         ctx_pid = ev.ctx.proposal_id if ev.ctx is not None else None
@@ -348,14 +387,17 @@ class SafetyCore:
         if len(self._tap_count) > 32:
             for s in sorted(self._tap_count)[:-16]:
                 self._tap_count.pop(s, None)
-        if n >= 3:
+        if n >= 3:                               # STOP first: it never waits on timers (SAF-2)
             self._pending_double = None          # double-tap dropped (C47)
             if seq not in self._stopped_seqs:
                 self._stopped_seqs.add(seq)
                 if len(self._stopped_seqs) > 64:
                     self._stopped_seqs = set(sorted(self._stopped_seqs)[-32:])
                 self.stop("all", "temple")
-        elif ev.kind == "double_tap" and self.connected:
+            self._poll()
+            return
+        self._poll()
+        if ev.kind == "double_tap" and self.connected:
             self._pending_double = (seq, self._now() + self.cfg.double_tap_hold_ms)
 
     def _do_double_tap(self) -> None:
@@ -375,7 +417,11 @@ class SafetyCore:
     # ------------------------------------------------------------------ voice
     def on_voice_session(self, msg: VoiceSessionStart | VoiceSessionStop) -> None:
         self._poll()
-        if isinstance(msg, VoiceSessionStop) or not self.connected:
+        if isinstance(msg, VoiceSessionStop):
+            if cr.press_aborted(msg.reason):
+                self._abort_press(msg.session_id, msg.reason)
+            return
+        if not self.connected:
             return
         kind = "bt_ptt" if msg.trigger == "bt_ptt" else "ptt"
         pr = self._open.get(kind)
@@ -387,6 +433,20 @@ class SafetyCore:
         if msg.trigger == "text":
             pr.method = "text"
         self._sessions[msg.session_id] = pr
+
+    def _abort_press(self, session_id: str, reason: str | None) -> None:
+        """The glasses aborted this press (second finger, slide, cancel, ...; GLS-2): forget it,
+        so neither a later ASR line nor the trailing `ptt_up` can confirm from it."""
+        pr = self._sessions.pop(session_id, None)
+        if pr is None:
+            return
+        for k, op in list(self._open.items()):
+            if op is pr:
+                del self._open[k]
+        pr.pending_confirm = None
+        self._emit("voice.ignored", {"session_id": session_id,
+                                     "reason": f"press aborted ({reason})"})
+        self._outcome(session_id, "NOOP", f"press aborted ({reason})")
 
     def on_voice_line(self, session_id: str, text: str, conf: float | None = None, *,
                       snr_db: float | None = None) -> None:
@@ -417,16 +477,22 @@ class SafetyCore:
 
     def on_intent(self, intent: CommandIntent, draft: Draft | None = None) -> None:
         """The parsed result of a press (D4). `draft` overrides the configured resolver."""
-        self._poll()
         sid = intent.session_id
         kind = intent.parsed.kind
-        if kind == "safety_stop":                  # stops always apply (C101, L1)
+        if kind == "safety_stop":                  # stops always apply (C101, L1), timers after
             ref = intent.parsed.asset_ref
-            scope = "all" if ref in (None, "all") else (self.world.asset_for_ref(ref) or "all")
+            scope = "all"
+            if ref not in (None, "all"):
+                try:
+                    scope = self.world.asset_for_ref(ref) or "all"
+                except Exception:  # noqa: BLE001 - an unknown callsign stops everything
+                    log.exception("asset_for_ref(%r) failed; stopping all", ref)
             src = "voice_spotting" if intent.parsed.stop_via == "spotting" else "voice"
             self.stop(scope, src)
             self._outcome(sid, "STOP_EXECUTED", scope)
+            self._poll()
             return
+        self._poll()
         pr = self._sessions.get(sid)
         if pr is None:
             self._outcome(sid, "NOOP", "no PTT window")
@@ -467,6 +533,37 @@ class SafetyCore:
             self._outcome(sid, "RESPONSE_APPLIED", "query")
         else:
             self._outcome(sid, "NOOP", "")
+
+    def on_panel_text(self, session_id: str, text: str, intent: CommandIntent,
+                      draft: Draft | None = None) -> bool:
+        """A typed presenter-panel press (`/ui/say`, `--demo --glasses`; L29). Commands,
+        cancel, responses and stops apply as a `text` press on the active glasses session, but
+        a typed confirm is refused (the presenter confirms on the glasses or with `/touch`).
+        The press has its own slot, so it never ends an open glasses press. Returns False when
+        refused."""
+        if intent.parsed.kind == "safety_stop":
+            self.on_intent(intent, draft)
+            return True
+        if cr.is_confirm_text(text) or cr.is_confirm_text(intent.utterance.text):
+            self._poll()
+            self._emit("confirm.rejected", {"proposal_id": self._live, "method": "panel",
+                                            "rule": None, "reason": "typed confirm (L29)",
+                                            "ts_ms": self._now()})
+            self._outcome(session_id, "NOOP", "typed confirm refused (L29)")
+            self._toast(PANEL_CONFIRM_HINT, "caution")
+            return False
+        self._poll()
+        now = self._now()
+        p = self.live
+        ctx = p.id if p is not None and p.f.get("card_shown_ms") is not None else None
+        held = 300
+        pr = _Press("panel", "panel", now, held, cr.est_start_ms(now, held, 0.0), ctx, self.gen,
+                    session_id=session_id, lines=[text])
+        self._sessions[session_id] = pr
+        self.on_intent(intent, draft)
+        pr.end_recv_ms = self._now()
+        pr.pending_confirm = None                  # a panel press can never confirm
+        return True
 
     def _response_word(self, intent: CommandIntent) -> str:
         w = intent.parsed.verb or cr.normalize(intent.utterance.text)
@@ -615,8 +712,18 @@ class SafetyCore:
         self._emit("confirmation", conf)
         self._transition(p, "confirmed", pr.method)
         self._outcome(sid, "RESPONSE_APPLIED", "confirm")
+        try:
+            return self._recheck_and_dispatch(p, now)
+        except Exception as e:  # noqa: BLE001 - never leave a card stuck in `confirmed` (SAF-2)
+            log.exception("dispatch of %s failed", p.id)
+            self._dispatch_failed(p, e)
+            return False
+
+    def _recheck_and_dispatch(self, p: _Prop, now: int) -> bool:
         self._freeze_target(p)
-        checks = gate_mod.check(p.draft, self.world, self.cfg.gate, now)
+        # Rule 7 re-checks what is actually dispatched: the frozen target, not the draft's (SAF-3).
+        d = dataclasses.replace(p.draft, resolved_target=p.f["resolved_target"])
+        checks = gate_mod.check(d, self.world, self.cfg.gate, now)
         failed = [c for c in checks if not c.pass_]
         p.f["checks"] = checks
         if failed:
@@ -625,6 +732,20 @@ class SafetyCore:
             return False
         self._dispatch(p)
         return True
+
+    def _dispatch_failed(self, p: _Prop, e: Exception) -> None:
+        aid = p.f["asset_id"]
+        t = self._tasks.get(aid)
+        if t is not None and t.proposal_id == p.id:
+            t.cancelled = True                     # authorize_motion is False from here on
+        sent = p.state == "dispatched"             # some steps may have gone out
+        if p.state == "confirmed":
+            self._transition(p, "invalidated", f"dispatch error: {type(e).__name__}")
+        try:
+            self.adapter.cancel_tasks(aid)
+        except Exception:  # noqa: BLE001
+            log.exception("cancel_tasks(%s) after a dispatch error failed", aid)
+        self._toast(f"{self._chip(aid)} TASK FAILED" if sent else "NOT SENT — ERROR", "caution")
 
     def _freeze_target(self, p: _Prop) -> None:
         tid = p.draft.track_id
@@ -689,6 +810,18 @@ class SafetyCore:
         self._tasks[aid] = t
         self._run_task(t)
 
+    def _run_task_safe(self, t: _Task) -> None:
+        try:
+            self._run_task(t)
+        except Exception:  # noqa: BLE001 - a failing step cancels its task, nothing else
+            log.exception("task %s on %s failed", t.proposal_id, t.asset_id)
+            t.cancelled = True
+            try:
+                self.adapter.cancel_tasks(t.asset_id)
+            except Exception:  # noqa: BLE001
+                log.exception("cancel_tasks(%s) failed", t.asset_id)
+            self._toast(f"{self._chip(t.asset_id)} TASK FAILED", "caution")
+
     def _run_task(self, t: _Task) -> None:
         a = self.adapter
         p = self.proposals[t.proposal_id]
@@ -733,6 +866,13 @@ class SafetyCore:
     def on_execution(self, e: Execution) -> None:
         """Execution lifecycle from the adapter (also used for the 'sent' results)."""
         self._emit("execution", e)
+        if e.verb == "hold" and e.proposal_id is None:
+            if e.status in ("rejected", "failed"):  # the operator must not believe it holds
+                self._emit("hold_failed", {"asset_id": e.asset_id, "stop_id": e.stop_id,
+                                           "status": e.status, "detail": e.detail,
+                                           "ts_ms": self._now()})
+                self._toast(f"{self._chip(e.asset_id)} HOLD FAILED · {e.detail}"[:60], "warning")
+            return
         t = self._tasks.get(e.asset_id)
         if t is None or e.proposal_id != t.proposal_id:
             return
@@ -758,9 +898,15 @@ class SafetyCore:
     # ------------------------------------------------------------------ safety stop
     def stop(self, scope: str = "all", source: str = "companion") -> SafetyStop:
         """HOLD/ABORT/STOP: immediate, never gated (L1). Cancels repeating tasks and retries,
-        then holds every scoped airborne asset whose link is not lost; supersedes the card."""
+        then holds every scoped airborne asset whose link is not lost, and only then retires
+        the card. Each asset is isolated, so one failing asset never blocks another's hold, and
+        no state-machine error blocks a hold (SAF-2, SAF-12)."""
         now = self._now()
-        ids = list(self.world.asset_ids()) if scope == "all" else [scope]
+        try:
+            ids = list(self.world.asset_ids()) if scope == "all" else [scope]
+        except Exception:  # noqa: BLE001
+            log.exception("world.asset_ids failed; holding the known task assets")
+            ids = list(self._tasks)
         self._pending_double = None
         cancelled: list[str] = []
         for aid in ids:                                    # 1. cancel first (I7, L16)
@@ -769,26 +915,38 @@ class SafetyCore:
             if t is not None and not t.cancelled:
                 t.cancelled = True
                 cancelled.append(t.proposal_id)
-            cancelled += list(self.adapter.cancel_tasks(aid) or [])
-        p = self.live
-        if p is not None:
-            self._transition(p, "superseded", "safety stop")
+            try:
+                cancelled += list(self.adapter.cancel_tasks(aid) or [])
+            except Exception:  # noqa: BLE001 - the hold below still goes out
+                log.exception("stop: cancel_tasks(%s) failed", aid)
         stop_id = str(uuid.uuid4())
-        sent, not_sent, execs = [], [], []
+        sent, not_sent, errors, execs = [], [], [], []
         for aid in ids:                                    # 2. hold
-            a = self.world.asset(aid)
-            if a is None:
-                continue
-            airborne = (not a.landed) or a.armed or aid in self._tasks
-            if not airborne:
-                continue
-            if a.link.state == "lost":
-                not_sent.append(NotSent(asset_id=aid, reason="link_lost"))
-                continue
-            execs.append(self.adapter.hold(aid, stop_id=stop_id))
-            sent.append(aid)
+            try:
+                a = self.world.asset(aid)
+                if a is None:
+                    continue
+                airborne = (not a.landed) or a.armed or aid in self._tasks
+                if not airborne:
+                    continue
+                if a.link.state == "lost":
+                    not_sent.append(NotSent(asset_id=aid, reason="link_lost"))
+                    continue
+                execs.append(self.adapter.hold(aid, stop_id=stop_id))
+                sent.append(aid)
+            except Exception:  # noqa: BLE001 - never let one asset block the others
+                log.exception("stop: hold(%s) failed", aid)
+                errors.append(aid)
         for aid in ids:
             self._stop_seq[aid] = self._seq + 1
+        p = self.live                                      # 3. retire the card last
+        if p is not None:
+            try:
+                self._transition(p, "invalidated" if p.state == "confirmed" else "superseded",
+                                 "safety stop")
+            except Exception:  # noqa: BLE001
+                log.exception("stop: retiring card %s failed", p.id)
+                self._live = None
         ss = SafetyStop(stop_id=stop_id, scope=scope, source=source, ts_ms=now, asset_ids=sent,
                         not_sent=not_sent, cancelled_tasks=cancelled)
         self._emit("safety_stop", ss)
@@ -799,6 +957,10 @@ class SafetyCore:
             self._toast("ALL HOLD" if scope == "all" else f"{self._chip(scope)} HOLD", "caution")
         for ns in not_sent:
             self._toast(f"{self._chip(ns.asset_id)} HOLD NOT SENT · LINK", "warning")
+        for aid in errors:
+            self._emit("hold_failed", {"asset_id": aid, "stop_id": stop_id, "status": "error",
+                                       "detail": "hold not sent (error)", "ts_ms": now})
+            self._toast(f"{self._chip(aid)} HOLD NOT SENT · ERROR", "warning")
         return ss
 
     # ------------------------------------------------------------------ hud projection
