@@ -30,7 +30,8 @@ FILENAME = "events.jsonl"
 DEFAULT_TOPICS = ("session.*", "glasses.input.event", "glasses.voice.*", "glasses.hud.event",
                   "voice.*", "intent.*", "proposal.*", "confirmation.*", "safety.*",
                   "asset.link", "asset.execution", "asset.mode", "asset.configure",
-                  "outbound.*", "alert.*", "track.*", "feedback.*", "tak.*")
+                  "outbound.*", "alert.*", "track.*", "feedback.*", "tak.*", "ui.*",
+                  "gateway.slow_client", "gateway.refused", "task.error")
 
 
 def _jsonable(v: Any) -> Any:

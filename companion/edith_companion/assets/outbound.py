@@ -18,54 +18,20 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-from edith_companion.assets.px4 import E, M, px4_classify
+from edith_companion.assets.px4 import E, px4_classify
 
-__all__ = ["MOTION", "SAFE", "CONFIG", "classify", "OutboundGate", "Decision", "MotionAuth",
-           "COMMAND_CLASS", "MESSAGE_CLASS"]
+__all__ = ["MOTION", "SAFE", "CONFIG", "classify", "OutboundGate", "Decision", "MotionAuth"]
 
 log = logging.getLogger("edith.outbound")
 
 MOTION, SAFE, CONFIG = "MOTION", "SAFE", "CONFIG"
-
-# COMMAND_INT / COMMAND_LONG command id -> class (176 is resolved by its target mode).
-COMMAND_CLASS: dict[int, str] = {
-    E.CMD_COMPONENT_ARM_DISARM: MOTION,
-    E.CMD_NAV_TAKEOFF: MOTION,
-    E.CMD_DO_REPOSITION: MOTION,
-    E.CMD_DO_ORBIT: MOTION,
-    E.CMD_MISSION_START: MOTION,
-    E.CMD_NAV_RETURN_TO_LAUNCH: MOTION,
-    E.CMD_NAV_LAND: MOTION,
-    E.CMD_DO_CHANGE_SPEED: MOTION,
-    E.CMD_DO_SET_MODE: MOTION,  # SAFE iff the target is AUTO.LOITER
-    E.CMD_SET_MESSAGE_INTERVAL: CONFIG,
-}
-_MISSION_WRITE = frozenset({"MISSION_COUNT", "MISSION_ITEM_INT", "MISSION_CLEAR_ALL"})
-_FENCE_READ = frozenset({"MISSION_REQUEST_LIST", "MISSION_REQUEST_INT", "MISSION_ACK"})
-# Non-command message types -> class (mission-typed ones are resolved below).
-MESSAGE_CLASS: dict[str, str] = {
-    "HEARTBEAT": CONFIG, "SET_MESSAGE_INTERVAL": CONFIG,
-    "PARAM_SET": CONFIG, "PARAM_REQUEST_READ": CONFIG,
-}
 _ANY_TIME = frozenset({"HEARTBEAT", "SET_MESSAGE_INTERVAL"})
 
 
-def _is_hold(msg) -> bool:
-    return M.encode_mode(int(msg.param2), int(msg.param3)) == M.AUTO_LOITER
-
-
 def classify(msg) -> str | None:
-    """MOTION | SAFE | CONFIG, or None (not allowed to leave the companion).
-
-    The table is WS-D's `edith_common.px4.classify` (shared with the linkshaper wire log); the
-    companion adds the fence read-back messages (CONFIG), which the shared table leaves out.
-    """
-    cls = px4_classify(msg)
-    if cls is not None:
-        return cls
-    if msg.get_type() in _FENCE_READ:
-        return CONFIG if int(getattr(msg, "mission_type", 0)) == E.MISSION_TYPE_FENCE else None
-    return None
+    """MOTION | SAFE | CONFIG, or None (not allowed to leave the companion). The table is
+    `edith_common.px4.classify`, the single table shared with the linkshaper wire log."""
+    return px4_classify(msg)
 
 
 def _anytime_config(msg) -> bool:

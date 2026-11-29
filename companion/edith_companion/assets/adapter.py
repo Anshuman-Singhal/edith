@@ -126,6 +126,7 @@ class AssetAdapter:
         self.att = (0.0, 0.0, 0.0)
         self.battery = 100.0
         self.last_reached = -1
+        self.home: tuple[float, float] | None = None   # HOME_POSITION, else first fix landed
         self.task_info: dict[str, Any] = {}
         self._heard_hb = asyncio.Event()
 
@@ -237,9 +238,13 @@ class AssetAdapter:
             self._pub_state()
         elif t == "GLOBAL_POSITION_INT":
             self.lat, self.lon = m.lat / 1e7, m.lon / 1e7
+            if self.home is None and self.landed is True:  # never a mid-flight fix (SAF-13)
+                self.home = (self.lat, self.lon)
             self.alt_msl, self.alt_rel = m.alt / 1000.0, m.relative_alt / 1000.0
             self.vel = (m.vx / 100.0, m.vy / 100.0, m.vz / 100.0)
             self._pub_state()
+        elif t == "HOME_POSITION":
+            self.home = (m.latitude / 1e7, m.longitude / 1e7)
         elif t == "ATTITUDE":
             self.att = tuple(math.degrees(x) for x in (m.roll, m.pitch, m.yaw))
         elif t == "SYS_STATUS":
