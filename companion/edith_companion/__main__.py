@@ -46,7 +46,10 @@ class Companion:
         if cfg.hud == "real":
             from edith_companion.world.bridge import HudBridge, LinkAlerts
 
-            projector = HudBridge(self.bus)
+            from edith_companion.hud.projector import HudProjector, HudSettings
+
+            projector = HudBridge(self.bus, projector=HudProjector(
+                HudSettings(cruise_mps=self.cfg.cruise_mps)))
             self.modules["alerts"] = projector.engine
             self.modules["hud"] = projector.projector
             self.modules["link_alerts"] = LinkAlerts(self.bus, projector, self.world, self.clock)

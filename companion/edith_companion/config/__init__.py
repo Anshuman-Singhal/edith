@@ -62,6 +62,7 @@ class CompanionConfig:
     com_dl_loss_t: float = 20.0
     com_fail_act_t: float = 5.0
     nav_dll_act: int = 2
+    cruise_mps: float = 10.0          # MPC_XY_CRUISE; the card's SENT · ETA estimate
     degraded_after_s: float = 1.5
     gcs_heartbeat_hz: float = 1.0
     hud: str = "real"           # real = WS-H HudProjector + AlertEngine; minimal = stub
@@ -102,7 +103,8 @@ class CompanionConfig:
         return cls.from_dict(data)
 
     def apply_profile(self, profile: dict[str, Any]) -> None:
-        """Take the link-timing keys from a vehicle profile (read only, C90)."""
+        """Take the link-timing keys and cruise speed from a vehicle profile (read only, C90)."""
         self.com_dl_loss_t = float(profile.get("COM_DL_LOSS_T", self.com_dl_loss_t))
         self.com_fail_act_t = float(profile.get("COM_FAIL_ACT_T", self.com_fail_act_t))
         self.nav_dll_act = int(profile.get("NAV_DLL_ACT", self.nav_dll_act))
+        self.cruise_mps = float(profile.get("MPC_XY_CRUISE", self.cruise_mps))
