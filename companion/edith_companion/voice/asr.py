@@ -23,7 +23,7 @@ import numpy as np
 from . import models
 
 __all__ = ["SR", "FRAME_SAMPLES", "AsrResult", "AsrSession", "AsrEngine", "MoonshineEngine",
-           "ScriptedEngine", "VoskVerifier", "pcm16_to_float", "float_to_pcm16"]
+           "LazyEngine", "ScriptedEngine", "VoskVerifier", "pcm16_to_float", "float_to_pcm16"]
 
 SR = 16_000
 FRAME_SAMPLES = 320            # 20 ms
@@ -169,6 +169,57 @@ class MoonshineEngine:
         tr, self._tr = getattr(self, "_tr", None), None
         if tr is not None:
             tr.close()
+
+
+class LazyEngine:
+    """An engine built on first use: `open_session()` (called on the VoiceService's ASR worker
+    thread) loads it, so a companion that only ever sees headless `voice.text` never pays the
+    model load (≈1 s, ~0.5 GB RSS). `preload()` loads it now on a background thread."""
+
+    def __init__(self, factory, *, name: str, profile: Profile, model_sha: str | None = None):
+        self._factory = factory
+        self._eng = None
+        self._lock = threading.Lock()
+        self.name, self.profile, self.model_sha = name, profile, model_sha
+        self.error: BaseException | None = None
+
+    @classmethod
+    def moonshine(cls) -> LazyEngine:
+        return cls(MoonshineEngine, name=models.engine_id(), profile=MoonshineEngine.profile,
+                   model_sha=models.moonshine_model_sha())
+
+    @property
+    def loaded(self) -> bool:
+        return self._eng is not None
+
+    def get(self):
+        with self._lock:
+            if self._eng is None:
+                try:
+                    self._eng = self._factory()
+                except BaseException as e:
+                    self.error = e
+                    raise
+                self.name = getattr(self._eng, "name", self.name)
+                self.model_sha = getattr(self._eng, "model_sha", self.model_sha)
+            return self._eng
+
+    def preload(self) -> threading.Thread:
+        def run():
+            try:
+                self.get()
+            except Exception:  # noqa: BLE001 - reported on first use (self.error)
+                pass
+        t = threading.Thread(target=run, name="edith-asr-load", daemon=True)
+        t.start()
+        return t
+
+    def open_session(self):
+        return self.get().open_session()
+
+    def close(self) -> None:
+        if self._eng is not None and hasattr(self._eng, "close"):
+            self._eng.close()
 
 
 # ---------------------------------------------------------------------------- test double

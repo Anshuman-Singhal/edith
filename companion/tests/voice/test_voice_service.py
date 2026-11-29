@@ -209,11 +209,12 @@ def test_reset_abandons_without_final():
 
 
 def test_safety_sink_feeds_lines_then_intent():
-    calls = []
+    calls, snrs = [], []
 
     class Core:
-        def on_voice_line(self, sid, text, conf=None):
+        def on_voice_line(self, sid, text, conf=None, *, snr_db=None):
             calls.append(("line", sid, text))
+            snrs.append(snr_db)
 
         def on_intent(self, intent):
             calls.append(("intent", intent.session_id, intent.utterance.text,
@@ -228,3 +229,4 @@ def test_safety_sink_feeds_lines_then_intent():
     asyncio.run(go())
     assert calls[:2] == [("line", "s", "And then you confirm it."), ("line", "s", "Confirm.")]
     assert calls[2][:4] == ("intent", "s", "And then you confirm it. Confirm.", "scripted")
+    assert len(snrs) == 2 and snrs[0] is not None and snrs[0] == snrs[1]   # L28: press SNR

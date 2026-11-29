@@ -18,7 +18,9 @@ These are plain (non-blocking) calls for sync bus callbacks; they need a running
 Per press: frames are taken in `seq` order (duplicates and late frames dropped, short gaps
 filled with silence), pre-roll frames (`preroll: true`, from finger DOWN, C46) are part of the
 session, the press ends at `ptt_up`/session stop plus a 150 ms tail, and `finish()` returns
-every ASR line. The final carries the joined session text (C101); `on_final` gets the lines.
+every ASR line. The final carries the joined session text (C101); `on_final` gets the lines
+and the press SNR estimate (`SessionResult.snr_db`, `voice/snr.py`; the L28 voice-confirm gate:
+received frames only, wire-gap fill excluded).
 `trigger: text` sessions have no audio and are ignored here (headless `voice.text` goes to the
 safety core directly). The ASR runs on one worker thread so the event loop never waits on it.
 """
@@ -40,6 +42,7 @@ from edith_common.models import VoiceFinal, VoicePartial, VoiceSessionStart, Voi
 from pydantic import ValidationError
 
 from .asr import SR, AsrEngine, AsrResult, AsrSession
+from .snr import SnrMeter
 
 __all__ = ["VoiceService", "SessionResult", "safety_sink"]
 
@@ -65,6 +68,7 @@ class SessionResult:
     end_to_final_ms: float | None     # wall ms from ptt_up/stop receipt to the final (incl. tail)
     finalize_ms: float                # wall ms inside the engine's finish()
     partials_sent: int
+    snr_db: float | None = None       # press SNR estimate (L28 gate), None without audio
 
     @property
     def text(self) -> str:
@@ -91,6 +95,7 @@ class _Sess:
     partials_sent: int = 0
     done: asyncio.Event = field(default_factory=asyncio.Event)
     result: SessionResult | None = None
+    snr: SnrMeter = field(default_factory=SnrMeter)
 
 
 _END = object()
@@ -221,6 +226,7 @@ class VoiceService:
         s.frames += 1
         s.preroll += bool(hdr.get("preroll"))
         s.audio_bytes += len(payload)
+        s.snr.add(payload)
         s.queue.put_nowait(payload)
 
     async def on_press_end(self) -> None:
@@ -317,7 +323,7 @@ class VoiceService:
         s.result = SessionResult(
             s.sid, s.trigger, list(res.lines), res.conf, self.engine.name, self.engine.profile,
             self.engine.model_sha, s.audio_bytes / (2 * SR) * 1000, s.frames, s.preroll,
-            s.dropped, s.gap_filled, e2f, res.finalize_ms, s.partials_sent)
+            s.dropped, s.gap_filled, e2f, res.finalize_ms, s.partials_sent, s.snr.snr_db)
         if self._open == s.sid:
             self._open = None
         await self._emit("voice.final", VoiceFinal(session_id=s.sid, text=s.result.text,
@@ -329,20 +335,22 @@ class VoiceService:
                     await r
             except Exception:  # noqa: BLE001
                 log.exception("on_final failed for %s", s.sid)
-        log.info("voice final %s lines=%d frames=%d preroll=%d dropped=%d e2f=%.0fms",
-                 s.sid, len(res.lines), s.frames, s.preroll, s.dropped, e2f or -1)
+        log.info("voice final %s lines=%d frames=%d preroll=%d dropped=%d e2f=%.0fms snr=%s",
+                 s.sid, len(res.lines), s.frames, s.preroll, s.dropped, e2f or -1,
+                 None if s.result.snr_db is None else round(s.result.snr_db, 1))
         s.done.set()
 
 
 def safety_sink(core, parse_ctx: Callable[[], Any] | Any | None = None,
                 on_intent: Callable[[Any], Any] | None = None) -> Callable[[SessionResult], Any]:
     """`on_final` for the D3b `SafetyCore`: every ASR line -> `core.on_voice_line` (the confirm
-    rule reads these), then the D4 parse of the joined text -> `core.on_intent`."""
+    rule reads these, with the press SNR estimate for the L28 gate), then the D4 parse of the
+    joined text -> `core.on_intent`."""
     from edith_companion.intent import interpret
 
     def sink(res: SessionResult):
         for ln in res.lines:
-            core.on_voice_line(res.session_id, ln, res.conf)
+            core.on_voice_line(res.session_id, ln, res.conf, snr_db=res.snr_db)
         ctx = parse_ctx() if callable(parse_ctx) else parse_ctx
         intent = interpret(res.text, res.profile, ctx, session_id=res.session_id,
                            engine=res.engine, asr_conf=res.conf, model_sha=res.model_sha)

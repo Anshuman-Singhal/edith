@@ -100,7 +100,8 @@ A Confirmation is valid only if **all** of the following hold:
 4. The press belongs to this card: its `ctx.proposal_id == proposal_id`. A press with no `ctx.proposal_id` fails.
 5. The press is in time: its end is received ≤ `expires_ms` (10 s after `card_shown`, C06). The ASR final may arrive up to 1.5 s later; the HUD shows `processing` during that grace, never `not_sent_timeout` (C109).
 6. Method:
-   - **voice (`ptt`, `bt_ptt`, `text`):** the **joined session text** (§2) normalizes to exactly `confirm`. There is no stemming, so `confirmed` fails, and there is no confidence threshold when the engine gives none (`asr_conf=null`). In P1, the Vosk closed grammar `["confirm","cancel","say again","conform","confirmed","inform","concern","come from","firm","[unk]"]` must also return `confirm` (AND-agreement).
+   - **voice (`ptt`, `bt_ptt`, `text`):** the **joined session text** (§2) normalizes to exactly `confirm`. There is no stemming, so `confirmed` fails, and there is no confidence threshold when the engine gives none (`asr_conf=null`). In P1, the Vosk closed grammar `["confirm","cancel","say again","conform","confirmed","inform","concern","come from","firm","confer","confirm over","confirm out","[unk]"]` must also return `confirm` (AND-agreement). The decoys are pinned in `confirm_rule.DECOYS` and `voice/models.lock.yaml` (L28 added `confer`, `confirm over`, `confirm out`).
+   - **noise gate (L28, interim until D10b):** when the press carried audio, its SNR estimate (§7.2) must be ≥ 10 dB. Below it the confirm is refused with rule 6 `too loud: …`, the card stays open, and the HUD toast reads `TOO LOUD · TAP TO CONFIRM`; touch confirm (two-finger hold when enabled, companion touch) is unaffected. Headless `text` presses carry no audio and no estimate, so the gate does not apply to them.
    - **touch_temple:** only when `confirm.temple_enabled` (set after T7 passes with 0 false triggers); `two_finger_hold` with raw-timed `duration_ms ≥ 1000`.
    - **touch_companion:** a `/ui/touch` hold ≥1 s carrying the proposal_id.
 7. The gate re-check passes immediately before dispatch.
@@ -154,7 +155,23 @@ Moonshine gives no confidence (`conf: null`). `ScriptedEngine` is the model-free
 - `voice.partial` ≤2 Hz (ScaledClock); exactly one `voice.final` per press carrying the joined
   session text; `on_final(SessionResult)` gets every line (`safety_sink` feeds them to
   `SafetyCore.on_voice_line`, then the D4 `written` parse to `on_intent`);
-- `trigger: text` sessions are ignored (headless `voice.text` stays on the core).
+- `trigger: text` sessions are ignored (headless `voice.text` stays on the core);
+- every received frame (pre-roll included, gap fill excluded) feeds the press SNR meter
+  (`voice/snr.py`); `SessionResult.snr_db` goes with every line to `SafetyCore.on_voice_line`
+  (L28 gate, §7.2).
+
+**Runtime wiring (D3a, `world/wiring.py`).** One `VoiceService` per companion, fed by the glasses
+session that opened the voice session: `glasses.voice.session.start` → core, then service;
+`glasses.binary.audio.up` → service; `ptt_up`/`bt_ptt_up` → core, then `press_end`;
+`session.closed` → `reset`. Finals go to the glasses (`voice.final`/`voice.partial` broadcast),
+to the eventlog (`voice.final` with `engine`, `lines`, `snr_db`, `end_to_final_ms`), and to the
+core: lines → `on_voice_line`, then D4 `interpret(joined, "written", ctx at PTT release)` →
+`on_intent`. `EDITH_ASR=auto` (default: Moonshine loaded at the first audio press if fetched),
+`preload` (at start-up; the demo audio paths), `off`. `POST /ui/touch {token, proposal_id,
+hold_ms}` on :7401 is the companion touch confirm. Tested end to end by
+`companion/tests/voice/test_voice_up_mock.py` (`integration`, `needs_data`): replay WAV → `edith
+up` → Moonshine → card → `card_shown` → "confirm" WAV → Drone 1 AUTO.MISSION on Mock; then a
+0 dB "confirm" refused as TOO LOUD and a `/ui/touch` hold confirming.
 
 **Replay client** (`python -m edith_companion.voice.replay clip.wav`): `ptt_down{held_ms, ctx}` →
 `voice.session.start` → `audio.up` (the first `held_ms` ≤500 ms as a `preroll` burst, the rest at
@@ -197,3 +214,38 @@ wall-clock pass time (`Stream.add_audio`), so transcripts under CPU load are not
 ASR latency (`suites latency`, real-time streaming, 24 presses, under load): `finish()` p50 239 ms,
 p95 687 ms; end of speech → final incl. the 150 ms tail p50 389 ms, p95 837 ms (PLAN §3.2 budgets
 ≈170 ms for the final). Over the real gateway WS, ptt_up → `voice.final` < 1.5 s (tested).
+
+### 7.2 L28 noise gate (2026-11-29)
+
+**Estimator** (`voice/snr.py`, same code live and in the suite). 20 ms frame powers of the
+press audio (pre-roll and tail included, wire-gap fill excluded, floor −100 dBFS). Noise
+`N = 2.3 × mean(quietest 20 % of frames)`; speech `S = mean(frames > N + 3 dB) − N`;
+`snr = 10·log10(S/N)` clipped to [−20, 60] dB; no active frame → −20 dB (refused). The press's
+pre-roll (≥300 ms from finger DOWN) and 150 ms tail supply the quiet frames.
+
+**Calibration** against the D10a mixes (`python -m edith_companion.voice.snr`: "confirm" + 16
+lures × 3 voices × 2 seeds = 102 presses per SNR; error = estimate − mix SNR): `NOISE_K = 2.3`
+puts the median error at the 10 dB gate at −0.02 dB (p10 −0.64, p90 +1.07; 52 % read < 10 dB).
+Median error 0 dB +2.8, 5 dB +1.1, 15 dB −0.75, 20 dB −1.2; every 5/0 dB mix reads < 10 dB,
+every 15/20 dB mix reads ≥ 10 dB, clean Kokoro reads 60 dB. On *stationary* white noise the
+estimate reads 3–5 dB low (tested): more presses refused, the safe side (L26). So about half of
+the presses mixed at exactly 10 dB are refused by design.
+
+**Lure suite with the gate** (`suites lures`, `runs/voice/lures-20261129T110059.json`, 2-CPU box
+under load):
+
+| Condition | Presses (lures + controls) | Gated (refused, touch instead) | Lure confirms after gate | Control accepts after gate | Estimate median |
+|---|---|---|---|---|---|
+| clean | 213 | 0 | 0 | 8/9 | 60 dB |
+| 10 dB | 147 | 59 (40 %) | 0 | 6/9 (3 gated) | 10.1 dB |
+| 5 dB | 147 | 147 | 0 | 0/9 | 6.2 dB |
+| 0 dB | 147 | 147 | 0 | 0/9 | 2.7 dB |
+
+**L28 bar (clean + 10 dB presses that pass the gate): met.** 0/286 lure confirms; positive-control
+FRR 1/15 = 6.7 % (≤20 %, valid). Ungated (D10a semantics) the same run had 2/618 lure confirms
+(`"confirm, out"`/af_heart/0 dB and `"confirm, over"`/bf_emma/0 dB → `Confirm.`), both refused by
+the gate. `test_voice_lures.py::test_audio_lure_suite` is now a normal (`needs_data`, `slow`) test
+asserting the L28 bar. Caveat: Moonshine's transcripts are not bit-reproducible under CPU load
+(D10a once saw `confer`@10 dB → `Confirm.`); a 10 dB press that reads ≥10 dB and is misheard
+that way would still confirm, which is why D10b's bake-off stays on the plan.
+

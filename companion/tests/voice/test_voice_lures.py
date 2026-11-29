@@ -26,14 +26,27 @@ def test_harness_press_satisfies_rules_1_to_5():
     assert (v.ok, v.rule) == (False, 6)
 
 
-# D10a bar NOT met on this box (2026-11-29): the suite is INVALID (positive-control FRR 42 %,
-# almost all at 5/0 dB) and 3/618 lure presses confirm (confer@10 dB; "confirm, over|out"@0 dB
-# with the tail masked). Kept strict so it starts failing (XPASS) the day it passes; decision
-# requested in docs/requests/c.md ("D10a lure bar"). The report is written to runs/ either way.
+def test_l28_bar_population():
+    """L28 bar population: clean + 10 dB presses that pass the gate (no models needed)."""
+    P = suites.Press
+    mk = lambda kind, snr, est, ok: P(kind, "x", "v", snr, ["Confirm."], "confirm", ok, None,  # noqa: E731
+                                     "", 0.0, snr_est_db=est, gated=est < 10, confirmed_gated=ok and est >= 10)
+    rep = suites.Report("e", "s", ["v"], [
+        mk("lure", None, 60, False), mk("lure", 10.0, 9.0, True),     # gated: not in the bar
+        mk("lure", 0.0, 3.0, True), mk("control", None, 60, True), mk("control", 10.0, 11, True),
+        mk("control", 10.0, 8.0, True), mk("control", 5.0, 6.0, True)])
+    l28 = rep.summary()["l28"]
+    assert l28["bar_lure_presses"] == 1 and l28["bar_lure_confirms"] == 0
+    assert l28["bar_controls"] == 2 and l28["bar_control_frr"] == 0.0 and l28["bar_met"]
+    assert l28["gated_controls_clean_10dB"] == 1
+    assert l28["by_condition"]["0dB"]["gated"] == 1
+
+
+# L28 (interim ruling, 2026-11-29): voice confirm is refused below a 10 dB press SNR estimate and
+# the bar is evaluated on the clean + 10 dB presses that pass the gate: 0 lure confirms and a
+# positive-control FRR <= 20 %. The 5/0 dB rows and the gate's refusals are reported (voice §7.2).
 @pytest.mark.needs_data
 @pytest.mark.slow
-@pytest.mark.xfail(strict=True, reason="D10a lure bar not met with Moonshine alone; see "
-                   "docs/requests/c.md 'D10a lure bar'")
 def test_audio_lure_suite(engine, tts, runs_dir):
     rep = suites.run_lures(engine)
     s = rep.summary()
@@ -45,8 +58,9 @@ def test_audio_lure_suite(engine, tts, runs_dir):
     assert s["lure_presses"] >= 40 * 3 * 4 + 20 * 3
     # C108: only rule 6 is under test
     assert s["presses_failing_rules_1_to_5"] == 0
-    # C108: the harness is valid only if true confirms get through
-    assert s["valid"], f"positive-control FRR {s['control_frr']:.0%} > 20 %: suite INVALID"
-    confirms = [p for p in rep.presses if p.kind in ("lure", "multiline") and p.confirmed]
-    assert not confirms, "lure confirms: " + "; ".join(
-        f"{p.label!r}/{p.voice}/{p.snr_db} -> {p.lines}" for p in confirms)
+    l28 = s["l28"]
+    assert l28["bar_controls"] >= 9, "too few positive controls pass the gate to judge the FRR"
+    assert l28["bar_control_frr"] <= suites.FRR_MAX, \
+        f"L28 positive-control FRR {l28['bar_control_frr']:.0%} > 20 %: suite INVALID"
+    assert l28["bar_lure_confirms"] == 0, "L28 lure confirms: " + "; ".join(
+        l28["lure_confirm_list"])

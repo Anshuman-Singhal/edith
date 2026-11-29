@@ -60,18 +60,25 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--detector", choices=["gt", "yolox", "off"], default="gt")
     ap.add_argument("--speed", type=float, default=None)
     ap.add_argument("--emulator", choices=["sbs", "mono"], default=None)
-    ap.add_argument("--glasses", metavar="IP", default=None, help="real glasses on the LAN")
+    ap.add_argument("--glasses", metavar="IP", nargs="?", const="lan", default=None,
+                    help="real glasses on the LAN (with --demo: the presentation path; the "
+                         "companion listens on every interface and prints the adb line)")
     ap.add_argument("--tak", choices=["mesh-emu", "mesh", "tcp", "off"], default="mesh-emu")
     ap.add_argument("--px4-endpoint", action="append", default=[], metavar="HOST:PORT")
     ap.add_argument("--port-base", type=int, default=None)
     ap.add_argument("--run-dir")
     ap.add_argument("--duration", type=float, default=None, help="sim seconds, then exit")
-    ap.add_argument("--token", default="edith-dev")
+    ap.add_argument("--token", default=None, help="WS token (default edith-dev; with "
+                    "--demo --glasses a fresh random token)")
     ap.add_argument("--dry-run", action="store_true", help="validate + write the plan only")
     ap.add_argument("--demo", action="store_true",
                     help="live terminal demo: type utterances, watch the panel (speed 1)")
     ap.add_argument("--script", action="store_true",
                     help="with --demo: play the scenario with narration instead of typing")
+    ap.add_argument("--mic", action="store_true",
+                    help="with --demo: talk through the laptop mic (Enter starts/stops a press)")
+    ap.add_argument("--wav", action="append", default=[], metavar="FILE",
+                    help="with --demo: inject this WAV as a PTT press at start (repeatable)")
     ap.add_argument("--t0-delay-s", type=float, default=None, help=argparse.SUPPRESS)
     return ap
 
@@ -97,13 +104,38 @@ def px4_endpoint_allowed(endpoint: str, registry: Path = LAUNCHER_REGISTRY) -> t
 
 def validate(a: argparse.Namespace, registry: Path = LAUNCHER_REGISTRY) -> argparse.Namespace:
     """Apply the clock/safety rules; raise `Refusal` for a refused combination."""
-    if getattr(a, "demo", False):
+    a.demo_glasses = False
+    if not getattr(a, "demo", False) and (getattr(a, "mic", False) or getattr(a, "wav", [])):
+        raise Refusal("edith up: --mic and --wav are demo options (use --demo)")
+    if getattr(a, "demo", False) and a.glasses:
+        # Presentation path: real glasses on the LAN drive the HUD and talk through the
+        # VoiceService; typed panel commands reach the companion only over loopback HTTP
+        # (`/ui/say`, token-checked), never over the WS, so text injection stays off (C87).
+        if a.script or a.mic or a.wav:
+            raise Refusal("edith up: --demo --glasses takes the operator's voice from the "
+                          "glasses; --script/--mic/--wav are for the headless demo")
+        if a.assets != "mock" or a.emulator:
+            raise Refusal("edith up: --demo --glasses runs only with --assets mock and no "
+                          "emulator (typed commands must never reach a Phase 1 vehicle)")
+        if a.headless:
+            raise Refusal("edith up: --demo --glasses is not headless")
+        a.demo_glasses = True
+        a.scenario = a.scenario or "scenarios/demo_vignette.yaml"
+        if a.speed is None:
+            a.speed = 1.0
+        if a.token is None:
+            import secrets
+
+            a.token = secrets.token_urlsafe(9)
+    elif getattr(a, "demo", False):
         # The terminal demo is a headless session (no glasses; FakeGlasses types for the
         # presenter), so text injection is on and glasses/emulator are refused (C87).
         a.headless = True
         a.scenario = a.scenario or "scenarios/demo_vignette.yaml"
         if a.speed is None:
             a.speed = 1.0
+    if a.token is None:
+        a.token = "edith-dev"
     if a.assets == "px4":
         if a.speed not in (None, 1.0):
             print(f"edith up: --assets px4 forces --speed 1 (was {a.speed})", file=sys.stderr)
@@ -162,6 +194,13 @@ class Supervisor:
         e.update(ScaledClock.env(self.t0_ns, self.args.speed))
         e["EDITH_RUN_DIR"] = str(self.run_dir)
         e["EDITH_PORT_BASE"] = str(self.base)
+        a = self.args
+        if getattr(a, "demo", False) and (getattr(a, "mic", False) or getattr(a, "wav", [])
+                                          or getattr(a, "demo_glasses", False)):
+            e.setdefault("EDITH_ASR", "preload")      # no model load on the first press
+        e.pop("EDITH_LOCAL_SAY", None)
+        if getattr(a, "demo_glasses", False):
+            e["EDITH_LOCAL_SAY"] = "1"                # loopback-only /ui/say for the panel
         return e
 
     def plan(self) -> list[Proc]:
@@ -185,12 +224,17 @@ class Supervisor:
             comp += ["--tak", a.tak]
         if a.scenario:
             comp += ["--scenario", str(a.scenario)]
+        if getattr(a, "demo_glasses", False):
+            cfg = self.run_dir / "companion.yaml"     # the glasses reach the laptop over Wi-Fi
+            comp += ["--config", str(cfg)]
         out.append(Proc("companion", comp))
         return out
 
     def write_manifest(self) -> None:
         self.run_dir.mkdir(parents=True, exist_ok=True)
         (self.run_dir / "logs").mkdir(exist_ok=True)
+        if getattr(self.args, "demo_glasses", False):
+            (self.run_dir / "companion.yaml").write_text("host: 0.0.0.0\n")
         man = {"t0_ns": self.t0_ns, "speed": self.args.speed, "port_base": self.base,
                "args": {k: v for k, v in vars(self.args).items()},
                "processes": [{"name": p.name, "argv": p.argv} for p in self.procs]}
@@ -372,9 +416,29 @@ class Supervisor:
         sc = load_scenario(self.args.scenario)
         self.scenario = sc
         sc_dict = load_yaml(Path(self.args.scenario).read_text())
-        fg = FakeGlasses(f"ws://127.0.0.1:{port('ws', 0, self.base)}/v1/ws", self.args.token,
-                         clock=self.clock)
-        await fg.connect(5.0)
+        self.presser = None
+        if getattr(self.args, "demo_glasses", False):
+            from edith_tools.supervisor.demo import PanelGlasses, glasses_banner, lan_ip
+
+            fg = PanelGlasses(port("http", 0, self.base), self.args.token, self.clock)
+            await fg.connect(5.0)
+            ip = self.args.glasses if self.args.glasses not in (None, "lan") else lan_ip()
+            print(glasses_banner(ip, port("ws", 0, self.base), self.args.token), flush=True)
+        else:
+            fg = FakeGlasses(f"ws://127.0.0.1:{port('ws', 0, self.base)}/v1/ws",
+                             self.args.token, clock=self.clock)
+            await fg.connect(5.0)
+            if self.args.demo:
+                from edith_tools.supervisor.demo import MIC_INSTALL, AudioPresser, mic_backend
+
+                self.presser = AudioPresser(fg)
+                if getattr(self.args, "mic", False):
+                    sd, why = mic_backend()
+                    if sd is None:
+                        print(f"edith up: --mic: no microphone ({why}).\n  Install it with: "
+                              f"{MIC_INSTALL}\n  Falling back to typed input.", flush=True)
+                    else:
+                        self.presser.open_mic(sd)
         self.glasses = fg
         detector = "gt" if self.args.detector == "gt" else "real"
         video = resolve_video(None, sc, self.args.headless, detector)
@@ -393,6 +457,12 @@ class Supervisor:
 
             panel = DemoPanel(fg, self.run_dir, self.t0_ns)
             panel_task = asyncio.create_task(panel.run())
+            for w in getattr(self.args, "wav", []) or []:
+                try:
+                    await self.presser.press_wav(w)
+                    panel.p(f"  >> WAV press sent: {w}")
+                except (OSError, ValueError) as e:
+                    panel.p(f"  WAV press failed ({w}): {e}")
             if not scripted:
                 inter_task = asyncio.create_task(interactive(self, panel))
         narrated: set[str] = set()
@@ -494,6 +564,8 @@ class Supervisor:
             for t in (panel_task, inter_task):
                 if t is not None:
                     t.cancel()
+            if self.presser is not None:
+                self.presser.close()
             if tm_task is not None:
                 tm_task.cancel()
             await fg.close()

@@ -17,7 +17,9 @@ vosk:
   package: vosk==0.3.45
   model_dir: models/voice/vosk/vosk-model-small-en-us-0.15
   # voice §5 rule 6 (P1): the closed grammar must also return "confirm"
-  grammar: [confirm, cancel, say again, conform, confirmed, inform, concern, come from, firm, "[unk]"]
+  # L28 adds the decoys confer, confirm over, confirm out (also `safety.confirm_rule.DECOYS`)
+  grammar: [confirm, cancel, say again, conform, confirmed, inform, concern, come from, firm, confer,
+            confirm over, confirm out, "[unk]"]
 artifacts:
   # --- Moonshine small-streaming-en (files of the download.moonshine.ai manifest group; the
   # optional decoder_kv_with_attention.ort for word timestamps is not used) ---

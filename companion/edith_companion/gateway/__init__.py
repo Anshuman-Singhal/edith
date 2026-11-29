@@ -14,16 +14,25 @@ WS rules:
 
 Every accepted inbound message is published on the bus as `glasses.<type>` with a dict
 `{session_id, role, type, src, seq, ts_ms, t_recv_ms, rtt_ms, body}` (`body` = typed model).
-HTTP: `/healthz` (JSON), `/metrics` (Prometheus text). `/ui/touch` is a later deliverable.
+HTTP: `/healthz` (JSON), `/metrics` (Prometheus text), `POST /ui/touch` (companion touch
+confirm: JSON `{token, proposal_id, hold_ms}`; the release is the request's receipt on the
+companion clock and the DOWN is `hold_ms` before it; published as `ui.touch
+{proposal_id, down_ms, up_ms}` for the safety core's `touch_companion` method, voice §5).
+Presenter panel (`./edith up --demo --glasses` only; env `EDITH_LOCAL_SAY=1`, loopback peers
+and the token required, never over the WS): `POST /ui/say {token, text}` → bus `ui.say` (a typed
+utterance pressed as `trigger: text` against the active glasses session), `POST /ui/stop
+{token}` → `ui.stop` (HOLD ALL), `GET /ui/hud?token=` → the current `hud.state` body.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import itertools
 import json
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -90,6 +99,10 @@ class Gateway:
         http_app = web.Application()
         http_app.router.add_get("/healthz", self._healthz)
         http_app.router.add_get("/metrics", self._metrics)
+        http_app.router.add_post("/ui/touch", self._ui_touch)
+        http_app.router.add_post("/ui/say", self._ui_say)
+        http_app.router.add_post("/ui/stop", self._ui_stop)
+        http_app.router.add_get("/ui/hud", self._ui_hud)
         self.ws_port = await self._serve(ws_app, self.cfg.ws())
         self.http_port = await self._serve(http_app, self.cfg.http())
         self._tasks.append(asyncio.create_task(self._hud_loop(), name="gateway.hud"))
@@ -323,6 +336,68 @@ class Gateway:
         if self.health_extra:
             body.update(self.health_extra())
         return web.json_response(body)
+
+    async def _ui_touch(self, request: web.Request) -> web.Response:
+        up = self.clock.now_ms()
+        try:
+            b = await request.json()
+            pid, hold = str(b["proposal_id"]), float(b["hold_ms"])
+        except (ValueError, KeyError, TypeError):
+            return web.json_response({"ok": False, "error": "need {token, proposal_id, "
+                                      "hold_ms}"}, status=400)
+        tok = b.get("token") or request.headers.get("X-Edith-Token")
+        if tok != self.cfg.token:
+            return web.json_response({"ok": False, "error": "bad token"}, status=401)
+        if not 0 <= hold <= 60_000:
+            return web.json_response({"ok": False, "error": "hold_ms out of range"}, status=400)
+        down = int(up - hold * self.clock.speed)      # hold is wall ms; the core is ScaledClock
+        self.bus.publish("ui.touch", {"proposal_id": pid, "down_ms": down, "up_ms": up})
+        return web.json_response({"ok": True, "proposal_id": pid, "down_ms": down,
+                                  "up_ms": up})
+
+    def _local_panel(self, request: web.Request, token: str | None) -> web.Response | None:
+        """None if this request may use the presenter panel, else the refusal."""
+        if os.environ.get("EDITH_LOCAL_SAY") != "1":
+            return web.json_response({"ok": False, "error": "panel disabled"}, status=404)
+        try:
+            loop = ipaddress.ip_address((request.remote or "").split("%")[0]).is_loopback
+        except ValueError:
+            loop = False
+        if not loop:
+            return web.json_response({"ok": False, "error": "loopback only"}, status=403)
+        if token != self.cfg.token:
+            return web.json_response({"ok": False, "error": "bad token"}, status=401)
+        return None
+
+    async def _ui_say(self, request: web.Request) -> web.Response:
+        try:
+            b = await request.json()
+            text = str(b["text"]).strip()
+        except (ValueError, KeyError, TypeError):
+            return web.json_response({"ok": False, "error": "need {token, text}"}, status=400)
+        if (no := self._local_panel(request, b.get("token"))) is not None:
+            return no
+        if not text or len(text) > 300:
+            return web.json_response({"ok": False, "error": "text 1..300 chars"}, status=400)
+        rec = {"text": text, "t_recv_ms": self.clock.now_ms(), "result": None}
+        self.bus.publish("ui.say", rec)
+        return web.json_response({"ok": True, "text": text, "result": rec["result"]})
+
+    async def _ui_stop(self, request: web.Request) -> web.Response:
+        try:
+            b = await request.json()
+        except ValueError:
+            b = {}
+        if (no := self._local_panel(request, b.get("token"))) is not None:
+            return no
+        self.bus.publish("ui.stop", {"source": "companion"})
+        return web.json_response({"ok": True})
+
+    async def _ui_hud(self, request: web.Request) -> web.Response:
+        if (no := self._local_panel(request, request.query.get("token"))) is not None:
+            return no
+        st = self.projector.project(self.world, self.clock.now_ms(), 0)  # glasses seq untouched
+        return web.Response(text=st.model_dump_json(), content_type="application/json")
 
     async def _metrics(self, request: web.Request) -> web.Response:
         lines = [f"edith_gateway_sessions {len(self.sessions)}"]

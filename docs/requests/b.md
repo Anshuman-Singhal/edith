@@ -46,3 +46,14 @@
   are detected fine. Fix in the scenario/sprite (deer height) or `min_px_h`, or move deer-1
   closer to leg 2.
 - blocking: D6 "every expect passes".
+
+## 2026-11-29 · WS-B (integration) → WS-B (fake_glasses owner) · `FakeGlasses.send_binary`
+- what: a public `send_binary(header, payload)` (and `enqueue(type, body)`) on FakeGlasses.
+- why: `supervisor/demo.py::AudioPresser` (`--demo --mic/--wav`) sends `audio.up` over the
+  FakeGlasses socket through the private `_ws`/`_enqueue` to keep the press on the same session.
+- blocking: no.
+
+## 2026-11-29 · WS-B (integration) → WS-A · optional `sounddevice` in the `voice` extra
+- what: consider `sounddevice` (MIT; needs system PortAudio) in the `voice` extra.
+- why: `./edith up --demo --mic` and `voice.mic_demo` print `uv pip install sounddevice` today.
+- blocking: no.
