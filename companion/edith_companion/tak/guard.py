@@ -3,7 +3,9 @@
 Every outbound event passes `ScopeGuard.check` with its provenance. Refused:
 - any `type`/`how` pair outside the §7 table,
 - `a-h-*` (and any non-`u` affiliation on a track) without `affiliation_src=human`,
-- anything describing a friend-associated track (`assoc_friend_uid` set, C52/C98).
+- anything describing a friend-associated track (`assoc_friend_uid` set, C52/C98),
+- a track-row type from any source but `track`, except a `retract` that is already stale
+  (`stale <= time`: the ATAK-CIV delete fallback re-sends the last event expired).
 Each refusal is logged (logger ``edith.tak.guard``) and kept in `refusals`.
 """
 
@@ -34,7 +36,8 @@ ALLOWED: list[tuple[str, re.Pattern, frozenset[str]]] = [
 
 @dataclass(frozen=True)
 class Provenance:
-    """Where an outbound event came from. `kind` is self|asset|spi|point|track|delete|ping."""
+    """Where an outbound event came from. `kind` is
+    self|asset|spi|point|track|delete|retract|ping."""
 
     kind: str
     affiliation_src: str | None = None    # tracks: machine|human
@@ -46,7 +49,7 @@ class ScopeGuard:
     def __init__(self) -> None:
         self.refusals: list[dict] = []
 
-    def _refuse(self, ev: CotEvent, prov: Provenance, reason: str) -> str:
+    def refuse(self, ev: CotEvent, prov: Provenance, reason: str) -> str:
         rec = {"uid": ev.uid, "type": ev.type, "how": ev.how, "kind": prov.kind,
                "track_id": prov.track_id, "reason": reason}
         self.refusals.append(rec)
@@ -58,15 +61,16 @@ class ScopeGuard:
         row = next((name for name, rx, hows in ALLOWED
                     if rx.fullmatch(ev.type) and ev.how in hows), None)
         if row is None:
-            return self._refuse(ev, prov, "type/how outside the §7 table")
+            return self.refuse(ev, prov, "type/how outside the §7 table")
         if ev.type.startswith("a-h") and prov.affiliation_src != "human":
-            return self._refuse(ev, prov, "a-h-* without affiliation_src=human (I6)")
+            return self.refuse(ev, prov, "a-h-* without affiliation_src=human (I6)")
         if prov.kind == "track":
             # a delete of a track published before its association is allowed (kind "delete")
             if prov.assoc_friend_uid:
-                return self._refuse(ev, prov, "friend-associated track (C52)")
+                return self.refuse(ev, prov, "friend-associated track (C52)")
             if ev.type[2] != "u" and prov.affiliation_src != "human":
-                return self._refuse(ev, prov, "non-unknown affiliation from a machine source (I6)")
-        elif row in ("machine track / MARK", "human reclassify"):
-            return self._refuse(ev, prov, f"track type from a {prov.kind!r} source")
+                return self.refuse(ev, prov, "non-unknown affiliation from a machine source (I6)")
+        elif row in ("machine track / MARK", "human reclassify") and not (
+                prov.kind == "retract" and ev.stale_ms <= ev.time_ms):
+            return self.refuse(ev, prov, f"track type from a {prov.kind!r} source")
         return None

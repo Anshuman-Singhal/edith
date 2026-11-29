@@ -88,23 +88,47 @@ class LinkMonitor:
 class Outbox:
     """SQLite-backed outbox. Segment 0 = lookback (events sent just before detection),
     segment 1 = queue. PLI kinds are compacted to the latest per uid (in the queue only);
-    every event keeps the bytes it was built with, so its original `time` is preserved."""
+    every event keeps the bytes it was built with, so its original `time` is preserved.
 
-    def __init__(self, path: str = ":memory:"):
+    With a file `path` (the runtime uses ``$EDITH_RUN_DIR/tak_outbox.sqlite``) the queue survives
+    a companion restart; rows already stale at open are dropped. Above `max_rows` the oldest
+    `droppable` row (a machine `m-f` track update) goes first, then the oldest row of any kind."""
+
+    def __init__(self, path: str = ":memory:", *, now_ms: int | None = None,
+                 max_rows: int = 20_000):
+        self.max_rows = max_rows
         self.db = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.execute("CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT,"
                         " seg INTEGER, uid TEXT, kind TEXT, time_ms INTEGER, stale_ms INTEGER,"
-                        " data BLOB)")
+                        " droppable INTEGER DEFAULT 0, data BLOB)")
         self.stats = {"enqueued": 0, "compacted": 0, "lookback": 0, "dropped_expired": 0,
-                      "flushed": 0}
+                      "dropped_cap": 0, "flushed": 0}
+        if now_ms is not None:
+            cur = self.db.execute("DELETE FROM outbox WHERE stale_ms <= ?", (now_ms,))
+            self.stats["dropped_expired"] += cur.rowcount
 
-    def enqueue(self, uid: str, kind: str, time_ms: int, stale_ms: int, data: bytes) -> None:
+    def close(self) -> None:
+        self.db.close()
+
+    def enqueue(self, uid: str, kind: str, time_ms: int, stale_ms: int, data: bytes, *,
+                droppable: bool = False) -> None:
         self.stats["enqueued"] += 1  # counted before compaction (C97)
         if kind in PLI_KINDS:
             cur = self.db.execute("DELETE FROM outbox WHERE seg=1 AND uid=? AND kind=?", (uid, kind))
             self.stats["compacted"] += cur.rowcount
-        self.db.execute("INSERT INTO outbox (seg, uid, kind, time_ms, stale_ms, data) VALUES"
-                        " (1, ?, ?, ?, ?, ?)", (uid, kind, time_ms, stale_ms, data))
+        self.db.execute("INSERT INTO outbox (seg, uid, kind, time_ms, stale_ms, droppable, data)"
+                        " VALUES (1, ?, ?, ?, ?, ?, ?)",
+                        (uid, kind, time_ms, stale_ms, int(droppable), data))
+        if len(self) > self.max_rows:
+            row = (self.db.execute("SELECT seq FROM outbox WHERE droppable=1 ORDER BY seq LIMIT 1")
+                   .fetchone() or self.db.execute("SELECT seq FROM outbox ORDER BY seq LIMIT 1")
+                   .fetchone())
+            self.db.execute("DELETE FROM outbox WHERE seq=?", row)
+            self.stats["dropped_cap"] += 1
+            if self.stats["dropped_cap"] == 1:
+                log.warning("TAK outbox over %d rows: dropping the oldest", self.max_rows)
 
     def add_lookback(self, rows: list[tuple[str, str, int, int, bytes]]) -> None:
         self.stats["lookback"] += len(rows)
@@ -114,11 +138,13 @@ class Outbox:
     def __len__(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
 
-    def drain(self, now_ms: int) -> list[bytes]:
-        """All unexpired events, lookback first, then the queue, each in enqueue order."""
-        rows = self.db.execute("SELECT stale_ms, data FROM outbox ORDER BY seg, seq").fetchall()
+    def drain(self, now_ms: int) -> list[tuple[str, str, bytes]]:
+        """All unexpired `(uid, kind, data)`, lookback first, then the queue, each in enqueue
+        order. The caller re-checks each against current state before sending."""
+        rows = self.db.execute("SELECT stale_ms, uid, kind, data FROM outbox"
+                               " ORDER BY seg, seq").fetchall()
         self.db.execute("DELETE FROM outbox")
-        out = [bytes(d) for s, d in rows if s > now_ms]
+        out = [(u, k, bytes(d)) for s, u, k, d in rows if s > now_ms]
         self.stats["dropped_expired"] += len(rows) - len(out)
         self.stats["flushed"] += len(out)
         return out

@@ -18,52 +18,35 @@ import asyncio
 import json
 import logging
 import signal
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from edith_common.clock import ScaledClock
 from edith_common.ports import port
 
+# pure CoT helpers only (no companion runtime state): the router stays an independent fake
+from edith_companion.tak import cot
+from edith_companion.tak.events import build_pong
+from edith_companion.tak.transports import split_xml_stream
+
 __all__ = ["CotRouter", "summarize", "read_log", "main"]
 
 log = logging.getLogger("edith.cot_router")
-_MESH = b"\xbf\x01\xbf"
-
-
-def _fmt(ms: int) -> str:
-    import datetime as _dt
-
-    d = _dt.datetime.fromtimestamp(ms // 1000, tz=_dt.UTC)
-    return d.strftime("%Y-%m-%dT%H:%M:%S") + f".{ms % 1000:03d}Z"
 
 
 def summarize(data: bytes) -> dict:
     """Best-effort header fields of one CoT payload (XML or TAK v1 mesh)."""
     try:
-        if data[:3] == _MESH:
-            import takproto
-
-            e = takproto.parse_proto(bytearray(data)).cotEvent
-            return {"fmt": "v1", "uid": e.uid, "type": e.type, "how": e.how,
-                    "time": _fmt(e.sendTime), "stale": _fmt(e.staleTime), "remarks": None}
-        root = ET.fromstring(data)
-        if root.tag != "event":
-            raise ValueError(f"not a CoT event: <{root.tag}>")
-        rem = root.find("detail/remarks")
-        return {"fmt": "xml", "uid": root.get("uid"), "type": root.get("type"),
-                "how": root.get("how"), "time": root.get("time"), "stale": root.get("stale"),
-                "remarks": None if rem is None else (rem.text or "")}
-    except Exception as e:  # logged, not fatal
-        return {"fmt": "bad", "error": str(e)}
+        e = cot.parse(data)
+    except Exception as ex:  # logged, not fatal
+        return {"fmt": "bad", "error": str(ex)}
+    return {"fmt": "v1" if data[:3] == cot.MESH_V1_HEADER else "xml", "uid": e.uid,
+            "type": e.type, "how": e.how, "time": cot.fmt_time(e.time_ms),
+            "stale": cot.fmt_time(e.stale_ms), "remarks": e.remarks}
 
 
 def _pong(ping_uid: str, now_ms: int) -> bytes:
-    t, st = _fmt(now_ms), _fmt(now_ms + 20_000)
-    return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-            f'<event version="2.0" uid="{ping_uid}" type="t-x-c-t-r" how="h-g-i-g-o" '
-            f'time="{t}" start="{t}" stale="{st}">\n'
-            f'<point lat="0.0000000" lon="0.0000000" hae="0.0" ce="9999999.0" le="9999999.0"/>\n'
-            f"<detail>\n</detail>\n</event>").encode()
+    ping = cot.CotEvent(ping_uid, "t-x-c-t", cot.HOW_CONTROL, now_ms, now_ms)
+    return cot.to_xml(build_pong(ping, now_ms)).encode()
 
 
 class _Udp(asyncio.DatagramProtocol):
@@ -147,10 +130,7 @@ class CotRouter:
         try:
             while chunk := await reader.read(65536):
                 buf += chunk
-                while (i := buf.find(b"</event>")) >= 0:
-                    j = i + len(b"</event>")
-                    ev = bytes(buf[:j]).strip()
-                    del buf[:j]
+                for ev in split_xml_stream(buf):
                     self._handle(ev, "tcp", writer, lambda d: writer.write(d + b"\n"))
         except (ConnectionError, asyncio.IncompleteReadError):
             pass

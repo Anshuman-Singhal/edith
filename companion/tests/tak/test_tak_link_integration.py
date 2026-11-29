@@ -18,7 +18,7 @@ from edith_companion.tak import events as E
 from edith_companion.tak.transports import MeshTransport
 
 pytestmark = pytest.mark.integration
-SPEED = 4.0
+SPEED = 2.0   # wall margins: 1 sim-s = 0.5 wall-s
 log = logging.getLogger(__name__)
 
 
@@ -80,12 +80,13 @@ def test_mesh_emu_partition_25s(base, tmp_path):
                                 clock, 3, 0.02)
             svc.publish_track(make_track("A", "person", 101, 200))
             t_pre = svc._live[cot.track_uid("companion-01", "A")].time_ms
+            li = svc.monitor.last_inbound_ms
             t_part = clock.now_ms()
             shaper.add(Window("tak:*", relay.sim_s(), relay.sim_s() + 25.0))
             t_end = t_part + 25_000
             a_times = []
             for k in range(12):                     # A moves every 2 s through the window
-                await clock.asleep(2.0)
+                assert await _until(lambda k=k: clock.now_ms() >= t_part + 2000 * (k + 1), clock, 3)
                 svc.publish_track(make_track("A", "person", 102 + k, 200))
                 a_times.append(svc._live[cot.track_uid("companion-01", "A")].time_ms)
                 if k == 0:
@@ -102,8 +103,14 @@ def test_mesh_emu_partition_25s(base, tmp_path):
             enq = svc.outbox.stats["enqueued"]
             assert await _until(lambda: clock.now_ms() >= t_end, clock, 5)
             assert await _until(lambda: svc.link_state == "ok", clock, 4)
-            await clock.asleep(1.0)
-            return svc, changes, t_part, t_end, t_pre, a_times, enq, read_log(
+            # the flush ends with A's latest live state (also queued): wait for both copies
+            a_last = cot.fmt_time(a_times[-1])
+            assert await _until(lambda: sum(r.get("uid") == cot.track_uid("companion-01", "A")
+                                            and r.get("time") == a_last
+                                            for r in router.records) >= 2, clock, 3)
+            # the relay is a router peer now, so the next 2 s teammate PLI is fanned out to us
+            assert await _until(lambda: "EDITH-SIM-tm-2" in svc.teammates, clock, 3)
+            return svc, changes, t_part, li, t_end, t_pre, a_times, enq, read_log(
                 tmp_path / "router.jsonl")
         finally:
             tm_task.cancel()
@@ -112,14 +119,16 @@ def test_mesh_emu_partition_25s(base, tmp_path):
             relay.stop()
             await router.stop()
 
-    svc, changes, t_part, t_end, t_pre, a_times, enq, recs = asyncio.run(main())
+    svc, changes, t_part, li, t_end, t_pre, a_times, enq, recs = asyncio.run(main())
     lost = [t for s, t in changes if s == "lost" and t > t_part]
     ok = [t for s, t in changes if s == "ok" and t > t_part]
-    assert lost and lost[0] - t_part <= 3000, (changes, t_part)
+    # 3 s of silence from the last packet heard before the window (+ one 100 ms tick, jitter)
+    assert lost and lost[0] - li <= 3000 + 250, (changes, li)
     assert ok and ok[0] - t_end <= 2000, (changes, t_end)
     assert enq >= 5, enq                                      # counted before compaction
     u = {k: cot.track_uid("companion-01", k) for k in "ABCD"}
-    after = [r for r in recs if r["t_ms"] >= ok[0] - 50 and r["type"] != "t-x-c-t"]
+    after = [r for r in recs if r["t_ms"] >= ok[0] - 50 and r["type"] != "t-x-c-t"
+             and (r.get("uid") or "").startswith("EDITH-companion-01-")]
     during = [r for r in recs if t_part + 500 < r["t_ms"] < t_end - 500]
     assert not [r for r in during if (r.get("uid") or "").startswith("EDITH-companion-01")], \
         "partition leaked"
@@ -155,7 +164,7 @@ def test_mesh_emu_partition_25s(base, tmp_path):
               and t_part <= cot.parse_time(r["time"])}
     assert len(self_q) <= 1
     assert svc.outbox.stats["dropped_expired"] >= 1
-    assert "EDITH-SIM-tm-2" in svc.teammates and svc.teammates["EDITH-SIM-tm-2"].source == "sim"
+    assert svc.teammates["EDITH-SIM-tm-2"].source == "sim"
 
 
 def test_tcp_stop_answering_pings_two_misses_lost(base, tmp_path):

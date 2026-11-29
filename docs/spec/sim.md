@@ -38,7 +38,8 @@ This module is owned by WS-D even though it sits under `common/`; that ownership
 
 - **Identity:** heartbeat `autopilot=12`, `type=2`, sysid = instance + 1. The companion uses sysid 245.
 - **Mode encoding:** `custom_mode = main<<16 | sub<<24`. The modes used are AUTO.TAKEOFF, AUTO.LOITER (4/3), AUTO.MISSION, AUTO.RTL, AUTO.LAND and **POSCTL.ORBIT (3/1)**.
-- **Acknowledgements:** one `COMMAND_ACK` per command.
+- **Acknowledgements:** one `COMMAND_ACK` per command. A malformed command (NaN/inf where an integer is expected) is `DENIED`; a handler that raises acks `FAILED`, is logged, and the vehicle keeps running.
+- **Orbit:** `DO_ORBIT` radius > 0 is clockwise, < 0 counter-clockwise (PX4). Yaw points at the centre; `GLOBAL_POSITION_INT` `vx/vy` report the tangential motion (the Mock keeps the velocity *course* separate from the *heading*), and braking out of an orbit slides along the course.
 - **Mode transitions:**
   - `DO_REPOSITION` → LOITER.
   - Mission end → LOITER.
@@ -50,7 +51,7 @@ This module is owned by WS-D even though it sits under `common/`; that ownership
   - A mode command (e.g. the safety-stop hold) is accepted during the delay and during the action.
   - `AssetState.failsafe.dll_countdown_s = COM_DL_LOSS_T + COM_FAIL_ACT_T − silence_s`.
   - **Link recovery during the hold (architect r4 nit 1; PX4 v1.18.0-rc2 `framework.cpp`, re-read in D2):** the delayed action is **not** cancelled. `removeAction()` keeps an `OnModeChangeOrDisarm` action and only flags it, and `_current_delay` keeps counting down, so the vehicle takes `NAV_DLL_ACT` at `t_loss + COM_FAIL_ACT_T` even if the link came back during the hold. Only a mode change (takeover), a disarm, or Hold being unavailable clears it. The vignette's RTL at ≈t324–325 therefore does not depend on the jam ending at t325, and the jam need not be lengthened.
-  - **Timestamp order:** MockVehicle evaluates the failsafe deadlines at a packet's arrival time *before* it processes that packet (`MockVehicle.feed` → `advance(t)` → failsafe update → handle), and logs the transition at the exact deadline, so a recovering packet processed late under CPU load cannot cancel or delay the RTL.
+  - **Timestamp order:** MockVehicle evaluates the failsafe deadlines at a packet's arrival time *before* it processes that packet (`MockVehicle.feed` → `advance(t)` → failsafe update → handle), and logs the transition at the exact deadline, so a recovering packet processed late under CPU load cannot cancel or delay the RTL. `UdpMock` takes the arrival time from the kernel (`SO_TIMESTAMPNS`), so a heartbeat that arrived in time but was read late by a starved thread does not cause a spurious hold; without kernel timestamps it falls back to processing time.
   - **Start-delay refill (sim r4 nit 1):** after a delayed hold, the start delay refills at dt/4 up to `COM_FAIL_ACT_T`; a second loss within ≈20 s gets a shorter hold. `DllFailsafe` models this.
   - Mock times link loss from the last GCS `HEARTBEAT` (as PX4 does); the companion times it from any inbound message, so PX4/Mock may lead the companion's view by ≤1 s (sim r4 nit 2).
   - UNVERIFIED until `record-px4`: whether PX4 treats a hold that equals the pre-failsafe user-intended mode as a takeover (Mock treats every accepted mode command as one); whether PX4 reports AUTO.LAND (Mock) or stays AUTO.RTL during RTL's descent; the PX4 types of the profile params (`edith_common.px4.encode.PARAM_TYPES`).
@@ -144,7 +145,7 @@ companion :16968 ⇄ linkshaper tak :16969 ⇄ fake CoT router :18088 (UDP fan-o
 | `vehicle_profile`, `profile_overrides` | §1 |
 | `basemap`, `ao`, `safety` | NAIP item (procedural if absent); AO polygon (= geofence, ENU m); safety limits (C38) |
 | `video` | `on|off|auto` |
-| `operator`, `teammates[]` | Timed paths `{t, e, n, heading?}`; teammates have `sprite` (rendered as persons) |
+| `operator`, `teammates[]` | Timed paths `{t, e, n, heading?}` (points in time order, loader-enforced); teammates have `sprite` (rendered as persons) and an optional CoT `uid` (default `EDITH-SIM-tm-<n>`, `n` from a `… 1-<n>` callsign or list position + 2; duplicates rejected). The teammate PLI and `simd` both place teammates with `mover.interp_path` |
 | `assets[]` | `id, callsign, instance, spawn{e,n}, camera{mode: synth|replay, w, h, hfov, pitch, gimbal, fps, clip?}` |
 | `gazetteer[]` | `name, e, n, area_m?, aliases[]` (C66) |
 | `entities[]` | `id, cls (vehicle|person|animal), sprite, path[] or loiter_radius_m` |
@@ -163,7 +164,8 @@ The scenario runner (WS-D, `sim/edith_sim/runner/`) is the only thing that execu
   - `on_card_shown(cb)` and `on_alert_shown(cb)` (with `alert_id`) fire when FakeGlasses emits those `hud.event`s.
   - The supervisor passes `--allow-text-injection` **only with `--headless`**. With it set, the gateway refuses any `sys.hello` whose role is `glasses` or `emulator`.
   - The supervisor refuses `--emulator` or real glasses at `--speed` ≠ 1, because glasses durations are wall ms (C94).
-- **Alert-to-entity join.** gt_detector (E) writes `gt_dets_<i>.jsonl {det_id, entity_id|null}`. The eventlog (B) records `alert.created{alert_id, track_id}` and `track.update{track_id, det_ids}`. The runner maps an alert to the GT entity holding the majority of its track's `det_id`s, reading the eventlog read-only. Post-hoc expects (`gt_entity`) use the same join. No truth enters the companion.
+- **Alert-to-entity join.** gt_detector (E) writes `gt_dets_<i>.jsonl {det_id, entity_id|null}`. The eventlog (B) records `alert.created{alert_id, track_id}` and `track.update{track_id, det_ids}`. The runner maps an alert to the GT entity holding the majority of its track's `det_id`s, reading the eventlog read-only and incrementally (byte offsets). An alert with no `track_id` (link, TAK, battery, task) or whose majority is no entity (a false alarm) is dropped after one poll; a re-shown banner is not queued twice. Post-hoc expects (`gt_entity`) use the same join. No truth enters the companion.
+- **Card-to-tasking match.** A shown card is attributed to the pending tasking `say` whose `cmd` has the same asset and steps as the card's `safety.proposal` in the eventlog (then same asset, then oldest); a tasking that produced no card within 30 s is dropped, so one `say_again` does not shift every later confirm.
 - **Shared planner.** The lint pre-run turns each tasking `say` into motion with its `cmd` and `edith_common.px4.plan_search`, the same planner the adapter calls. A D4 test asserts that the parser's output for every vignette `say` equals its `cmd`.
 
 ## 6. Anchored expects and scenario lint (L15, C63, C88)
@@ -203,13 +205,13 @@ with `within_s`. Absolute `by_t` is not allowed. The predicates are:
 | `tak{link: lost}` | 3 |
 | `tak{link: ok}` after a window | 0 |
 
-Pre-run models (D2, `sim/edith_sim/scenario/prerun.py`): card shown = say + s·L_card; dispatch = card + max(lockout, confirm − card) + s·L_cmd; the next composed step (MISSION_START or NAV_TAKEOFF) follows the arm by 1 s; orbit is sent once alt ≥ 0.9 × target; an alert is shown 3 s after an entity enters a drone's analytic FOV, + gt `latency_ms` + s·L_card; a stop holds every asset at stop + s·L_cmd; GCS heartbeats are 1 Hz and dropped inside `mavlink:` jam windows. Predicates with no row (`wire`, `alerts`, `router_log`, `assoc_friend`, `invariant_violations`, `cot` counts) contribute LB 0; an expect's LB is the max over its predicates; gt mode predicates take the max of the table formula and the pre-run measurement. Scenario YAML is parsed with true/false-only booleans, so `on:` and `video: off` stay strings.
+Pre-run models (D2, `sim/edith_sim/scenario/prerun.py`): card shown = say + s·L_card; dispatch = card + max(lockout, confirm − card) + s·L_cmd; the next composed step (MISSION_START or NAV_TAKEOFF) follows the arm by 1 s; orbit is sent once alt ≥ 0.9 × target; an alert is shown 3 s after an entity enters a drone's analytic FOV, + gt `latency_ms` + s·L_card; a stop holds every asset at stop + s·L_cmd; GCS heartbeats are 1 Hz; every uplink message (heartbeats **and** commands, missions) is dropped inside a `mavlink:` jam window, as on the real link. Predicates with no row (`wire`, `alerts`, `router_log`, `assoc_friend`, `invariant_violations`, `cot` counts) contribute LB 0; an expect's LB is the max over its predicates; gt mode predicates take the max of the table formula and the pre-run measurement. Scenario YAML is parsed with true/false-only booleans, so `on:` and `video: off` stay strings.
 
 `./edith scenario lint <file>` fails when:
 
 1. Any `within_s` is below its LB, or below LB + 2 s when LB > 0.
 2. A GT anchor never occurs in the pre-run.
-3. An event references an unknown id, an `expect` uses `by_t`, or a tasking `say` lacks `cmd`.
+3. An event references an unknown id, an `expect` uses `by_t`, or a tasking `say` lacks `cmd`; event ids are duplicated; an `on:` key is not one of `card_shown`, `alert_shown`, `event`, `gt` (plus the GT anchor's arguments) or a `gt` kind is unknown; or an event never fires in the pre-run.
 4. With `--beats`: any beat's anchor in the pre-run falls outside its window (C92).
 
 A lint test commits a deliberately infeasible copy of the vignette and asserts that lint rejects it.
