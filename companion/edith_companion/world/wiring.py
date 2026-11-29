@@ -180,8 +180,8 @@ class SafetyWiring:
             log.error("%s", why)
         self.c.bus.publish("voice.unavailable", {"reason": why, "session_id": session_id,
                                                  "mode": self.asr_mode})
-        self._emit("toast", {"text": "VOICE DOWN · USE TOUCH", "tier": "warning",
-                             "until_in_ms": 5_000})
+        # caution, not warning: a WARNING kills the card (C47), and touch must still confirm it
+        self._call(self.core.toast, "VOICE DOWN · USE TOUCH", "caution", 5_000)
 
     def _voice_for(self, gw_sid: str):
         """The VoiceService of one glasses session (built at its first audio press)."""
@@ -491,8 +491,8 @@ class SafetyWiring:
     def _violation(self, inv: str, detail: str) -> None:
         log.error("INVARIANT %s violated: %s", inv, detail)
         self.c.bus.publish("safety.invariant_violation", {"inv": inv, "detail": detail})
-        self._emit("toast", {"text": f"SAFETY FAULT · {inv}", "tier": "warning",
-                             "until_in_ms": 5_000})                  # PLAN §3.4 (SAF-18)
+        # PLAN §3.4 (SAF-18); a WARNING toast also kills the live card (C47)
+        self._call(self.core.toast, f"SAFETY FAULT · {inv}", "warning", 5_000)
 
     # ------------------------------------------------------------------ D4 adapters
     def _parse_ctx(self):

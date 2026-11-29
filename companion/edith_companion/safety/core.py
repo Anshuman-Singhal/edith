@@ -170,8 +170,19 @@ class SafetyCore:
             self.monitor.feed(kind, payload)
         self._emit_cb(kind, payload)
 
-    def _toast(self, text: str, tier: str = "advisory") -> None:
-        self._emit("toast", {"text": text, "tier": tier, "until_in_ms": self.cfg.toast_ms})
+    def toast(self, text: str, tier: str = "advisory", until_in_ms: int | None = None) -> None:
+        """A HUD toast. A WARNING toast holds the banner and the glasses hide an open card
+        under it, so it also invalidates the live card (C47, glasses R2-8): a confirm can never
+        land on a card the operator cannot see."""
+        self._emit("toast", {"text": text, "tier": tier,
+                             "until_in_ms": self.cfg.toast_ms if until_in_ms is None
+                             else int(until_in_ms)})
+        if tier == "warning":
+            p = self.live
+            if p is not None and p.state != "confirmed":   # a dispatch in progress is not a card
+                self._transition(p, "invalidated", f"warning: {text}"[:80])
+
+    _toast = toast
 
     def _outcome(self, session_id: str | None, outcome: str, detail: str = "") -> None:
         self._emit("voice.outcome", {"session_id": session_id, "outcome": outcome,
@@ -761,6 +772,7 @@ class SafetyCore:
         if t is not None and t.proposal_id == p.id:
             t.cancelled = True                     # authorize_motion is False from here on
         sent = p.state == "dispatched"             # some steps may have gone out
+        self._settle_failed(p.id)
         if p.state == "confirmed":
             self._transition(p, "invalidated", f"dispatch error: {type(e).__name__}")
         try:
@@ -838,6 +850,7 @@ class SafetyCore:
         except Exception:  # noqa: BLE001 - a failing step cancels its task, nothing else
             log.exception("task %s on %s failed", t.proposal_id, t.asset_id)
             t.cancelled = True
+            self._settle_failed(t.proposal_id)
             try:
                 self.adapter.cancel_tasks(t.asset_id)
             except Exception:  # noqa: BLE001
@@ -896,11 +909,11 @@ class SafetyCore:
                 self._toast(f"{self._chip(e.asset_id)} HOLD FAILED · {e.detail}"[:60], "warning")
             return
         st = self._settled
-        if st is not None and st[0] == e.proposal_id and st[1] == "sent":
-            if e.status in ("accepted", "in_progress", "completed"):
+        if st is not None and st[0] == e.proposal_id:
+            if e.status in ("rejected", "failed"):       # whatever it showed before (R2-6)
+                self._settle_failed(e.proposal_id)
+            elif st[1] == "sent" and e.status in ("accepted", "in_progress", "completed"):
                 st[1], st[2] = "acked", self._now()
-            elif e.status in ("rejected", "failed"):
-                st[1], st[2] = "no_ack", self._now()
         t = self._tasks.get(e.asset_id)
         if t is None or e.proposal_id != t.proposal_id:
             return
@@ -910,6 +923,12 @@ class SafetyCore:
             t.cancelled = True
             self.adapter.cancel_tasks(e.asset_id)
             self._toast(f"{self._chip(e.asset_id)} TASK FAILED", "caution")
+
+    def _settle_failed(self, proposal_id: str) -> None:
+        """The settled card of a task that failed shows NO ACK, never a stale ACK (R2-6)."""
+        st = self._settled
+        if st is not None and st[0] == proposal_id:
+            st[1], st[2] = "no_ack", self._now()
 
     def authorize_motion(self, asset_id: str, proposal_id: str | None) -> bool:
         """For the outbound classifier: may a MOTION message for `proposal_id` go to

@@ -302,6 +302,39 @@ def test_card_after_confirm_shows_sent_then_acked_then_clears():
     assert _hud_state(h) is None
 
 
+def test_settled_card_shows_no_ack_when_a_later_step_fails():
+    """R2-6: arm accepted (ACK) then takeoff rejected: the card must not keep showing ACK."""
+    h = Harness(landed=(True, True))
+    pid = h.open_card("drone1", "orbit")
+    h.confirm()
+    assert h.state(pid) == "dispatched"
+    for i, (verb, st) in enumerate((("arm", "accepted"), ("takeoff", "rejected"))):
+        h.core.on_execution(Execution(exec_id=f"x{i}", proposal_id=pid, asset_id="drone1",
+                                      step_idx=0, verb=verb, status=st, detail="",
+                                      ts_ms=h.clock.t))
+        if verb == "arm":
+            assert _hud_state(h) == "acked"
+    assert _hud_state(h) == "no_ack"
+    assert "D1 TASK FAILED" in h.toasts()
+
+
+def test_settled_card_shows_no_ack_when_the_task_raises():
+    h = Harness()
+    pid = h.open_card()
+    h.confirm()
+    h.core.on_execution(Execution(exec_id="a", proposal_id=pid, asset_id="drone1", step_idx=0,
+                                  verb="orbit", status="accepted", detail="", ts_ms=h.clock.t))
+    t = h.core._tasks["drone1"]
+    t.actions.append(("goto", 0, 50.0))
+
+    def boom(*a, **k):
+        raise RuntimeError("adapter bug")
+
+    h.adapter.goto = boom
+    h.advance(50)
+    assert _hud_state(h) == "no_ack" and "D1 TASK FAILED" in h.toasts()
+
+
 def test_card_no_ack_after_3s():
     h = Harness()
     h.open_card()
@@ -399,3 +432,28 @@ def test_promoted_session_becomes_active_and_the_card_dies():
     pid2 = h.open_card()
     h.confirm()
     assert h.state(pid2) == "dispatched"
+
+
+# ------------------------------------------------------------------ C47 / glasses R2-8
+def test_a_warning_toast_invalidates_the_live_card():
+    """The glasses hide the card under a WARNING toast: a late HOLD FAILED invalidates the open
+    card, and a confirm then does nothing."""
+    h = Harness()
+    ss = h.core.stop("all", "voice")
+    pid = h.open_card()
+    assert h.state(pid) == "await_confirm"
+    h.core.on_execution(Execution(exec_id="h1", proposal_id=None, stop_id=ss.stop_id,
+                                  asset_id="drone2", step_idx=0, verb="hold", status="failed",
+                                  detail="no COMMAND_ACK for 176", ts_ms=h.clock.t))
+    assert h.state(pid) == "invalidated"
+    h.confirm()
+    assert h.events("confirmation") == [] and h.adapter.motion() == []
+
+
+def test_caution_toasts_leave_the_card():
+    h = Harness()
+    pid = h.open_card()
+    h.core.toast("VOICE DOWN · USE TOUCH", "caution", 5_000)
+    assert h.state(pid) == "await_confirm"
+    h.core.toast("SAFETY FAULT · I1", "warning", 5_000)
+    assert h.state(pid) == "invalidated"
