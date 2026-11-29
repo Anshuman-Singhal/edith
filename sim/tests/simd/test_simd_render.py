@@ -70,8 +70,8 @@ def test_video_off_renders_nothing_and_opens_no_basemap(monkeypatch):
         assert "img" not in r_off and r_off["meta"]["video"] == "off"
         assert r_off["truth"] == r_on["truth"]          # FrameTruth is analytic either way
     assert off.renderer is None and off.stream is None and off.stats["encoded"] == 0
-    from edith_sim.simd.__main__ import resolve_video
     from edith_sim.scenario.model import load_scenario
+    from edith_sim.simd.__main__ import resolve_video
 
     sc = load_scenario(Path(__file__).parents[3] / "scenarios" / "demo_vignette.yaml")
     assert resolve_video(None, sc, headless=True, detector="gt") is (sc.video == "on")

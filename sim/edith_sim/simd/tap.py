@@ -26,6 +26,9 @@ class PoseHistory:
     def add(self, p: Pose) -> None:
         if self.ts and p.t < self.ts[-1]:
             return
+        if self.ts and p.t == self.ts[-1]:      # same arrival instant: newest sample wins
+            self.poses[-1] = p
+            return
         self.ts.append(p.t)
         self.poses.append(p)
         while self.ts and self.ts[0] < p.t - self.keep_s:

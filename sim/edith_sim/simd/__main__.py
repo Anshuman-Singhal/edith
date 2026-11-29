@@ -51,6 +51,7 @@ def build_feeds(sc: Scenario, run_dir: Path, video: bool, clock: ScaledClock, ho
     from edith_sim.simd.rtp import write_sdp
 
     origin = sc.origin.to_origin()
+    run_dir.mkdir(parents=True, exist_ok=True)
     feeds = []
     for a in sc.assets:
         gt = None
