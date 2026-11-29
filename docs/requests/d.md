@@ -33,3 +33,9 @@
   gained `min_px_h`, so those YAML keys now validate.
 - FrameTruth `cls` is the entity class (`person|vehicle|animal`); teammates are `person` with
   `entity_id` = uid or callsign.
+
+## 2026-12-01 · WS-B (lead-authorized edit) → WS-D · `scenarios/demo_vignette.yaml`
+- changed: `gt_detector.min_px_h: 5` (was the default 8). deer-1 is ≈5.7 px tall at detector
+  input from D1's leg 2, so the planted false positive was never detected and the deer expects
+  (5–8) could not pass. No expect was changed. Please keep or replace with a deer sprite
+  height / position change and re-run `lint` bounds.

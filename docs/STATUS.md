@@ -26,9 +26,9 @@ P0 means needed before the first end-to-end demo. P1 and P2 come later (PLAN §5
 | D5 | TAK/CoT, link monitor, outbox, fake router, teammate sim | F · Simon | ✅ on main | `companion/edith_companion/tak/`, `tools/edith_tools/cot_router.py` |
 | D7 | Synthetic camera (RTP H.264 + frame IDs, NAIP or procedural basemap) | D · Simon | ✅ on main | `sim/edith_sim/simd/` |
 | D10a | Moonshine ASR engine + audio lure suite | C · Om | ⏳ next (Claude) | `companion/edith_companion/voice/` |
-| D11 | Kotlin HUD core + desktop emulator + goldens | H · Alisha | ⏳ next (Claude) | `glasses/hud-core/`, `glasses/emulator-desktop/` |
+| D11 | Kotlin HUD core + desktop emulator + goldens (provisional until Alisha approves) | H · Alisha | ✅ on main | `glasses/hud-core/`, `glasses/emulator-desktop/` |
 | D12 | Glasses Android app (input FSM, push-to-talk, stereo compositor) | G · Arjun | ⏳ next (Claude) | `glasses/app-android/` |
-| D6 | End-to-end vignette: `./edith up --headless …` passes | B · Arjun | 🟡 Claude building: full run works, 15 of 19 scenario checks pass (deer detection chain); live presenter mode `./edith up --demo` ready | `tools/edith_tools/supervisor/`, `tests/e2e/` |
+| D6 | End-to-end vignette: all 19 scenario checks pass (`./edith test e2e`); live presenter mode `./edith up --demo` | B · Arjun | ✅ on main | `tools/edith_tools/supervisor/`, `tests/e2e/` |
 | D13b | Full self-test T5–T18 | G · Arjun | ⏳ after D12 | `glasses/selftest/` |
 | D9, D10b, D14, D16, D19 | P1: goal-2 bench, noise bake-off, TFLite export, placement bench, cost model | various | not started | — |
 | D15 | PX4 SIH runs | D · Simon | waiting for approval and a team laptop | `tools/install_px4.sh` |
@@ -40,13 +40,14 @@ A **locked** lane is being written by Claude right now. Don't edit those files, 
 
 | Lane (paths) | State |
 |---|---|
-| `companion/edith_companion/{gateway,bus,eventlog,world,assets,config}/`, `tools/edith_tools/{supervisor/,fake_glasses.py}`, `tools/edith_tools/commands/b.py`, `tests/e2e/` | 🔒 locked (D3a, D6) |
+| `companion/edith_companion/{gateway,bus,eventlog,world,assets,config}/`, `tools/edith_tools/{supervisor/,fake_glasses.py}`, `tools/edith_tools/commands/b.py`, `tests/e2e/` | 🟢 open: Arjun |
 | `companion/edith_companion/safety/`, `companion/tests/safety/` | 🟢 open: Om |
 | `companion/edith_companion/{alerts,hud}/`, `companion/tests/{alerts,hud}/` | 🟢 open: Alisha |
 | `companion/edith_companion/tak/`, `sim/edith_sim/teammates/`, `tools/edith_tools/cot_router.py` | 🟢 open: Simon |
 | `sim/edith_sim/simd/` | 🟢 open: Simon |
 | `companion/edith_companion/voice/` | 🔒 locked (D10a, next) |
-| `glasses/hud-core/`, `glasses/emulator-desktop/`, `glasses/app-android/` | 🔒 locked (D11, D12, next) |
+| `glasses/hud-core/`, `glasses/emulator-desktop/` | 🟢 open: Alisha |
+| `glasses/app-android/` | 🔒 locked (D12, next) |
 | `schemas/`, `common/` | 🟢 open: changes go through Anshuman ([requests/README.md](requests/README.md)) |
 | `sim/` (except simd, teammates), `scenarios/` | 🟢 open: Simon |
 | `companion/edith_companion/intent/` | 🟢 open: Om |
@@ -65,7 +66,7 @@ uv sync --all-extras
 ./edith glasses dist --selftest               # needs the Android SDK + RayNeo SDK zip
 ```
 
-`./edith up --headless --scenario scenarios/demo_vignette.yaml --assets mock --detector gt --speed 4` runs the voice-tasking path end to end (scout, overwatch, jam → RTL, rejected "attack", triple-tap all-hold); alerts and the pass/fail expect checks land with D6.
+`./edith up --headless --scenario scenarios/demo_vignette.yaml --assets mock --detector gt --speed 4` runs the full demo scenario in about 100 s and checks 19 expectations (exit 0 = all pass). `./edith up --demo` is the live presenter mode: type commands ("drone one scout nai one", "confirm", "abort abort", `/jam drone2 25`, `/tap triple`) and watch the panel.
 
 ## Waiting on people, not code
 

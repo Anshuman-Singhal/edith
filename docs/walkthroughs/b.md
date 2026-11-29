@@ -17,10 +17,9 @@ curl -s localhost:7401/healthz                          # while it runs
 jq -c 'select(.kind|test("safety.proposal.transition|safety.safety_stop|asset.mode|asset.link"))' runs/<ts>/events.jsonl
 ```
 
-D6 status (2026-12-01): the vignette runs end to end in ~100 s wall, peak CPU ~98 % of 2
-cores, **15/19 expects pass**. The 4 failures are all the deer-1 chain: gt_detector never detects
-the deer (≈5.7 px tall at detector input vs `min_px_h` 8), so no alert, no `dism` event (see
-docs/requests/b.md). `./edith test e2e` runs it (fails until that is fixed).
+D6 status (2026-12-01): the vignette runs end to end in ~100 s wall, peak CPU ~85 % of 2
+cores, **19/19 expects pass** (vignette `gt_detector.min_px_h: 5` so the deer is detectable).
+`./edith test e2e` runs it.
 
 ## Live demo (presentation)
 
