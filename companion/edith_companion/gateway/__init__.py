@@ -37,13 +37,18 @@ loopback peers only (403), `Authorization: Bearer <token>` (401), POST bodies
   confirm (`touch_companion`, voice §5). The companion stamps both ends on its own clock
   (SAF-10); an `up` without a matching `down` or a hold over 10 s is refused. The `up` reply
   carries the core's verdict: `{ok: true|false, proposal_id, held_ms, reason}`. Bus `ui.touch
-  {proposal_id, down_ms, up_ms, result}`.
-- `POST /ui/stop {}`: HOLD ALL (`ui.stop`), always available in every mode (C08, C33, SAF-11).
+  {proposal_id, down_ms, up_ms}`; the handler writes `result`/`reason` into it, and the gateway
+  then publishes `ui.touch.result` with the verdict (logged after it, R2-5). `ui.say` and
+  `ui.stop` follow the same request → `.result` pattern.
+- `POST /ui/stop {}`: HOLD ALL (`ui.stop`), always available in every mode (C08, C33, SAF-11);
+  `./edith stop` calls it. Reply `{ok: true, stop: SafetyStop}`, or HTTP 500 when no stop was
+  issued (the core raised, or there is no safety core).
 - `GET /ui/hud`: the current `hud.state` body.
 - `POST /ui/say {text}`: the presenter panel (`./edith up --demo --glasses` only, env
   `EDITH_LOCAL_SAY=1`, never over the WS): bus `ui.say`, a typed press against the active
   glasses session. Reply `{ok: true, text, result}`; a typed `confirm` is refused with HTTP 409
-  `{ok: false, error: "typed_confirm_refused", hint}` (L29), an unparsed line with 422.
+  `{ok: false, error: "typed_confirm_refused", hint}` (L29), an unparsed line with 422, a core
+  error with 500 (R2-5).
 """
 
 from __future__ import annotations
@@ -530,9 +535,8 @@ class Gateway:
         held_wall_ms = (time.monotonic() - t[2]) * 1000
         if held_wall_ms > TOUCH_MAX_MS:
             return self._no(409, f"hold over {TOUCH_MAX_MS // 1000} s")
-        rec = {"proposal_id": pid, "down_ms": t[1], "up_ms": up, "result": None,
-               "reason": "no safety core"}
-        self.bus.publish("ui.touch", rec)
+        rec = self._ask("ui.touch", {"proposal_id": pid, "down_ms": t[1], "up_ms": up},
+                        result=None, reason="no safety core")
         return web.json_response({"ok": rec["result"] is True, "proposal_id": pid,
                                   "held_ms": round(held_wall_ms), "reason": rec["reason"]})
 
@@ -545,11 +549,12 @@ class Gateway:
         text = str(b.get("text") or "").strip()
         if not text or len(text) > 300:
             return self._no(400, "need {text}: 1..300 chars")
-        rec = {"text": text, "t_recv_ms": self.clock.now_ms(), "result": None, "error": None,
-               "hint": None}
-        self.bus.publish("ui.say", rec)
+        rec = self._ask("ui.say", {"text": text, "t_recv_ms": self.clock.now_ms()},
+                        result=None, error=None, hint=None)
+        if rec["result"] is None and rec["error"] is None:
+            rec["error"] = "no safety core"
         if rec["error"] is not None:                     # 409: typed confirm refused (L29)
-            status = 409 if rec["error"] == "typed_confirm_refused" else 422
+            status = {"typed_confirm_refused": 409, "unparsed": 422}.get(rec["error"], 500)
             return web.json_response({"ok": False, "text": text, "error": rec["error"],
                                       "hint": rec["hint"]}, status=status)
         return web.json_response({"ok": True, "text": text, "result": rec["result"]})
@@ -558,9 +563,23 @@ class Gateway:
         _b, no = await self._ui(request)
         if no is not None:
             return no
-        rec = {"source": "companion", "result": None}
-        self.bus.publish("ui.stop", rec)
+        rec = self._ask("ui.stop", {"source": "companion"}, result=None)
+        if rec["result"] is None:                        # the core raised, or no core
+            return web.json_response({"ok": False, "stop": None,
+                                      "error": rec.get("error") or "stop not issued"},
+                                     status=500)
         return web.json_response({"ok": True, "stop": rec["result"]})
+
+    def _ask(self, topic: str, req: dict, **defaults: Any) -> dict:
+        """Publish a `/ui/*` request on the bus; its handler writes the verdict into the
+        record. The event log sees the request as sent, then `<topic>.result` with the verdict
+        (review R2-5), never a request row with a placeholder verdict."""
+        rec = dict(req)
+        self.bus.publish(topic, rec)
+        for k, v in defaults.items():
+            rec.setdefault(k, v)
+        self.bus.publish(f"{topic}.result", dict(rec))
+        return rec
 
     async def _ui_hud(self, request: web.Request) -> web.Response:
         _b, no = await self._ui(request, body=False)

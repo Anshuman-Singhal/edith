@@ -80,12 +80,39 @@ def test_ui_auth_json_and_touch(tmp_path, monkeypatch):
     assert o["down"][0] == 200 and o["up"][0] == 200
     assert o["up"][1]["ok"] is False                  # no safety core subscribed: no verdict
     assert 250 <= o["up"][1]["held_ms"] <= 1000
-    assert o["stop"][0] == 200 and o["say_off"][0] == 404
+    assert o["stop"][0] == 500 and o["stop"][1]["ok"] is False   # no core: no stop issued
+    assert o["say_off"][0] == 404
     assert o["hud"][0] == 200 and "assets" in o["hud"][1] and o["hud_noauth"] == 401
     kinds = [t for t, _ in got]
-    assert kinds == ["ui.touch", "ui.stop"]
-    t = got[0][1]
+    assert kinds == ["ui.touch", "ui.touch.result", "ui.stop", "ui.stop.result"]
+    t, res = got[0][1], got[1][1]
     assert t["proposal_id"] == "p1" and 250 <= t["up_ms"] - t["down_ms"] <= 1000
+    assert "result" not in t                              # R2-5: no placeholder verdict
+    assert res["result"] is None and res["reason"] == "no safety core"
+
+
+def test_ui_results_are_published_after_the_verdict(tmp_path, monkeypatch):
+    """R2-5: the `.result` record carries the handler's verdict; a handler that reports a
+    core error makes `/ui/say` fail, never `ok: true`."""
+    monkeypatch.setenv("EDITH_LOCAL_SAY", "1")
+    cfg, bus, gw, got = _rig(tmp_path)
+    bus.subscribe("ui.stop", lambda t, m: m.update(result={"stop_id": "x"}))
+    bus.subscribe("ui.say", lambda t, m: m.update(error="core_error"))
+    auth = {"Authorization": f"Bearer {cfg.token}"}
+
+    async def fn(s, base):
+        out = {}
+        for path, body in (("/ui/stop", {}), ("/ui/say", {"text": "drone one rtl"})):
+            async with s.post(base + path, json=body, headers=auth) as r:
+                out[path] = (r.status, await r.json())
+        return out
+
+    o = _run(gw, fn)
+    assert o["/ui/stop"] == (200, {"ok": True, "stop": {"stop_id": "x"}})
+    assert o["/ui/say"][0] == 500 and o["/ui/say"][1]["ok"] is False
+    res = dict(got)
+    assert res["ui.stop.result"]["result"] == {"stop_id": "x"}
+    assert res["ui.say.result"]["error"] == "core_error"
 
 
 def test_ui_say_panel(tmp_path, monkeypatch):

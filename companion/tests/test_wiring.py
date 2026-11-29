@@ -8,6 +8,7 @@ ticker (RUN-1)."""
 from __future__ import annotations
 
 import asyncio
+import json
 import socket
 import time
 from pathlib import Path
@@ -145,6 +146,15 @@ def test_wiring_voice_confirm_sessions_panel_touch_stop(tmp_path):
                 stop = await post("/ui/stop", {})
                 assert stop["ok"] and stop["stop"]["source"] == "companion"
             assert not r.core.authorize_motion("drone1", pid2)
+            # R2-5: events.jsonl has the real verdicts, written after them
+            rows = [{"kind": e["kind"], **e.get("body", e)}
+                    for e in map(json.loads, (tmp_path / "events.jsonl").read_text().splitlines())]
+            touch = [x for x in rows if x["kind"] == "ui.touch.result"]
+            assert [(x["result"], x["reason"]) for x in touch] == [
+                (False, "refused by the confirm rule"), (True, "confirmed")]
+            assert [x["result"]["source"] for x in rows if x["kind"] == "ui.stop.result"] \
+                == ["companion"]
+            assert all("result" not in x for x in rows if x["kind"] == "ui.touch")
 
             # SAF-5 / I4: a reconnect becomes the active session; the stale one is ignored
             pid3 = await r.card(fg, "drone one orbit nai two")

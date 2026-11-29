@@ -368,10 +368,13 @@ class SafetyWiring:
             r["error"] = "unparsed"
             return
         self.c.bus.publish("intent.parsed", intent)
-        if self._call(self.core.on_panel_text, sid, text, intent) is False:
+        ok = self._call(self.core.on_panel_text, sid, text, intent)
+        if ok is None:                               # the core raised (logged by _call), R2-5
+            r["error"] = "core_error"
+        elif ok is False:
             r["error"], r["hint"] = "typed_confirm_refused", PANEL_CONFIRM_HINT.lower()
-            return
-        r["result"] = sid
+        else:
+            r["result"] = sid
 
     def _on_ui_touch(self, _t: str, r: dict) -> None:
         """`/ui/touch` hold on the companion (touch_companion): confirm the live card by id.
@@ -392,6 +395,8 @@ class SafetyWiring:
     def _on_ui_stop(self, _t: str, r: dict) -> None:
         ss = self._call(self.core.stop, "all", "companion")
         r["result"] = ss.model_dump(mode="json") if ss is not None else None
+        if ss is None:
+            r["error"] = "core error"
 
     def _on_hold_failed(self, _t: str, m: dict) -> None:
         """A hold that failed or was never sent is a WARNING (SAF-6): the operator must not
