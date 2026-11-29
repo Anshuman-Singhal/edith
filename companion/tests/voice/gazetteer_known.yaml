@@ -1,6 +1,6 @@
 # Scenario gazetteer aliases that do NOT survive the Moonshine round trip (D10a gazetteer check,
 # `python -m edith_companion.voice.suites gazetteer`). Names must always pass; a listed alias must
-# still fail somewhere (strict list). Fix by adding aliases in the scenario (WS-D, docs/requests/c.md).
+# still fail somewhere (strict list). Fix by adding aliases in the scenario.
 scenarios/demo_vignette.yaml:
   - point: NAI 1
     alias: nai one
