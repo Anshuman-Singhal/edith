@@ -24,6 +24,7 @@ case "$cmd" in
     fi
     echo "Performing Streamed Install"; echo "Success";;
   uninstall) echo "Success";;
+  push) echo "${1:-}: 1 file pushed (fake)";;
   pull)
     src="$1"; dst="$2"; mkdir -p "$dst/results/20261130T150000Z"
     cat > "$dst/results/20261130T150000Z/results.json" <<'JSON'
@@ -50,6 +51,9 @@ JSON
       "dumpsys display"*) echo "mBaseDisplayInfo=DisplayInfo{\"Built-in Screen\", 1280 x 480, 60.0 fps (FAKE)}";;
       "dumpsys gfxinfo"*) echo "Total frames rendered: 900"; echo "Janky frames: 9 (1.00%)";;
       "settings list"*) echo "fake_natural_mode=1";;
+      "dumpsys thermalservice"*) echo "Thermal Status: 0 (FAKE)";;
+      "dumpsys battery"*) echo "Current Battery Service state:"; echo "  level: 80 (FAKE)";;
+      "cat /sys/class/power_supply/battery/current_now") echo "-312000";;
       "pm list packages"*) echo "package:${sub##* }";;
       "am start"*) echo "Starting: Intent { cmp=edith.selftest/.SelfTestActivity }";;
       "ip -f inet addr show wlan0") echo "    inet 192.0.2.50/24 brd 192.0.2.255 scope global wlan0";;

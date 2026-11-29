@@ -78,7 +78,13 @@ data class RawTouch(
     val deviceName: String,
 )
 
-data class RawKey(val tMonoMs: Long, val action: String, val keyCode: Int, val keyName: String, val deviceName: String)
+data class RawKey(
+    val tMonoMs: Long, val action: String, val keyCode: Int, val keyName: String, val deviceName: String,
+    /** KeyEvent.getEventTime (uptime ms); BT key DOWN → first audio frame is timed from it. */
+    val eventTimeMs: Long = tMonoMs,
+    val repeatCount: Int = 0,
+    val deviceId: Int = -1,
+)
 
 /** Microphone (T7/T9). */
 interface MicPort {

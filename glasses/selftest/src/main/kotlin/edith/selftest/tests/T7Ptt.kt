@@ -151,6 +151,9 @@ class T7Ptt(ctx: SelfTestActivity) : Screen(ctx, "T7", "PTT") {
         r.metrics["wear_s"] = wearS
         r.metrics["wear_confirm_class_triggers"] = confirmClass.toList()
         r.metrics["raw_log"] = "t7_raw.jsonl"
+        // TESTS.md check: the raw triple-tap event sequence (3 triple-taps = 9 DOWN/UP presses).
+        r.metrics["triple_tap_raw_presses"] = presses.count { it["step"] == "triple_tap" }
+        r.metrics["triple_tap_sdk_events"] = presses.filter { it["step"] == "triple_tap" }.mapNotNull { it["sdk"] }
         save()
     }
 

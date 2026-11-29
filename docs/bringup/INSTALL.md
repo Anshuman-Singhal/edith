@@ -92,7 +92,13 @@ adb shell am start -n edith.selftest/.SelfTestActivity --es goto T13 --ez start 
 ```
 
 Order for session 1 (g0): T5 binocular → T6 touch → T7 PTT → T9 mic → T13 inset → T14 battery.
-Follow [CHECKLIST.md](CHECKLIST.md) and tick boxes as you go. Mirror the screen with
+Later sessions (selftest `0.2.0-d13b` and newer, `tools/bringup.sh --tier all`): T8 heading →
+T10 camera → T11 Wi-Fi → T12 WS soak (30 min) → T15 thermals (30 min) → T16 daylight (outdoors) →
+T17 wear/sleep → T18 inference, then the additions BT key → B4 TTS bleed → B5 (recorded skip) →
+B6 command set (per speaker, with consent) → LUM luminance (meter) → LEAK leakage (dark room).
+Jump to any screen with `--es goto T15`; shorten a long one for a dry run with e.g. `--ei t12_s 60`,
+`--ei t15_s 120`, `--ei t17_idle_s 60` (the APK's header comment lists every option).
+Follow [CHECKLIST.md](CHECKLIST.md) and tick boxes as you go; print its T9 command card. Mirror the screen with
 `scrcpy --display 0` (one eye: `scrcpy --crop 640:480:0:0`); install scrcpy with
 `brew install scrcpy`, `sudo apt install scrcpy` or from github.com/Genymobile/scrcpy.
 
@@ -105,8 +111,9 @@ tools/bringup.sh --pull-only
 | What | Where (laptop) |
 |---|---|
 | Host-side T0–T4 record | `runs/bringup/<ts>/bringup.json` (+ `getprop.txt`, `sensorservice.txt`, `gfxinfo.txt`) |
-| APK results (T5–T14) | `runs/bringup/<ts>/glasses/results/<run_id>/results.json`, plus `t6_raw.jsonl`, `t7_raw.jsonl`, `battery.jsonl`, `t9/*.wav` |
-| Peer files (T9 WAVs, T11, T13 per-frame RTT) | `runs/bringup/<peer-ts>/` (`t9_*.wav`, `t9.jsonl`, `t11.jsonl`, `t13.jsonl`, `peer.log`) |
+| APK results (T5–T18, additions) | `runs/bringup/<ts>/glasses/results/<run_id>/results.json`, plus `t6_raw.jsonl`, `t7_raw.jsonl`, `bt_raw.jsonl`, `battery.jsonl`, `t15.jsonl`, `t17_events.jsonl`, `t9/ b4/ b6/*.wav` |
+| Peer files (T9/B4/B6 WAVs, T11, T12, T13 per-frame RTT) | `runs/bringup/<peer-ts>/` (`t9_*.wav`, `t9.jsonl`, `t11.jsonl`, `t12.jsonl`, `t13.jsonl`, `peer.log`) |
+| Voice scores (T9 quiet WER, B6 WER + intent accuracy, B5 laptop RTF) | `./edith glasses score-voice runs/bringup/<peer-ts>` → `voice_score.json` there (needs the Moonshine model) |
 
 On the glasses the results live in `/sdcard/Android/data/edith.selftest/files/results/`.
 `results.json` follows [`results.schema.json`](results.schema.json); `bringup.sh` validates it

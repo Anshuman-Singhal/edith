@@ -28,7 +28,7 @@
         "required": ["id", "name", "status", "detail"],
         "additionalProperties": false,
         "properties": {
-          "id": { "type": "string", "pattern": "^(T[0-4]|install|provision|pull|T6-host|T5-host)$" },
+          "id": { "type": "string", "pattern": "^(T[0-4]|install|provision|pull|T5-host|T6-host|T15-host|T18-host)$" },
           "name": { "type": "string" },
           "status": { "enum": ["pass", "fail", "warn", "skip", "info"] },
           "detail": { "type": "string" },

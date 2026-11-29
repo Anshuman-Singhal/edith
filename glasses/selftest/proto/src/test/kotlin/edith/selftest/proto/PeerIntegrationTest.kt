@@ -133,6 +133,40 @@ class PeerIntegrationTest {
         validate()
     }
 
+    /** D13b: T12 soak → simulated companion kill → reconnect, measured by the peer. */
+    @Test fun t12ClientAgainstPeer() {
+        val c = T12Client(peer, soakS = 2.0, downS = 1.0)
+        val r = c.run()
+        assertEquals(r["errors"].toString(), emptyList<String>(), r["errors"])
+        assertTrue("pings ${r["pings"]}", (r["pings"] as Int) >= 2)
+        val rec = r["reconnect_ms"] as Double
+        assertTrue("reconnect $rec ms", rec in 0.0..3000.0)
+        assertEquals(1000.0, r["refused_ms"] as Double, 5.0)
+        assertEquals(true, r["pass_reconnect"])
+        assertTrue(File(runDir, "t12.jsonl").readText().contains("t12.reconnected"))
+        results.put(TestResult("T12", "WS soak").apply { metrics.putAll(r); finish(Status.PASS) })
+        validate()
+    }
+
+    /** D13b: B6 segments carry meta (expected text + parse) to the peer's t9.jsonl, on test=b6. */
+    @Test fun b6SegmentsCarryMetaToPeer() {
+        val client = T9Client(peer, test = "b6")
+        val ws = client.open()!!
+        val seg = T9Segment("b6_S1_indoor_001", "VOICE_RECOGNITION", 5.0, "x",
+            mapOf("set" to "b6", "speaker" to "S1", "env" to "indoor", "consent" to true, "expect_text" to "drone two land"))
+        var n = 0
+        val r = client.runSegment(seg, ws, { src, rate, ch -> SinePcm(src, rate, ch, 0.2) }) { n++ > 10 }
+        ws.close()
+        assertTrue("stopped early: ${r["samples"]}", (r["samples"] as Long) < 16000L * 5)
+        assertNotNull(r["peer_saved"])
+        val line = File(runDir, "t9.jsonl").readLines().last { "b6_S1_indoor_001" in it }
+        val o = J.parse(line)
+        assertEquals("b6", J.str(o, "test"))
+        assertEquals("drone two land", J.str(o["meta"] as JsonObject, "expect_text"))
+        results.put(TestResult("B6", "Real command set").apply { metrics.putAll(r); finish(Status.MEASURED) })
+        validate()
+    }
+
     @Test fun badTokenIsRejected() {
         val bad = PeerConfig(peer.wsUrl, "wrong")
         val e = runCatching { WsSession(PeerConfig.client(), bad.wsFor("t13")).awaitOpen() }.exceptionOrNull()

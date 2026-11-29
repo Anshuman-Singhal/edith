@@ -22,25 +22,42 @@ import edith.selftest.proto.PeerConfig
 import edith.selftest.proto.Registry
 import edith.selftest.proto.RegistryTest
 import edith.selftest.proto.Results
+import edith.selftest.tests.B4TtsBleed
+import edith.selftest.tests.B5AsrRtf
+import edith.selftest.tests.B6Commands
 import edith.selftest.tests.BatteryLogger
+import edith.selftest.tests.BtKey
+import edith.selftest.tests.HudLeakage
+import edith.selftest.tests.HudLuminance
+import edith.selftest.tests.T10Camera
 import edith.selftest.tests.T11Wifi
+import edith.selftest.tests.T12Soak
 import edith.selftest.tests.T13Inset
 import edith.selftest.tests.T14Battery
+import edith.selftest.tests.T15Thermals
+import edith.selftest.tests.T16Daylight
+import edith.selftest.tests.T17WearSleep
+import edith.selftest.tests.T18Inference
 import edith.selftest.tests.T5Binocular
 import edith.selftest.tests.T6Touch
 import edith.selftest.tests.T7Ptt
+import edith.selftest.tests.T8Heading
 import edith.selftest.tests.T9Mic
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedDeque
 
 /**
- * Standalone bring-up APK (D13a). Provisioning via intent extras, persisted in SharedPreferences:
+ * Standalone bring-up APK (D13a, D13b: T5–T18 + B4/B5/B6/BT/LUM/LEAK). Provisioning via intent
+ * extras, persisted in SharedPreferences:
  *
  *   adb shell am start -n edith.selftest/.SelfTestActivity \
  *       --es peer ws://<laptop-ip>:7400/v1/selftest --es token <t> [--es goto T13] [--ez start true]
  *
  * Optional: --ei t6_trials 20, --ei t7_wear_s 300, --ei t9_source_s 10, --ei t9_cmd_s 60,
- * --ei t13_s 60, --es stereo sbs|mono (force the layout; default: detect).
+ * --ei t13_s 60, --ei t8_still_s 300, --ei t10_s 300, --ei t12_s 1800, --ei t12_down_s 5,
+ * --ei t15_s 1200, --ei t15_cam_s 600, --ei t17_idle_s 600, --ei t18_s 20, --ei b4_s 5,
+ * --ei b6_prompts 100, --es stereo sbs|mono (force the layout; default: detect).
+ * A long test can be left with `--es goto <id>` (the old one stops).
  * Results: getExternalFilesDir("results")/<run_id>/results.json (pulled by tools/bringup.sh).
  */
 class SelfTestActivity : SelfTestHost() {
@@ -56,6 +73,8 @@ class SelfTestActivity : SelfTestHost() {
     lateinit var battery: BatteryLogger; private set
     private val main = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("provisioning", Context.MODE_PRIVATE) }
+    /** Run id of a T17 run that never finished (its marker survived), if any. */
+    var previousT17: String? = null; private set
 
     val runDir: File get() = results.dir
     val current: Screen get() = screens[index]
@@ -76,9 +95,14 @@ class SelfTestActivity : SelfTestHost() {
         results.provisioning = mapOf("peer" to peer?.wsUrl, "token_set" to (peer?.token != null))
         results.write()
 
+        previousT17 = runCatching { File(filesDir, "t17.marker").takeIf { it.isFile }?.readText()?.trim() }.getOrNull()
+        // Order: the g0 tests first (session 1), then the rest, then the additions.
         screens = listOf(
             InfoScreen(this, "intro", "EDITH selftest") { introLines() },
-            T5Binocular(this), T6Touch(this), T7Ptt(this), T9Mic(this), T11Wifi(this), T13Inset(this), T14Battery(this),
+            T5Binocular(this), T6Touch(this), T7Ptt(this), T9Mic(this), T13Inset(this), T14Battery(this),
+            T8Heading(this), T10Camera(this), T11Wifi(this), T12Soak(this), T15Thermals(this), T16Daylight(this),
+            T17WearSleep(this), T18Inference(this),
+            BtKey(this), B4TtsBleed(this), B5AsrRtf(this), B6Commands(this), HudLuminance(this), HudLeakage(this),
             InfoScreen(this, "done", "Summary") { summaryLines() },
         )
         view = SelfTestView(this)
@@ -107,7 +131,15 @@ class SelfTestActivity : SelfTestHost() {
         handleGoto(intent)
     }
 
+    private fun lifecycle(name: String) { if (::screens.isInitialized) screens.forEach { s -> if (s is T17WearSleep) runCatching { s.onLifecycle(name) } } }
+    override fun onStart() { super.onStart(); lifecycle("onStart") }
+    override fun onResume() { super.onResume(); lifecycle("onResume") }
+    override fun onPause() { lifecycle("onPause"); super.onPause() }
+    override fun onStop() { lifecycle("onStop"); super.onStop() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); lifecycle(if (hasFocus) "focus" else "unfocus") }
+
     override fun onDestroy() {
+        lifecycle("onDestroy")
         runCatching { battery.stop() }
         screens.forEach { runCatching { it.stop() } }
         super.onDestroy()
@@ -119,7 +151,7 @@ class SelfTestActivity : SelfTestHost() {
         i?.getStringExtra("token")?.let { e.putString("token", it) }
         i?.getStringExtra("ws")?.let { e.putString("ws", it) }
         i?.getStringExtra("stereo")?.let { e.putString("stereo", it) }
-        for (k in listOf("t6_trials", "t7_wear_s", "t9_source_s", "t9_cmd_s", "t13_s")) {
+        for (k in INT_EXTRAS) {
             if (i?.hasExtra(k) == true) e.putInt(k, i.getIntExtra(k, i.getStringExtra(k)?.toIntOrNull() ?: 0))
         }
         e.apply()
@@ -155,6 +187,9 @@ class SelfTestActivity : SelfTestHost() {
     fun go(k: Int) {
         val n = k.coerceIn(0, screens.lastIndex)
         if (n == index) return
+        // Leaving a running test (only possible via --es goto): stop it and mark it incomplete.
+        val old = current
+        if (old.phase == Screen.Phase.RUNNING) runCatching { old.stop(); old.result?.errors?.add("left while running (goto)"); old.save(); old.phase = Screen.Phase.IDLE }
         index = n
     }
 
@@ -164,7 +199,13 @@ class SelfTestActivity : SelfTestHost() {
     fun primary() {
         val s = current
         when (s.phase) {
-            Screen.Phase.IDLE -> if (s is InfoScreen) next() else { s.phase = Screen.Phase.RUNNING; runCatching { s.start() }.onFailure { s.result?.error("start", it) } }
+            Screen.Phase.IDLE -> if (s is InfoScreen) next() else {
+                s.phase = Screen.Phase.RUNNING
+                runCatching { s.start() }.onFailure { t ->
+                    val r = s.result ?: s.newResult()
+                    r.error("start", t); if (s.phase != Screen.Phase.DONE) s.finish(edith.selftest.proto.Status.ERROR)
+                }
+            }
             Screen.Phase.RUNNING -> {}
             Screen.Phase.DONE -> next()
         }
@@ -198,6 +239,7 @@ class SelfTestActivity : SelfTestHost() {
             "",
             "TAP = start / next   2×TAP = back",
             "SLIDE fwd = skip   SLIDE back = previous",
+            "Order: g0 (T5 T6 T7 T9 T13 T14), then T8 T10 T11 T12 T15–T18, then BT B4 B5 B6 LUM LEAK.",
             "TAP to begin with T5.",
         )
     }
@@ -208,6 +250,10 @@ class SelfTestActivity : SelfTestHost() {
 }
 
 /** Draws the current screen into each eye. Never consumes touches (the SDK must see them). */
+/** Provisioning integers (`--ei <name> N`), persisted like the strings. */
+val INT_EXTRAS = listOf("t6_trials", "t7_wear_s", "t9_source_s", "t9_cmd_s", "t13_s", "t8_still_s", "t10_s", "t12_s",
+    "t12_down_s", "t15_s", "t15_cam_s", "t17_idle_s", "t18_s", "b4_s", "b6_prompts")
+
 class SelfTestView(private val a: SelfTestActivity) : View(a) {
     override fun onDraw(c: Canvas) {
         super.onDraw(c)

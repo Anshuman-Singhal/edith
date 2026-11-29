@@ -30,6 +30,7 @@ object AndroidEvents {
         tMonoMs = SystemClock.uptimeMillis(),
         action = if (ev.action == KeyEvent.ACTION_DOWN) "DOWN" else if (ev.action == KeyEvent.ACTION_UP) "UP" else ev.action.toString(),
         keyCode = ev.keyCode, keyName = KeyEvent.keyCodeToString(ev.keyCode), deviceName = deviceName(ev.deviceId),
+        eventTimeMs = ev.eventTime, repeatCount = ev.repeatCount, deviceId = ev.deviceId,
     )
 
     fun deviceName(id: Int): String = try { InputDevice.getDevice(id)?.name ?: "?" } catch (_: Throwable) { "?" }

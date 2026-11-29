@@ -9,21 +9,31 @@ import kotlinx.serialization.json.contentOrNull
 data class RegistryTest(
     val id: String, val name: String, val tier: String, val tags: List<String>, val owners: List<String>,
     val runner: String, val procedure: String, val pass: String, val implemented: Boolean,
+    val checks: List<String> = emptyList(),
 )
 
+/** A TESTS.md §Additions item (voice B1–B6, BT, LUM, LEAK). */
+data class RegistryAddition(val id: String, val name: String, val owners: List<String>, val procedure: String, val pass: String, val runsIn: String)
+
 object Registry {
+    private fun s(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.contentOrNull ?: ""
+    private fun l(o: JsonObject, k: String) = (o[k] as? JsonArray)?.map { (it as JsonPrimitive).content } ?: emptyList()
+
     fun parse(text: String): List<RegistryTest> {
-        val root = J.parse(text)
-        val tests = root["tests"] as JsonArray
+        val tests = J.parse(text)["tests"] as JsonArray
         return tests.map { el ->
             val o = el as JsonObject
-            fun s(k: String) = (o[k] as JsonPrimitive).contentOrNull ?: ""
-            fun l(k: String) = (o[k] as JsonArray).map { (it as JsonPrimitive).content }
             RegistryTest(
-                id = s("id"), name = s("name"), tier = s("tier"), tags = l("tags"), owners = l("owners"),
-                runner = s("runner"), procedure = s("procedure"), pass = s("pass"),
-                implemented = (o["implemented"] as JsonPrimitive).content.toBoolean(),
+                id = s(o, "id"), name = s(o, "name"), tier = s(o, "tier"), tags = l(o, "tags"), owners = l(o, "owners"),
+                runner = s(o, "runner"), procedure = s(o, "procedure"), pass = s(o, "pass"),
+                implemented = (o["implemented"] as JsonPrimitive).content.toBoolean(), checks = l(o, "checks"),
             )
         }
     }
+
+    fun additions(text: String): List<RegistryAddition> =
+        ((J.parse(text)["additions"] as? JsonArray) ?: JsonArray(emptyList())).map { el ->
+            val o = el as JsonObject
+            RegistryAddition(s(o, "id"), s(o, "name"), l(o, "owners"), s(o, "procedure"), s(o, "pass"), s(o, "runs_in"))
+        }
 }

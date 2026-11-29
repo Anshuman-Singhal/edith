@@ -41,7 +41,7 @@
     },
     "tests": {
       "type": "object",
-      "propertyNames": { "pattern": "^T([0-9]|1[0-8])$" },
+      "propertyNames": { "pattern": "^(T([0-9]|1[0-8])|B[1-6]|BT|LUM|LEAK)$" },
       "additionalProperties": { "$ref": "#/$defs/test" }
     }
   },
@@ -52,7 +52,7 @@
       "required": ["id", "name", "status", "started_at", "ended_at", "metrics", "errors", "operator"],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string", "pattern": "^T([0-9]|1[0-8])$" },
+        "id": { "type": "string", "pattern": "^(T([0-9]|1[0-8])|B[1-6]|BT|LUM|LEAK)$" },
         "name": { "type": "string" },
         "status": {
           "description": "pass/fail: decided by the APK from TESTS.md thresholds. measured: values recorded, a human decides (or the run must be longer). incomplete: still running or abandoned.",
