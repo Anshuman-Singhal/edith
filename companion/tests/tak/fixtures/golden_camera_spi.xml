@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<event version="2.0" uid="EDITH-companion-01-D1-spi" type="b-m-p-s-p-i" how="m-g" time="2026-11-18T11:06:40.000Z" start="2026-11-18T11:06:40.000Z" stale="2026-11-18T11:06:50.000Z">
+<point lat="40.0727017" lon="-88.6292966" hae="177.0" ce="9999999.0" le="9999999.0"/>
+<detail>
+<contact callsign="D1 SPI"/>
+<link uid="EDITH-companion-01-D1" relation="p-p" type="a-f-A-M-H-Q"/>
+<remarks>EXERCISE D1 camera SPI</remarks>
+</detail>
+</event>

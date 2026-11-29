@@ -160,3 +160,61 @@ The glasses `InputFsm` runs on raw pointer events in `HudActivity.dispatchTouchE
   - In Phase B the builder commits **provisional** goldens plus a contact sheet; D11 diffs against those.
   - Alisha's approval of the contact sheet is a post-handoff gate (by Dec 17), after which the approved set replaces the provisional one.
   - Goldens are approved on Linux only. Other OSes run the lints only (C77).
+
+## 10. Companion side: `alerts` + `hud` projector (D3c)
+
+Code: `companion/edith_companion/alerts/` (`AlertEngine`, `ranker`, `row2`) and
+`companion/edith_companion/hud/` (`HudProjector`, `HudSettings`, `WorldView`, `textfit`).
+Tests and goldens: `companion/tests/{alerts,hud}/` (`EDITH_REGEN_GOLDENS=1` regenerates
+`companion/tests/hud/golden/*.json`; every emitted `HudState` is validated against `schemas/v1`).
+
+### 10.1 Banner row-2 templates (the only strings in `Alert.row2`)
+
+Producers build row 2 with `edith_companion.alerts.row2`. Each template's worst case is
+≤320 px at 20 px (measured, B612-Bold), so text + the `+N ◆▲` queue (≤80 px) is ≤400 px (C102).
+`row2.SAMPLES` holds the worst cases for the D4 / D11 sweeps.
+
+| Kind | Template | Example |
+|---|---|---|
+| new_contact, contact_close | `<SOURCE CALLSIGN> · <AFFIL> · <age>` (AFFIL is `UNKNOWN` for every machine source, I6; age `12 s`, then `3 min`) | `DRONE 2 · UNKNOWN · 12 s` |
+| link_lost | `LINK LOST · RTL m:ss` / `LINK LOST · LAND m:ss` / `LINK LOST · HOLDING` / `LINK DEGRADED` | `LINK LOST · RTL 0:12` |
+| battery_low | `BATT <pct>% · <MODE>` | `BATT 24% · ORBIT` |
+| task_status | `<VERB> · <STATUS>` | `SEARCH · COMPLETE` |
+| tak_link | `TAK LOST · QUEUED <n>` / `TAK RESTORED` | `TAK LOST · QUEUED 12` |
+| geofence | `<CALLSIGN> · OUTSIDE FENCE` | `DRONE 1 · OUTSIDE FENCE` |
+| teammate_stale | `<CALLSIGN> · NO PLI <age>` | `VIKING 1-2 · NO PLI 2 min` |
+| flood (`<n> NEW`) | `MULTIPLE CONTACTS` / `MULTIPLE ALERTS` | |
+
+For track alerts the projector recomputes row 2 (live age) and bearing/range/ce from the
+track; kinds with no bearing and floods send `bearing_deg|range_m|ce_m = null`. Row 3 is
+`say ` + the alert's actions (`say WATCH · MARK · DISMISS`), ≤490 px. Every row is fitted by
+measured width and tail-ellipsized (`…`) if a producer overruns.
+
+### 10.2 Engine rules beyond §6
+
+- Flood collapse applies to CAUTION and ADVISORY only; each WARNING is shown on its own. A flood
+  offers `DETAILS · DISMISS`: `details` expands it back into the queue, `dismiss` dismisses (and
+  suppresses) every member; `watch`/`mark` on a flood → NOOP + `SAY DETAILS`.
+- The 60 s budget (≤2 shown) delays CAUTION/ADVISORY in the queue; WARNING and re-shown
+  (pre-empted) alerts bypass it. Never-shown alerts do not expire (C100); producers retract
+  with `AlertEngine.clear(ref)`.
+- WATCH retires the banner and pins the alert (inset pinned); later bare responses with no
+  banner displayed apply to the pinned alert (C109). MARK retires it; DISMISS retires,
+  suppresses and unpins.
+- During the 3 s gesture-dismiss undo window no new CAUTION/ADVISORY takes the banner.
+- Toast priority: companion stop toasts (`ToastView.stop`) over engine toasts (`NO ALERT`,
+  `DISMISSED · slide back to undo`).
+- `slide_fwd`/`slide_back` alert browsing (outside the undo window) is P1.
+
+### 10.3 Projection rules
+
+- Mini-map: north-up ENU metres relative to the operator; entities beyond `map_range_m` are
+  omitted (they keep their tape caret); priority self > alert subject > own drones > hostile >
+  friends > marked > unknown > points; >12 symbols → 11 + clusters (cells of range/4).
+  Friend-associated and dismissed tracks are not drawn (C52). Track labels are `P`/`V`.
+- Inset: WATCH-pinned alert feed > displayed alert feed (with `video.crop/<alert_id>`) >
+  `show D<n>` request > tasked drone feed; never without a feed. Night: request only, closed
+  10 s after the request. Label `D1 · LIVE · 0.4s` / `D1 · FROZEN 3s` (>1 s old).
+- Declutter: `min` drops unmarked unknowns, points, clusters and ADVISORY banners; `warn`
+  keeps self, own drones and the WARNING subject, and only WARNING banners. The card, toasts,
+  voice state and WARNINGs survive every level.

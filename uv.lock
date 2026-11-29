@@ -361,10 +361,14 @@ version = "0.1.0"
 source = { editable = "sim" }
 dependencies = [
     { name = "edith-common" },
+    { name = "edith-companion" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "edith-common", editable = "common" }]
+requires-dist = [
+    { name = "edith-common", editable = "common" },
+    { name = "edith-companion", editable = "companion" },
+]
 
 [[package]]
 name = "edith-tools"
@@ -372,10 +376,14 @@ version = "0.1.0"
 source = { editable = "tools" }
 dependencies = [
     { name = "edith-common" },
+    { name = "edith-companion" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "edith-common", editable = "common" }]
+requires-dist = [
+    { name = "edith-common", editable = "common" },
+    { name = "edith-companion", editable = "companion" },
+]
 
 [[package]]
 name = "espeakng-loader"

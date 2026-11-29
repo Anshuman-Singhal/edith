@@ -1,0 +1,304 @@
+{
+  "seq": 1,
+  "ts_ms": 1795000000000,
+  "mode": "day",
+  "declutter": "full",
+  "quiet": false,
+  "operator": {
+    "lat": 40.07,
+    "lon": -88.63,
+    "heading_deg": 41.5,
+    "heading_unc_deg": 6.0
+  },
+  "status": {
+    "tak": "lost",
+    "gps": "sim",
+    "companion_battery_pct": 41.0,
+    "data_age_ms": 45000,
+    "rec": true
+  },
+  "assets": [
+    {
+      "asset_id": "drone1",
+      "chip": "D1",
+      "mode_label": "SEARCH",
+      "battery_pct": 80.0,
+      "link": "ok",
+      "task_label": "SEARCH"
+    },
+    {
+      "asset_id": "drone2",
+      "chip": "D2",
+      "mode_label": "HOLD",
+      "battery_pct": 80.0,
+      "link": "lost",
+      "task_label": "",
+      "dll_countdown_s": 4.0
+    }
+  ],
+  "minimap": {
+    "range_m": 1000.0,
+    "entities": [
+      {
+        "ref": "self",
+        "kind": "self",
+        "marked": false,
+        "rel_e_m": 0.0,
+        "rel_n_m": 0.0,
+        "heading_deg": 41.5,
+        "age_ms": 0,
+        "stale": false
+      },
+      {
+        "ref": "drone2",
+        "kind": "own_drone",
+        "marked": false,
+        "rel_e_m": -150.0,
+        "rel_n_m": 60.0,
+        "heading_deg": 20.0,
+        "label": "D2",
+        "age_ms": 6000,
+        "stale": true
+      },
+      {
+        "ref": "drone1",
+        "kind": "own_drone",
+        "marked": false,
+        "rel_e_m": 20.0,
+        "rel_n_m": 195.0,
+        "heading_deg": 10.0,
+        "label": "D1",
+        "age_ms": 100,
+        "stale": false
+      },
+      {
+        "ref": "t-0200",
+        "kind": "hostile",
+        "marked": false,
+        "rel_e_m": 300.0,
+        "rel_n_m": 300.0,
+        "label": "V",
+        "age_ms": 0,
+        "stale": false
+      },
+      {
+        "ref": "EDITH-SIM-tm-2",
+        "kind": "friend",
+        "marked": false,
+        "rel_e_m": -100.0,
+        "rel_n_m": 55.0,
+        "heading_deg": 90.0,
+        "label": "1-2",
+        "age_ms": 2000,
+        "stale": false
+      },
+      {
+        "ref": "EDITH-SIM-tm-4",
+        "kind": "friend",
+        "marked": false,
+        "rel_e_m": 200.0,
+        "rel_n_m": -150.0,
+        "heading_deg": 90.0,
+        "label": "1-4",
+        "age_ms": 45000,
+        "stale": true
+      },
+      {
+        "ref": "t-0201",
+        "kind": "unknown",
+        "marked": true,
+        "rel_e_m": -300.0,
+        "rel_n_m": 200.0,
+        "label": "V",
+        "age_ms": 0,
+        "stale": false
+      },
+      {
+        "ref": "t-0107",
+        "kind": "unknown",
+        "marked": false,
+        "rel_e_m": 20.0,
+        "rel_n_m": -160.0,
+        "label": "V",
+        "age_ms": 0,
+        "stale": false
+      },
+      {
+        "ref": "t-0108",
+        "kind": "unknown",
+        "marked": false,
+        "rel_e_m": 80.0,
+        "rel_n_m": -140.0,
+        "label": "V",
+        "age_ms": 0,
+        "stale": false
+      },
+      {
+        "ref": "t-0106",
+        "kind": "unknown",
+        "marked": false,
+        "rel_e_m": -40.0,
+        "rel_n_m": -180.0,
+        "label": "V",
+        "age_ms": 0,
+        "stale": false
+      },
+      {
+        "ref": "t-0109",
+        "kind": "unknown",
+        "marked": false,
+        "rel_e_m": 140.0,
+        "rel_n_m": -120.0,
+        "label": "V",
+        "age_ms": 0,
+        "stale": false
+      }
+    ],
+    "clusters": [
+      {
+        "rel_e_m": 11.4,
+        "rel_n_m": -170.0,
+        "count": 7
+      },
+      {
+        "rel_e_m": -340.0,
+        "rel_n_m": -280.0,
+        "count": 3
+      }
+    ]
+  },
+  "tape": {
+    "carets": [
+      {
+        "ref": "drone2",
+        "bearing_deg": 291.8,
+        "style": "own_drone"
+      },
+      {
+        "ref": "drone1",
+        "bearing_deg": 5.9,
+        "style": "own_drone"
+      },
+      {
+        "ref": "t-0200",
+        "bearing_deg": 45.0,
+        "style": "warning"
+      },
+      {
+        "ref": "EDITH-SIM-tm-2",
+        "bearing_deg": 298.8,
+        "style": "friend"
+      },
+      {
+        "ref": "EDITH-SIM-tm-4",
+        "bearing_deg": 126.9,
+        "style": "friend"
+      },
+      {
+        "ref": "t-0201",
+        "bearing_deg": 303.7,
+        "style": "unknown"
+      },
+      {
+        "ref": "t-0107",
+        "bearing_deg": 172.9,
+        "style": "unknown"
+      },
+      {
+        "ref": "t-0108",
+        "bearing_deg": 150.3,
+        "style": "unknown"
+      },
+      {
+        "ref": "t-0106",
+        "bearing_deg": 192.5,
+        "style": "unknown"
+      },
+      {
+        "ref": "t-0109",
+        "bearing_deg": 130.6,
+        "style": "unknown"
+      },
+      {
+        "ref": "t-0105",
+        "bearing_deg": 206.6,
+        "style": "unknown"
+      },
+      {
+        "ref": "t-0110",
+        "bearing_deg": 116.6,
+        "style": "unknown"
+      },
+      {
+        "ref": "t-0104",
+        "bearing_deg": 216.0,
+        "style": "unknown"
+      },
+      {
+        "ref": "t-0111",
+        "bearing_deg": 107.1,
+        "style": "unknown"
+      },
+      {
+        "ref": "t-0103",
+        "bearing_deg": 222.5,
+        "style": "unknown"
+      },
+      {
+        "ref": "t-0102",
+        "bearing_deg": 227.1,
+        "style": "unknown"
+      },
+      {
+        "ref": "t-0101",
+        "bearing_deg": 230.5,
+        "style": "unknown"
+      },
+      {
+        "ref": "t-0100",
+        "bearing_deg": 233.1,
+        "style": "unknown"
+      },
+      {
+        "ref": "t-0202",
+        "bearing_deg": 170.5,
+        "style": "unknown"
+      },
+      {
+        "ref": "EDITH-POINT-NAI1",
+        "bearing_deg": 0.0,
+        "style": "point"
+      }
+    ]
+  },
+  "alert": {
+    "alert_id": "al-0020",
+    "tier": "warning",
+    "label": "D2 LINK",
+    "bearing_deg": null,
+    "range_m": null,
+    "ce_m": null,
+    "row2": "LINK LOST · RTL 0:04",
+    "row3": "say DETAILS",
+    "gesture_dismiss": false,
+    "shown_since_ms": 1794999998000,
+    "flash_until_ms": 1795000000000,
+    "queue": {
+      "count": 0,
+      "warning": 0,
+      "caution": 0,
+      "advisory": 0
+    }
+  },
+  "inset": {
+    "stream": "video.down/drone1",
+    "label": "D1 · FROZEN 3s",
+    "frame_age_ms": 3200,
+    "pinned": false,
+    "boxes": []
+  },
+  "voice": {
+    "state": "idle",
+    "last_heard": "drone one scout nai one"
+  }
+}
