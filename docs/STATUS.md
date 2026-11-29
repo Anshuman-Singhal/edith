@@ -25,7 +25,7 @@ P0 means needed before the first end-to-end demo. P1 and P2 come later (PLAN §5
 | D3c | Alert ranker + HUD projector | H · Alisha | ✅ on main | `companion/edith_companion/{alerts,hud}/` |
 | D5 | TAK/CoT, link monitor, outbox, fake router, teammate sim | F · Simon | ✅ on main | `companion/edith_companion/tak/`, `tools/edith_tools/cot_router.py` |
 | D7 | Synthetic camera (RTP H.264 + frame IDs, NAIP or procedural basemap) | D · Simon | ✅ on main | `sim/edith_sim/simd/` |
-| D10a | Moonshine ASR engine + audio lure suite. Lure bar not met at 0–5 dB noise; interim ruling L28 (noisy → touch confirm) being implemented | C · Om | ✅ on main (bar pending) | `companion/edith_companion/voice/` |
+| D10a | Moonshine ASR + lure suite + L28 noise gate (voice confirm refused below 10 dB SNR → touch confirm). Lure bar met: 0/286 lure confirms, 6.7% false rejects. Wired into the runtime | C · Om | ✅ on main (Om to review L28) | `companion/edith_companion/voice/` |
 | D11 | Kotlin HUD core + desktop emulator + goldens (provisional until Alisha approves) | H · Alisha | ✅ on main | `glasses/hud-core/`, `glasses/emulator-desktop/` |
 | D12 | Glasses HUD app (input FSM, push-to-talk with pre-roll, stereo compositor); `rayneo` + `generic` APKs | G · Arjun | ✅ on main (unverified on device) | `glasses/app-android/` |
 | D6 | End-to-end vignette: all 19 scenario checks pass (`./edith test e2e`); live presenter mode `./edith up --demo` | B · Arjun | ✅ on main | `tools/edith_tools/supervisor/`, `tests/e2e/` |
@@ -45,7 +45,7 @@ A **locked** lane is being written by Claude right now. Don't edit those files, 
 | `companion/edith_companion/{alerts,hud}/`, `companion/tests/{alerts,hud}/` | 🟢 open: Alisha |
 | `companion/edith_companion/tak/`, `sim/edith_sim/teammates/`, `tools/edith_tools/cot_router.py` | 🟢 open: Simon |
 | `sim/edith_sim/simd/` | 🟢 open: Simon |
-| `companion/edith_companion/voice/`, `companion/edith_companion/safety/confirm_rule.py`, `companion/edith_companion/world/` | 🔒 locked (L28 noise gate + wiring voice into the runtime) |
+| `companion/edith_companion/voice/` | 🟢 open: Om |
 | `glasses/hud-core/`, `glasses/emulator-desktop/` | 🟢 open: Alisha |
 | `glasses/app-android/` | 🟢 open: Arjun |
 | `schemas/`, `common/` | 🟢 open: changes go through Anshuman ([requests/README.md](requests/README.md)) |
@@ -66,7 +66,7 @@ uv sync --all-extras
 ./edith glasses dist --selftest               # needs the Android SDK + RayNeo SDK zip
 ```
 
-`./edith up --headless --scenario scenarios/demo_vignette.yaml --assets mock --detector gt --speed 4` runs the full demo scenario in about 100 s and checks 19 expectations (exit 0 = all pass). `./edith up --demo` is the live presenter mode: type commands ("drone one scout nai one", "confirm", "abort abort", `/jam drone2 25`, `/tap triple`) and watch the panel.
+`./edith up --headless --scenario scenarios/demo_vignette.yaml --assets mock --detector gt --speed 4` runs the full demo scenario in about 100 s and checks 19 expectations (exit 0 = all pass). `./edith up --demo` is the live presenter mode (add `--mic` to speak, `--glasses` to drive the real glasses; see the Presenter guide in docs/walkthroughs/b.md): type commands ("drone one scout nai one", "confirm", "abort abort", `/jam drone2 25`, `/tap triple`) and watch the panel.
 
 ## Waiting on people, not code
 

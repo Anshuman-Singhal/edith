@@ -254,6 +254,7 @@ voice = [
     { name = "kokoro-onnx" },
     { name = "moonshine-voice" },
     { name = "sherpa-onnx" },
+    { name = "sounddevice" },
     { name = "vosk" },
 ]
 
@@ -291,6 +292,7 @@ requires-dist = [
     { name = "pytak", marker = "extra == 'tak'", specifier = ">=7" },
     { name = "pyyaml", specifier = ">=6.0.2" },
     { name = "sherpa-onnx", marker = "extra == 'voice'", specifier = "==2.0.3" },
+    { name = "sounddevice", marker = "extra == 'voice'", specifier = ">=0.5" },
     { name = "takproto", marker = "extra == 'tak'", specifier = ">=2" },
     { name = "vosk", marker = "extra == 'voice'", specifier = "==0.3.45" },
 ]

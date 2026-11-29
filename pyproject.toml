@@ -35,6 +35,7 @@ dependencies = [
 [project.optional-dependencies]
 # Wheels probed on 3.13 but platform coverage is UNVERIFIED -> extras (D0).
 voice = [
+  "sounddevice>=0.5",
   "moonshine-voice==0.1.6",
   "sherpa-onnx==2.0.3",
   "vosk==0.3.45",

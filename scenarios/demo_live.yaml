@@ -42,8 +42,8 @@ assets:
 
 gazetteer:
   - {name: CP 3, e: 0, n: 0, aliases: [checkpoint three, launch]}
-  - {name: NAI 1, e: 0, n: 250, area_m: 300, aliases: [nai one]}
-  - {name: NAI 2, e: 380, n: -120, area_m: 200, aliases: [nai two]}
+  - {name: NAI 1, e: 0, n: 250, area_m: 300, aliases: [nai one, nigh one, nye one, ni one, and i one, n a i one]}
+  - {name: NAI 2, e: 380, n: -120, area_m: 200, aliases: [nai two, nigh two, night two, ni two, nye two, n a i two]}
 
 entities:
   - id: veh-7
