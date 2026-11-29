@@ -257,13 +257,19 @@ once into a `GraphicsLayer` and draws it into the `StereoCompositor` slots of th
 
 - **Countdowns** run from receipt: remaining = `*_in_ms − (glasses-monotonic ms since the state arrived)`;
   the card bar is remaining / 10 s. Border flash uses `flash_until_ms − ts_ms` the same way.
-- **Banner area priority:** COMPANION LOST > card awaiting confirmation (`await_confirm` / `lockout`) >
-  toast (`until_in_ms` not expired) > card in a settled state (`sent`, `acked`, …) > undo > alert.
-  A toast never displaces a card that can still be confirmed (`TOO LOUD · TAP TO CONFIRM`, `NO ALERT`,
-  `REJECTED …` arrive while it is open; L28, C101). It goes to the **toast slot**: the text of the
-  bottom row (instead of the confirm hint while `voice.state=await_confirm`, else instead of the
-  transcript), 16 px in its tier colour. A settled card under a stop toast is not drawn and not
-  yet `card_shown`.
+- **Banner area priority:** COMPANION LOST > WARNING toast > card awaiting confirmation (`await_confirm` /
+  `lockout`) > other toast (`until_in_ms` not expired) > card in a settled state (`sent`, `acked`, …) >
+  undo > alert. A CAUTION or ADVISORY toast never displaces a card that can still be confirmed
+  (`TOO LOUD · TAP TO CONFIRM`, `NO ALERT`, `REJECTED …` arrive while it is open; L28, C101). It goes
+  to the **toast slot**: the text of the bottom row (instead of the confirm hint while
+  `voice.state=await_confirm`, else instead of the transcript), 16 px in its tier colour. A settled
+  card under a stop toast is not drawn and not yet `card_shown`.
+- **WARNING toast over an open card** (`D2 HOLD FAILED · …`, `D2 TASK FAILED`; R2-8): nothing hides a
+  WARNING (§5), so it takes the banner like any toast (tier border and glyph, 28 px, or 20 px if it does
+  not fit). The card stays held (no `card_cleared`) but is not drawn, and the bottom row shows the voice
+  row instead of its confirm hint, so a two-finger hold started meanwhile carries no `proposal_id`.
+  When the toast ends the card is drawn again, not re-announced. Retiring the card (§6: a WARNING
+  invalidates it) is the companion's job.
 - **`card_cleared`** is sent only when the proposal leaves `HudState` (or is replaced), never because
   something local covers the card (COMPANION LOST, a toast). A card covered and drawn again is not
   re-announced. `alert_cleared` still follows what is drawn (the card covers the banner, §6).
@@ -281,7 +287,9 @@ once into a `GraphicsLayer` and draws it into the `StereoCompositor` slots of th
   reads `VOICE OFFLINE`, and the card is not drawn. After 4401/4403 the glasses stop reconnecting
   until re-provisioned; otherwise they retry at 0.25, 0.5, 1, 2 s, then every 2 s (±25% jitter).
 - **MIC ERR:** the microphone did not open → the voice row reads `MIC ERR` (yellow) and PTT sends no
-  `voice.session.start`.
+  `voice.session.start`. Each press opens the mic afresh and reads only its own result: an open that
+  fails after `voice.session.start` (BT PTT opens the mic in the same step) sends
+  `voice.session.stop` with reason `mic_error` (R2-3).
 - **Debug overlay** (`debug=true`, bring-up only, never in a golden): up to 4 lines at 30,232–610,326
   (input source, slop, hold, mic source, RTT, rejected states, the last FSM outputs). Logcat tags:
   `edith.hud`, `edith.input` (every input and voice session), `edith.link`, `edith.mic`.
@@ -302,7 +310,7 @@ outside the caret band; APL (persistent = state minus alert/card/toast/undo/inse
 full state ≤25%, night ≤8%); palette only (each ink pixel is a scaled palette token, ≤1% blend
 pixels; video excluded in day); stroke widths ≥2 px in source; no pointer modifiers; the C102 sweep
 (every label × 12 clocks × {50…950 m, 1.0…1.5 km} ≤470 px at 28 px, labels ≤160 px). `GoldenTest`
-renders 35 states × {eye, SBS} and diffs against `glasses/hud-core/src/test/resources/goldens/`
+renders 36 states × {eye, SBS} and diffs against `glasses/hud-core/src/test/resources/goldens/`
 (≤0.5% of pixels off by >16/255); `EDITH_REGEN_GOLDENS=1 ./edith glasses golden` rewrites them and
 `contact-sheet.png`. The golden task also writes `dist/hud-contact-sheet.png` (six key states) and
 `dist/hud-contact-sheet-all.png`.
@@ -332,7 +340,8 @@ renders 35 states × {eye, SBS} and diffs against `glasses/hud-core/src/test/res
 - `voice.session.stop.reason` from the glasses: `up` (release, or a toggle tapped off), `key_up` (BT key)
   and `cap` (8 s in every PTT mode; `max_press_ms`) end a press normally, and the utterance is used.
   Every other reason aborts the press, and its audio must be dropped: `second_pointer`, `slide`,
-  `cancel` (ACTION_CANCEL), `redown`, `wear`, `pause`, `link` (socket lost), `key_lost` (a BT DOWN
+  `cancel` (ACTION_CANCEL), `redown`, `wear`, `pause`, `link` (socket lost), `mic_error` (the mic
+  failed to open after the session started), `key_lost` (a BT DOWN
   >1 s after an unanswered DOWN), and `early_up` (a tick that ran before a queued UP opened PTT; the
   UP's own time says it was a tap, and the tap is still classified). The glasses stop sending audio
   at once and drop the pre-roll ring. `InputFsm.SUBMIT_REASONS` is the source of truth.

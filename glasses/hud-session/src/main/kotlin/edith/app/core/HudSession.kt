@@ -25,7 +25,11 @@ interface MicControl {
     val isOpen: Boolean
     fun open()
     fun close()
-    /** Why the last open failed (`RECORD_AUDIO not granted`, `AudioRecord init failed`), null once one succeeds. */
+    /**
+     * Why the current open request failed (`RECORD_AUDIO not granted`, `AudioRecord init failed`):
+     * [open] clears it, so it never carries an earlier press's failure (R2-3); null while the open is
+     * in flight or after it succeeded, and kept after [close] for the HUD's MIC ERR.
+     */
     val error: String? get() = null
     /** The AudioSource actually opened, for the debug overlay and logs. */
     val source: String? get() = null
@@ -84,6 +88,7 @@ class HudSession(
     @Volatile var rttMs: Double? = null; private set
     @Volatile var lastFrame: FrameContent? = null; private set
     @Volatile var voiceSessionId: String? = null; private set
+    private var voiceTrigger = ""
     @Volatile private var reconnectPending = false
     private var seq = 0L
     private var fpsWindowStart = 0L
@@ -207,10 +212,27 @@ class HudSession(
     fun classified(kind: edith.hud.InputKind) = apply(fsm.onClassified(kind, mono()))
     fun back() = sendInput(InputEvent(kind = edith.hud.InputKind.back, gesture_seq = 0, pointer_count = 0))
 
-    /** ~50 Hz on the UI thread: PTT hold threshold and caps, toggle decision, link-loss reset. */
+    /** ~50 Hz on the UI thread: PTT hold threshold and caps, toggle decision, link-loss reset, late mic failure. */
     fun tick() {
         if (resetPending) { resetPending = false; apply(fsm.reset("link")) }
         apply(fsm.onTick(mono()))
+        abortOnMicError()
+    }
+
+    /**
+     * A voice session whose mic open failed after it started (BT PTT opens the mic in the same batch
+     * as `PttOpen`, and the open completes on the mic thread) gets no audio: it is stopped with reason
+     * `mic_error`, which aborts (R2-3). The press itself goes on; its PttClose sends no second stop.
+     */
+    private fun abortOnMicError() {
+        val sid = voiceSessionId ?: return
+        val err = mic.error ?: return
+        log('W', TAG_MIC, "PTT without a mic: $err")
+        note("PTT<mic_error")
+        sendText("voice.session.stop", Wire.voiceSession(sid, voiceTrigger, "mic_error"))
+        voiceSessionId = null
+        pipe.close()
+        if (mic.isOpen) mic.close()
     }
 
     /** Activity pause: close any voice session, discard the ring, release the mic. */
@@ -225,14 +247,14 @@ class HudSession(
             Out.MicRelease -> { if (pipe.state != PttAudioPipe.State.STREAMING) { pipe.release(); if (mic.isOpen) mic.close() } }
             is Out.PttOpen -> {
                 if (!mic.isOpen) mic.open()
-                val err = mic.error
+                val err = mic.error                    // this press's open only (R2-3); a late failure: abortOnMicError
                 if (err != null) {                     // no audio will come: no voice session (GLS-4)
                     log('W', TAG_MIC, "PTT without a mic: $err")
                     pipe.release(); if (mic.isOpen) mic.close()
                     continue
                 }
                 val sid = java.util.UUID.randomUUID().toString()
-                voiceSessionId = sid
+                voiceSessionId = sid; voiceTrigger = o.trigger
                 note("PTT>${o.trigger}")
                 log('I', TAG_INPUT, "voice.session.start ${o.trigger} $sid")
                 sendText("voice.session.start", Wire.voiceSession(sid, o.trigger))

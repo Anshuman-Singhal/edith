@@ -20,8 +20,8 @@ android {
         applicationId = "edith.glasses"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0-d12"
+        versionCode = 2
+        versionName = "0.1.1-r2"
         buildConfigField("String", "GIT_REV", "\"${gitRev()}\"")
     }
     buildFeatures { buildConfig = true; compose = true }
