@@ -1,7 +1,6 @@
 """The companion reads scenario YAML as YAML 1.2, like edith_sim (`on:` / `video: on` stay strings)."""
 
 from edith_common.paths import repo_root
-
 from edith_companion.__main__ import load_scenario_dict
 from edith_companion.voice.suites import scenario_gazetteer
 
