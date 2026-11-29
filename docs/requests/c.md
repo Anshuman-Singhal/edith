@@ -100,3 +100,15 @@
 - meanwhile: `test_voice_lures.py::test_audio_lure_suite` is `xfail(strict=True)` with this
   reason, so it turns red the day the bar is met.
 - blocking: D10a sign-off.
+
+## 2026-11-29 · WS-C (D10a/L28) · status — wiring done, L28 bar met
+- D10a → D3a wiring landed (`world/wiring.py`, WS-B+C integration build): Moonshine `written`
+  presses reach SafetyCore through the real gateway; `test_voice_up_mock.py` (WAV → `edith up` →
+  Mock AUTO.MISSION) passes. The D10a Mock integration and the CONFIRM-WAV path are covered.
+- L28 implemented (voice §5, §7.2): press SNR gate at 10 dB (`TOO LOUD · TAP TO CONFIRM`),
+  decoys `confer`, `confirm over`, `confirm out` added. L28 bar on clean + 10 dB gated presses:
+  0/286 lure confirms, control FRR 6.7 % → met; the lure test is no longer xfail.
+- still open for WS-D: the NAI aliases above (Moonshine writes `NI-1`, `and I-1`, `nigh one`;
+  the integration test adds them to a temp copy of the vignette).
+- open for Om/council: confirm the gate threshold/estimator (it refuses ~half of presses at
+  exactly 10 dB, and reads 3–5 dB low on stationary noise).
