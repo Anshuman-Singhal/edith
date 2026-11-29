@@ -389,7 +389,7 @@ class Supervisor:
         scripted = not (self.args.demo and not self.args.script)
         panel = panel_task = inter_task = None
         if self.args.demo:
-            from edith_tools.demo import NARRATION, DemoPanel, interactive
+            from edith_tools.supervisor.demo import NARRATION, DemoPanel, interactive
 
             panel = DemoPanel(fg, self.run_dir, self.t0_ns)
             panel_task = asyncio.create_task(panel.run())

@@ -75,3 +75,11 @@ def test_up_skeleton_runs_healthy(tmp_path):
     assert s["healthz"]["speed"] == 4.0
     assert (tmp_path / "events.jsonl").exists()
     assert (tmp_path / "supervisor.json").exists()
+
+
+def test_demo_flags_are_headless_speed_1(tmp_path, capsys):
+    a = v("--demo")
+    assert a.headless and a.allow_text_injection and a.speed == 1.0
+    assert a.scenario.endswith("demo_vignette.yaml")
+    with pytest.raises(Refusal):
+        v("--demo", "--emulator", "sbs")

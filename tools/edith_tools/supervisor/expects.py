@@ -320,12 +320,17 @@ class Evaluator:
                     if any(range_m(ll[0], ll[1], f[0], f[1]) <= d_m for f in friends)})
 
     def p_router_log(self, spec, lo, hi, during):
+        """Flushed = router records that arrive after the TAK link recovered (first `tak.link
+        ok` at/after the anchor) but whose CoT `time` predates the recovery (queued)."""
+        rec = next((r for r in self.kind("tak.link") if r["_t"] >= lo - 3
+                    and _b(r).get("state") == "ok"), None)
+        if rec is None:
+            return False, "TAK link never recovered"
+        rec_ms = rec["t_ms"]
         late = []
         for r in self.cot:
-            if not (lo <= r["_t"] <= hi + 10):
-                continue
             tm = _iso_ms(r.get("time"))
-            if tm is not None and r["t_ms"] - tm > 1000:
+            if tm is not None and rec_ms <= r["t_ms"] <= rec_ms + 10_000 and tm < rec_ms - 200:
                 late.append(r)
         uids = {str(r.get("uid")) for r in late}
         per_uid: dict[str, list[float]] = {}
