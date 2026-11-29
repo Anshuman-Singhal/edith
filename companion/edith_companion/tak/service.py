@@ -30,7 +30,7 @@ import asyncio
 import logging
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from edith_common.clock import ScaledClock
 from edith_common.geo import SCENARIO_ORIGIN, Origin, hae_m, range_m

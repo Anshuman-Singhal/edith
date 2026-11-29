@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 from _tak_helpers import T0
 from edith_common.geo import SCENARIO_ORIGIN, enu_to_lla, hae_m
-
 from edith_companion.tak import cot
 from edith_companion.tak import events as E
 from edith_companion.tak.guard import Provenance, ScopeGuard

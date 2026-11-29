@@ -6,14 +6,13 @@ import re
 from pathlib import Path
 
 from _tak_helpers import T0, ManualClock, make_track
-from edith_common.models import Feedback, Track
-from hypothesis import given, settings
-from hypothesis import strategies as st
-
+from edith_common.models import Feedback
 from edith_companion.tak import TakConfig, TakService, cot
 from edith_companion.tak import events as E
 from edith_companion.tak.guard import Provenance, ScopeGuard
 from edith_companion.tak.transports import MemoryTransport
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 
 def _svc():

@@ -47,6 +47,8 @@ def summarize(data: bytes) -> dict:
             return {"fmt": "v1", "uid": e.uid, "type": e.type, "how": e.how,
                     "time": _fmt(e.sendTime), "stale": _fmt(e.staleTime), "remarks": None}
         root = ET.fromstring(data)
+        if root.tag != "event":
+            raise ValueError(f"not a CoT event: <{root.tag}>")
         rem = root.find("detail/remarks")
         return {"fmt": "xml", "uid": root.get("uid"), "type": root.get("type"),
                 "how": root.get("how"), "time": root.get("time"), "stale": root.get("stale"),
