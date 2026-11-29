@@ -128,3 +128,15 @@ def test_calibrated_on_d10a_mixes(tts):
     assert abs(float(np.median(err[10.0]))) < 1.0, err
     assert max(e + 5 for e in err[5.0]) < S.GATE_DB          # 5 dB presses are all gated
     assert min(e + 20 for e in err[20.0]) > S.GATE_DB        # 20 dB presses all pass
+
+
+def test_leading_digital_silence_never_inflates_the_estimate():
+    """SAF-9: mic warm-up zeros at the start of a press must not become the noise floor."""
+    rng = np.random.default_rng(0)
+    noise = list(rng.uniform(0.9e-3, 1.1e-3, 40))      # 0.8 s of babble
+    speech = list(rng.uniform(1.8e-3, 2.2e-3, 30))     # speech + noise ≈ 0 dB
+    base = S.estimate_snr_db(noise + speech)
+    for z in (5, 10, 20, 40):
+        assert S.estimate_snr_db([0.0] * z + noise + speech) < S.GATE_DB, z
+        assert abs(S.estimate_snr_db([0.0] * z + noise + speech) - base) < 0.01
+    assert S.estimate_snr_db([0.0] * 20) == S.SNR_MIN_DB

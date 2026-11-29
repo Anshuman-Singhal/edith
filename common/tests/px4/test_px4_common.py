@@ -53,6 +53,19 @@ def test_classifier_table(mav):
     assert C.classify(E.command_int(mav, 1, 31000)) is None
 
 
+def test_classifier_fence_read_back(mav):
+    """One table for the companion gate and the linkshaper wire log (review REPO-3): the fence
+    read-back is CONFIG; the same messages for a mission (or any other type) are not allowed."""
+    fence, mission = E.MISSION_TYPE_FENCE, E.MISSION_TYPE_MISSION
+    for t in (fence, mission, 255):
+        rl = mav.mission_request_list_encode(1, 1, t)
+        ri = mav.mission_request_int_encode(1, 1, 0, t)
+        ack = mav.mission_ack_encode(1, 1, 0, t)
+        want = "CONFIG" if t == fence else None
+        assert [C.classify(m) for m in (rl, ri, ack)] == [want] * 3, t
+    assert any("read-back" in row for row in C.TABLE["CONFIG"])
+
+
 def test_plan_search_vignette_nai1():
     assert leg_spacing_m(60) == pytest.approx(67.9, abs=0.2)
     wps = plan_search(square(0, 250, 300), 60)

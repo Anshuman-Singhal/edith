@@ -19,17 +19,23 @@ publish order; a failing handler is logged and never breaks the publisher. Topic
 | `outbound.blocked` | `{asset_id, msg_type, msgid, reason}` |
 | `hud.dirty` | None (world changed; gateway pushes `hud.state` at ≤10 Hz) |
 | `alert.created` / `track.update` | eventlog join records (C87) |
+| `task.error` | `{task, error}`: a `supervised` long-lived loop raised and was restarted |
+
+`supervised(name, loop_fn, bus=...)` runs a long-lived loop coroutine and restarts it (after a
+short back-off) when it raises, logging the exception and publishing `task.error`; one bad
+iteration never silently ends the HUD loop or the safety ticker (review RUN-1).
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import logging
 from collections.abc import Callable
 from typing import Any
 
-__all__ = ["Bus", "matches"]
+__all__ = ["Bus", "matches", "supervised"]
 
 log = logging.getLogger("edith.bus")
 
@@ -91,3 +97,21 @@ class Bus:
         """Wait for async handlers spawned so far (tests)."""
         while self._tasks:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
+
+
+async def supervised(name: str, loop_fn: Callable[[], Any], *, bus: Bus | None = None,
+                     backoff_s: float = 0.5) -> None:
+    """Run `await loop_fn()` until it returns; if it raises, log it, publish `task.error` and
+    run it again after `backoff_s` (wall). Cancellation passes through."""
+    while True:
+        try:
+            await loop_fn()
+            return
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - restart, never die silently
+            log.exception("task %s failed; restarting in %.1f s", name, backoff_s)
+            if bus is not None:
+                with contextlib.suppress(Exception):
+                    bus.publish("task.error", {"task": name, "error": repr(e)[:300]})
+        await asyncio.sleep(backoff_s)

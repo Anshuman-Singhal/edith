@@ -273,8 +273,11 @@ class PerceptionLoop:
         if t.status == "lost" or t.assoc_friend_uid:
             keep = t.status == "lost" and self.human.get(tid) in ("watched", "marked")
             if tid in self.alerted and engine is not None and not keep:
-                with contextlib.suppress(Exception):  # an alert never outlives its track (I8)
+                try:                                   # an alert never outlives its track (I8)
                     bridge.apply(engine.clear(AlertRef(track_id=tid), now))
+                except Exception as e:  # noqa: BLE001 - logged and published (RUN-13)
+                    log.exception("alert clear for %s failed", tid)
+                    c.bus.publish("wiring.error", {"call": "alerts.clear", "error": repr(e)[:300]})
                 del self.alerted[tid]
             if t.status == "lost":
                 for d in (self.alerted, self.human):
@@ -326,8 +329,12 @@ class PerceptionLoop:
         if eff.created or (prev is not None and TIER_RANK[al.tier] > TIER_RANK[prev]):
             self._monitor("alert", al.model_copy(update={"alert_id": eff.alert_id}))
             if al.tier == "warning" and self.c.safety is not None:
-                with contextlib.suppress(Exception):
+                try:                                   # never swallowed (RUN-13)
                     self.c.safety.core.on_warning(eff.alert_id)
+                except Exception as e:  # noqa: BLE001
+                    log.exception("on_warning(%s) failed", eff.alert_id)
+                    self.c.bus.publish("wiring.error", {"call": "safety.on_warning",
+                                                        "error": repr(e)[:300]})
 
     def _prune(self, now: int) -> None:
         tracks = self.c.world.tracks

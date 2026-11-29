@@ -74,12 +74,18 @@ async def _wait_ev(run_dir: Path, pred, timeout: float):
 
 
 def _touch(http: int, token: str, pid: str, hold_ms: int = 1200) -> dict:
-    req = urllib.request.Request(f"http://127.0.0.1:{http}/ui/touch", method="POST",
-                                 data=json.dumps({"token": token, "proposal_id": pid,
-                                                  "hold_ms": hold_ms}).encode(),
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=5) as r:
-        return json.loads(r.read())
+    """Companion touch: DOWN and UP are stamped by the companion (L30 auth, SAF-10)."""
+    def post(path: str) -> dict:
+        req = urllib.request.Request(f"http://127.0.0.1:{http}{path}", method="POST",
+                                     data=json.dumps({"proposal_id": pid}).encode(),
+                                     headers={"Content-Type": "application/json",
+                                              "Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read())
+
+    post("/ui/touch/down")
+    time.sleep(hold_ms / 1000)
+    return post("/ui/touch/up")
 
 
 async def _card(c: ReplayClient, mark: int, timeout: float = 6.0):
@@ -147,7 +153,8 @@ def test_wav_to_mock_dispatch(tmp_path, tts, monkeypatch):
                 r3 = await c.press(loud, ctx_proposal_id=card2.proposal_id, realtime=True)
                 too_loud = await _wait_ev(run_dir, lambda e: e["kind"] == "safety.toast"
                                           and "TOO LOUD" in json.dumps(e), 4.0)
-                touch = _touch(http, a.token, card2.proposal_id)
+                touch = await asyncio.get_running_loop().run_in_executor(
+                    None, _touch, http, a.token, card2.proposal_id)
                 conf2 = await _wait_ev(run_dir, lambda e: e["kind"] == "safety.confirmation"
                                        and json.dumps(e).find(card2.proposal_id) >= 0, 5.0)
                 return r1, card, r2, conf, mission, r3, too_loud, touch, conf2

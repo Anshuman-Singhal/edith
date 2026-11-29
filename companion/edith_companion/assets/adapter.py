@@ -128,6 +128,8 @@ class AssetAdapter:
         self.att = (0.0, 0.0, 0.0)
         self.battery = 100.0
         self.last_reached = -1
+        self.has_fix = False
+        self.home: tuple[float, float] | None = None   # HOME_POSITION, else 1st fix on ground
         self.task_info: dict[str, Any] = {}
         self._heard_hb = asyncio.Event()
 
@@ -235,15 +237,20 @@ class AssetAdapter:
             self.armed = bool(m.base_mode & M.BASE_SAFETY_ARMED)
             self.gate.armed = self.armed
             self._heard_hb.set()
+            self._maybe_home()
             if prev != (self.mode, self.armed):
                 self._pub("asset.mode", {"asset_id": self.asset_id, "mode": self.mode_name,
                                          "armed": self.armed})
             self._pub_state()
         elif t == "GLOBAL_POSITION_INT":
+            self.has_fix = True
             self.lat, self.lon = m.lat / 1e7, m.lon / 1e7
+            self._maybe_home()
             self.alt_msl, self.alt_rel = m.alt / 1000.0, m.relative_alt / 1000.0
             self.vel = (m.vx / 100.0, m.vy / 100.0, m.vz / 100.0)
             self._pub_state()
+        elif t == "HOME_POSITION":
+            self.home = (m.latitude / 1e7, m.longitude / 1e7)
         elif t == "ATTITUDE":
             self.att = tuple(math.degrees(x) for x in (m.roll, m.pitch, m.yaw))
         elif t == "SYS_STATUS":
@@ -287,8 +294,16 @@ class AssetAdapter:
             "failsafe": fs, "task": task, "sensors": [],
         })
 
+    def _maybe_home(self) -> None:
+        """Home without HOME_POSITION: the first fix while on the ground (landed, or disarmed:
+        PX4 disarms only on the ground), never a mid-flight fix (SAF-13)."""
+        if self.home is None and self.has_fix and (self.landed is True or self.armed is False):
+            self.home = (self.lat, self.lon)
+
     def _pub_state(self) -> None:
-        if self.bus is not None:
+        # No AssetState before a heartbeat and a position fix: a placeholder position would put
+        # the drone at the scenario origin on the HUD and in the world (review SAF-13).
+        if self.bus is not None and self.has_fix and self.tsys is not None:
             self.bus.publish("asset.state", self.telemetry())
 
     # ------------------------------------------------------------------ authority

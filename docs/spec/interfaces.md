@@ -21,13 +21,17 @@ Normative detail for [PLAN.md §2](../PLAN.md#2-interfaces). JSON Schema 2020-12
 
 ## 3. WebSocket messages (:7400 `/v1/ws`)
 
+**Token and origin (L30).** Every `edith up` run generates a random token (printed in the banner and written to `runs/<ts>/token`, mode 600) unless `--token` is given (`edith_companion.gateway.auth.new_token`/`write_token`); the companion never runs with an empty token. A WebSocket request carrying an `Origin` header (a browser page) is refused with HTTP 403 before the upgrade. The token is compared in constant time.
+
+**Liveness (review RUN-2, SAF-4).** Each session has its own writer and a bounded send queue (256 frames; `hud.state` is coalesced to the latest), so a client that stops reading never delays other clients, the HUD loop or a broadcast; a frame stuck > 2 s or a full queue closes that session (`gateway.slow_client`). The companion uses the WebSocket heartbeat: a protocol PING after 2 s with nothing received, and the session is closed when no PONG arrives within 1 s, so a peer gone without a FIN gets `session.closed` (I4) within ~3 s. Every WS client library answers PINGs automatically.
+
 | Type | Dir | Rate | Body |
 |---|---|---|---|
 | `sys.hello` | ↔ | on connect | `role: glasses\|emulator\|fake\|companion`, `proto: [int]`, `token` (provisioned by adb intent extra, C76), `device{model, fingerprint, sdk_int}`, `display{win_w, win_h, eye_w, eye_h, eyes: sbs\|mono}` (measured window), `input{ptt: hold\|toggle\|bt_key, temple_confirm: bool}`, `caps{inference[], camera, tts}`. token/device/display/input/caps are required for client roles; the companion's reply is `{role: companion, proto}` |
 | `sys.ping` / `sys.pong` | ↔ | 1 Hz | ping `t0_ms` (sender); pong echoes `t0_ms` and adds `t1_ms, t2_ms` (responder receive/send). RTT only; never used to compare clocks |
 | `head.pose` | ↑ | 10 Hz | `yaw_deg, pitch_deg, roll_deg, heading_deg, heading_unc_deg, source: rv\|fused\|game_rv\|scripted` |
 | `input.event` | ↑ | event | `kind: tap\|double_tap\|triple_tap\|slide_fwd\|slide_back\|slide_up\|slide_down\|ptt_down\|ptt_up\|two_finger_hold\|back\|bt_ptt_down\|bt_ptt_up`, `gesture_seq: int` (taps of one sequence share it; ≤300 ms between taps, C106), `held_ms?` (DOWN→emit; on `ptt_down` and `bt_ptt_down`), `duration_ms?` (on `two_finger_hold`), `pointer_count`, `ctx{proposal_id?, alert_id?}` (what was on screen at the first DOWN; required on `ptt_down`, `bt_ptt_down` and `two_finger_hold`, C101) |
-| `voice.session.start` / `.stop` | ↑ | event | `session_id, trigger: ptt\|bt_ptt\|touch\|text`, `reason?` (`bt_ptt` matches the voice §5 press method) |
+| `voice.session.start` / `.stop` | ↑ | event | `session_id, trigger: ptt\|bt_ptt\|touch\|text`, `reason?` (`bt_ptt` matches the voice §5 press method). On `.stop`, `reason` ∈ submit set {`up`, `key_up`, `cap`} (or absent) ends the press normally; any other value aborts it, unknown values included: `second_pointer`, `slide`, `cancel`, `redown`, `wear`, `pause`, `link`, `key_lost`, `early_up` (hud §11.4). An aborted press yields no ASR result to the safety core and can never confirm (GLS-2). The glasses send `.stop` before `ptt_up` |
 | `voice.text` | ↑ | event | `session_id, text`. Accepted only with `--allow-text-injection`, which the supervisor sets only with `--headless` (the gateway then refuses `glasses`/`emulator` hellos), and only inside a PTT window; the text becomes the session final, `asr.engine=text` (C40, C87) |
 | `voice.partial` / `voice.final` | ↓ | partial ≤2 Hz (C58) | `session_id, text, conf: float\|null` |
 | `hud.state` | ↓ | on change ≤10 Hz + 2 Hz heartbeat | `HudState` (§4) |
@@ -115,7 +119,7 @@ Glasses compose banner row 1 as `label · <clock from bearing_deg − live headi
 | Port | Proto | Binds | Sends to it | Use |
 |---|---|---|---|---|
 | 7400 | TCP/WS | companion | glasses, emulator, fake_glasses | `/v1/ws` |
-| 7401 | TCP/HTTP | companion | browsers | `/healthz`, `/metrics`, god-view, `/ui/touch` |
+| 7401 | TCP/HTTP | companion | browsers, local tools | `/healthz`, `/metrics`, god-view; `/ui/*` (L30: loopback peers only, `Authorization: Bearer <token>`, JSON bodies only): `POST /ui/touch/down` / `/ui/touch/up {proposal_id}` (companion touch confirm, verdict in the `up` reply), `POST /ui/stop {}` (HOLD ALL, every mode, C08/C33), `GET /ui/hud`, `POST /ui/say {text}` (`--demo --glasses` panel only; a typed confirm is refused, L29) |
 | 14540+i | UDP | linkshaper | PX4 / Mock instance *i* | Vehicle → shaper (C62) |
 | 14580+i | UDP | PX4 / Mock | linkshaper | Shaper → vehicle |
 | 14740+i | UDP | companion (`udpin`) | linkshaper | Shaped vehicle ↔ companion, sysid 245 |

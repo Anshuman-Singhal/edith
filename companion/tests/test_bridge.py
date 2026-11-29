@@ -81,6 +81,6 @@ def test_bridge_card_carries_queue_and_eta(tmp_path):
     assert st.alert is None and st.proposal.queue.model_dump() == {
         "count": 1, "warning": 0, "caution": 1, "advisory": 0}
     assert st.proposal.eta_s is None                     # ETA only once SENT (BACKLOG #9)
-    world.proposal_phase = "sent"
+    br.safety.block["state"] = "sent"                    # confirmed: the core says SENT (RUN-7)
     st = br.project(world, T0, 1)
     assert st.proposal.state == "sent" and st.proposal.eta_s == 125    # 1250 m at 10 m/s
