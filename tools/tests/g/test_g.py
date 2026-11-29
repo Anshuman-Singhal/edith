@@ -134,7 +134,8 @@ def test_bringup_dry_run_hud_provisions_ws_and_token(tmp_path):
 
 
 def test_bringup_hud_extra_overrides_persist_across_provisioning(tmp_path):
-    """GLS-10: --extra k=v reaches `am start` and is re-sent on every later --hud (e.g. after a reinstall)."""
+    """GLS-10: --extra k=v reaches `am start` and is re-sent on every later --hud (e.g. after a reinstall);
+    k= removes the key from the saved set and, with one empty extra, from the device's prefs (R2-2)."""
     env = {**os.environ, "EDITH_HUD_OVERRIDES": str(tmp_path / "ov.json")}
 
     def run(*extra):
@@ -150,8 +151,12 @@ def test_bringup_hud_extra_overrides_persist_across_provisioning(tmp_path):
     assert json.loads((tmp_path / "ov.json").read_text()) == {"pose_remap": "-y,x", "slide_axes": "xy", "touch_slop_px": "30"}
     p, doc = run()                                            # a later provisioning (reinstall) re-sends them
     assert "--es touch_slop_px 30" in doc["provisioning"]["command"]
-    p, doc = run("slide_axes=")                               # k= drops one
-    assert "slide_axes" not in doc["provisioning"]["command"] and "touch_slop_px 30" in doc["provisioning"]["command"]
+    p, doc = run("slide_axes=")                               # k= drops one, on the device too (R2-2)
+    cmd = doc["provisioning"]["command"]
+    assert "--es slide_axes ''" in cmd and "--es slide_axes xy" not in cmd and "touch_slop_px 30" in cmd
+    assert "slide_axes" not in json.loads((tmp_path / "ov.json").read_text())
+    p, doc = run()                                            # sent once: later provisionings leave it out
+    assert "slide_axes" not in doc["provisioning"]["command"]
     assert "tk" not in (tmp_path / "ov.json").read_text()     # the token is never saved
     p, _ = run("token=leak")
     assert p.returncode != 0

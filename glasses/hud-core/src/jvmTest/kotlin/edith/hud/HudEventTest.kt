@@ -54,6 +54,27 @@ class HudEventTest {
         assertTrue(events.isEmpty(), kinds().toString())
     }
 
+    /**
+     * R2-8: a WARNING toast (`D2 HOLD FAILED · …`) raised while a card awaits confirmation is never
+     * shrunk into the toast slot: it takes the banner like any toast (tier glyph, 28 px), the card
+     * stays held (no card_cleared) without its confirm hint, and is drawn again, unannounced, when
+     * the toast ends.
+     */
+    @Test fun warningToastOverAnOpenCardTakesTheBannerAndTheCardStays() {
+        frame(card)
+        events.clear()
+        val failed = card.copy(toast = ToastView("D2 HOLD FAILED · NO LOITER", Tier.WARNING, 2000))
+        val (_, fc) = HudJvm.renderEye(failed, Live(), emitter)
+        assertTrue(fc.runs.any { it.region == Region.BANNER && it.text == "D2 HOLD FAILED · NO LOITER" && it.px == 28f }, fc.runs.toString())
+        assertTrue(fc.runs.none { it.region == Region.HINT }, "no confirm hint for a card that is not drawn: ${fc.runs}")
+        assertEquals(null, fc.cardRef)
+        assertEquals("p-0001", fc.cardHeld)
+        assertTrue(events.isEmpty(), kinds().toString())
+        val (_, fc2) = HudJvm.renderEye(failed, Live(sinceStateMs = 2500), emitter)   // the toast expired locally
+        assertEquals("p-0001", fc2.cardRef)
+        assertTrue(events.isEmpty(), "covered and drawn again: not re-announced: ${kinds()}")
+    }
+
     /** GLS-1: card_cleared means the companion removed the card from HudState, never local occlusion. */
     @Test fun cardClearedOnlyWhenTheProposalLeavesTheState() {
         frame(card)
