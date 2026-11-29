@@ -137,3 +137,21 @@ def test_orb_fails_on_dim_frame_and_ecc_recovers():
         q1 = H @ [x, y, 1]
         q2 = Ht @ [x, y, 1]
         assert math.dist(q1[:2] / q1[2], q2[:2] / q2[2]) < 6.0
+
+
+def test_frame_meta_geo_quality_overrides_feed_config():
+    """BACKLOG #7: a replayed feed describes itself (`FrameMeta.geo_quality`); perception
+    prefers that over the feed's config, for configured and auto-created feeds alike."""
+    p = Perception(ORIGIN)
+    p.add_feed(FeedConfig("R1", geo_quality="metric"))
+    for k in range(6):
+        for aid in ("R1", "R2"):                 # R2 has no FeedConfig at all
+            meta = {"frame_id": k, "t_capture_ms": 1_000 + k * 500, "w": 1280, "h": 720,
+                    "geo_quality": "pseudo"}     # poseless: the metric path could not run
+            p.process(aid, meta, [{"det_id": f"{aid}-{k}", "cls": "person", "conf": 0.8,
+                                   "bbox_norm": [0.5, 0.5, 0.02, 0.06]}])
+    assert {f.cfg.geo_quality for f in p.feeds.values()} == {"pseudo"}
+    assert p.feeds["R1"].motion is not None
+    ts = p.tracks()
+    assert {d["source_assets"][0] for d in ts} == {"R1", "R2"}
+    assert all(d["geo_quality"] == "pseudo" and d["status"] == "confirmed" for d in ts)

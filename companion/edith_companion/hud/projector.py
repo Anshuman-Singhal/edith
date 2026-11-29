@@ -88,6 +88,7 @@ class HudSettings:
     show_asset: str | None = None      # "show D2" -> asset_id
     show_since_ms: int = 0
     hide_feed: bool = False
+    cruise_mps: float = 10.0           # vehicle profile MPC_XY_CRUISE (sim/profiles/quad_sim.yaml)
 
     def show(self, asset_id: str, now_ms: int) -> None:
         self.show_asset, self.show_since_ms, self.hide_feed = asset_id, now_ms, False
@@ -158,7 +159,7 @@ class HudProjector:
         carets = [HudCaret(ref=c.ref, bearing_deg=c.bearing, style=_CARET_STYLE[c.kind])
                   for c in cands if c.kind != "self"]
 
-        proposal = self._proposal(w)
+        proposal = self.card(self._proposal(w), w, av)
         voice_state = w.voice.state
         if proposal is not None and proposal.state in ("await_confirm", "lockout") \
                 and voice_state == "idle":
@@ -346,6 +347,31 @@ class HudProjector:
             rows=[tf.fit(r, tf.CARD_PX, tf.CARD_MAX) for r in p.readback.rows],
             expires_in_ms=max(0, p.expires_ms - now), lockout_in_ms=lockout_in,
             confirm_with=list(p.confirm_with), state=phase)
+
+    def card(self, hp: HudProposal | None, w: WorldView, av: AlertView) -> HudProposal | None:
+        """What the card shows beyond the safety FSM's block (`HudBridge` calls this on
+        `SafetyCore.hud_proposal()` too): `queue`, every alert waiting behind the card, the
+        covered banner alert included (the card covers the banner, hud.md §6), in the tiers the
+        declutter level shows, or None; and `eta_s` once SENT."""
+        if hp is None:
+            return None
+        shown = _VISIBLE_TIERS[self.settings.declutter]
+        q = {t: n if t in shown else 0 for t, n in av.queue.items()}
+        if av.current is not None and av.current.tier in shown:
+            q[av.current.tier] += 1
+        n = sum(q.values())
+        return hp.model_copy(update={"queue": HudAlertQueue(count=n, **q) if n else None,
+                                     "eta_s": self._eta_s(w) if hp.state == "sent" else None})
+
+    def _eta_s(self, w: WorldView) -> int | None:
+        """Straight-line time from the asset to the proposal's target at the profile cruise
+        speed (an estimate: no climb, no corners)."""
+        p = w.proposal
+        a = w.asset(p.asset_id) if p is not None else None
+        if a is None:
+            return None
+        t = p.resolved_target
+        return round(geo.range_m(a.pos.lat, a.pos.lon, t.lat, t.lon) / self.settings.cruise_mps)
 
     @staticmethod
     def _toast(w: WorldView, av: AlertView) -> HudToast | None:

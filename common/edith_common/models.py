@@ -374,6 +374,7 @@ class FrameMeta(Model):
     h: PosInt
     pose_source: Literal["sidecar", "telemetry_interp"]
     video: Literal["on", "off"]
+    geo_quality: Literal["metric", "pseudo"] | None = None
 
 
 class TruthObject(Model):
@@ -810,6 +811,8 @@ class HudProposal(Model):
     confirm_with: Annotated[list[ConfirmWith], Unique]
     state: Literal["await_confirm", "lockout", "sent", "acked", "no_ack", "not_sent_timeout",
                    "cancelled"]
+    eta_s: NonNegInt | None = None         # SENT: seconds to the target (`SENT · ETA 2 min`)
+    queue: HudAlertQueue | None = None     # alerts behind the card (+N), covered banner included
 
 
 class HudToast(Model):

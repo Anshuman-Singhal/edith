@@ -186,6 +186,13 @@ def scene(name: str):
                    feeds=(FeedView(asset_id="drone1", frame_age_ms=3200),))
         eng.offer(alrt("al-0020", None, tier="warning", asset_id="drone2", label="D2 LINK",
                        kind="link_lost", row2="LINK LOST · RTL 0:04"), T0 - 2000)
+    elif name == "11_card_queue_no_banner":     # BACKLOG #8: the +N has only the card to go to
+        w = _world(tracks=(t1,), proposal=proposal())
+        eng.set_card_open(True, T0 - 3000)
+        eng.offer(alrt("al-0001", "t-0001"), T0 - 1000, t1)
+    elif name == "12_card_sent_eta":            # BACKLOG #9: SENT · ETA from the cruise speed
+        w = _world(proposal=proposal(state="dispatched"),
+                   assets=(asset(1, -150, -900), asset(2, -150, 60)))
     else:
         raise KeyError(name)
     return w, eng.view(w.ts_ms), s
@@ -194,7 +201,7 @@ def scene(name: str):
 SCENES = ("01_idle_landed", "02_caution_vehicle_inset", "03_warning_contact_close",
           "04_flood_5_new", "05_card_lockout", "06_card_open_caution_queued",
           "07_stop_toast_declutter_warn", "08_night_inset_request", "09_gesture_dismiss_undo",
-          "10_link_lost_stale_clusters")
+          "10_link_lost_stale_clusters", "11_card_queue_no_banner", "12_card_sent_eta")
 
 
 def project(name: str) -> dict:

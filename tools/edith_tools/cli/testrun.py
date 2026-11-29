@@ -1,4 +1,9 @@
-"""`./edith test <tier>` (PLAN §4.4). `unit` is Python only."""
+"""`./edith test <tier>` (PLAN §4.4). `unit` is Python only.
+
+`voice` runs the model-dependent voice suites (`slow` / `needs_data`: the audio lure suite, the
+L28 bar, the gazetteer, ASR) after `./edith fetch voice`; it fails if the models are absent,
+since every suite would skip. CI runs it weekly (`.github/workflows/ci.yml`, job `voice`).
+"""
 
 from __future__ import annotations
 
@@ -16,7 +21,9 @@ PY_TIERS = {
     "e2e": ["-m", "e2e and not e2e_px4"],
     "e2e-px4": ["-m", "e2e_px4"],
     "lint": ["tests/lint"],
+    "voice": ["-m", "slow or needs_data", "companion/tests/voice", "tools/tests/b/test_demo_voice.py"],
 }
+VOICE_MODELS = ("moonshine", "kokoro", "vosk")
 ALL = ["lint", "unit", "contract", "integration", "golden", "e2e", "android"]
 # Tiers that may legitimately collect no tests (pytest exit 5); every other tier must run some.
 MAY_BE_EMPTY = {"e2e-px4": "PX4 SIH is approval-gated (D15)"}
@@ -46,6 +53,12 @@ def run_tier(tier: str, extra: list[str], env: dict) -> int:
         if rc:
             return rc
         return _pytest(tier, [*PY_TIERS["lint"], *extra], env)
+    if tier == "voice":
+        from edith_companion.voice import models
+
+        if gone := [why for w in VOICE_MODELS if (why := models.missing(w))]:
+            print(f"edith test voice: run ./edith fetch voice first ({gone[0]})", file=sys.stderr)
+            return 1
     if tier in PY_TIERS:
         return _pytest(tier, [*PY_TIERS[tier], *extra], env)
     if tier == "golden":

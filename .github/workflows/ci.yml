@@ -3,14 +3,19 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 6 * * 1"     # weekly, Monday 06:17 UTC: the voice job
+  workflow_dispatch:
 
-# A newer push to the same branch/PR cancels the run it supersedes.
+# A newer push to the same branch/PR cancels the run it supersedes (per event, so a push to main
+# never cancels the weekly voice run).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   python:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -31,6 +36,7 @@ jobs:
     # Its own VM, so it runs alongside the python job (C77's "never alongside e2e" is about the
     # 2-CPU box). Runs without the RayNeo SDK: the generic flavor and :platform-api must still
     # build (L13). Gradle retries once on HTTP 429 (L27).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -49,3 +55,28 @@ jobs:
       - run: uv sync --locked
       - run: ./edith test golden
       - run: ./edith test android
+
+  voice:
+    # The audio lure suite (the L28 voice-confirm safety bar), gazetteer and ASR suites need the
+    # pinned voice models (`slow` / `needs_data`), so they run weekly and on demand, not per push.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+      - run: uv sync --all-extras --locked
+      - uses: actions/cache@v6
+        with:
+          path: models/voice
+          key: voice-models-${{ hashFiles('companion/edith_companion/voice/models.lock.yaml') }}
+      - run: ./edith fetch voice     # skips files already present with the pinned sha256
+      - run: ./edith test voice
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: voice-reports
+          path: runs/voice/
+          if-no-files-found: ignore

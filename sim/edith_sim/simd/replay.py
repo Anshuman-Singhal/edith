@@ -1,8 +1,8 @@
 """Replay feeds (C95) — skeleton.
 
 ``ReplayClip`` decodes a clip with PyAV and yields frames resized to 1280×720 (BGR), looping.
-Replay frames carry ``geo_quality: pseudo`` on the companion side (``FeedConfig``; FrameMeta has
-no such field yet, docs/BACKLOG.md #7); the sidecar pose is the drone's true pose + nav noise
+A replay camera's FrameMeta says ``geo_quality: pseudo`` (``CameraFeed._meta``), which the
+companion prefers over its ``FeedConfig``; the sidecar pose is the drone's true pose + nav noise
 and is for display only. Not done yet (P1, ``goal2_*`` scenarios): clip registry/lockfile,
 splice boundaries, per-clip timing. CI never uses replay (C59).
 """

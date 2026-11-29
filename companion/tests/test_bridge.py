@@ -43,3 +43,44 @@ def test_link_lost_alert_projected_and_logged(tmp_path):
     log.close()
     rec = read_events(tmp_path, ["alert.created"])
     assert len(rec) == 1 and rec[0]["kind"] == "alert.created" and "alert_id" in rec[0]
+
+
+class _Safety:
+    """The safety FSM's card block (D3b owns its timing); the bridge adds queue and eta_s."""
+
+    def __init__(self) -> None:
+        self.block = None
+
+    def hud_proposal(self):
+        return dict(self.block) if self.block else None
+
+
+def test_bridge_card_carries_queue_and_eta(tmp_path):
+    """BACKLOG #8/#9: the live card (SafetyCore's block) gets the +N queue and the SENT ETA."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).parent / "hud"))
+    from _h_scenes import T0, asset, proposal
+
+    bus = Bus()
+    clock = ScaledClock(time.time_ns(), 1.0)
+    world = World(bus=bus)
+    world.set_asset(asset(1, 0, -1000))
+    world.set_asset(_asset())
+    br = HudBridge(bus)
+    br.safety = _Safety()
+    br.safety.block = {"proposal_id": "p-0001", "rows": ["DRONE 1 → SEARCH NAI 1", "x"],
+                       "expires_in_ms": 9000, "lockout_in_ms": 0,
+                       "confirm_with": ["voice"], "state": "await_confirm"}
+    world.proposal = proposal()
+    br.engine.set_card_open(True, T0)
+    LinkAlerts(bus, br, world, clock)
+    bus.publish("asset.link", {"asset_id": "drone2", "state": "lost", "prev": "degraded"})
+    st = br.project(world, T0, 0)
+    assert st.alert is None and st.proposal.queue.model_dump() == {
+        "count": 1, "warning": 0, "caution": 1, "advisory": 0}
+    assert st.proposal.eta_s is None                     # ETA only once SENT (BACKLOG #9)
+    br.safety.block["state"] = "sent"                    # confirmed: the core says SENT (RUN-7)
+    st = br.project(world, T0, 1)
+    assert st.proposal.state == "sent" and st.proposal.eta_s == 125    # 1250 m at 10 m/s

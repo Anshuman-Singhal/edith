@@ -184,7 +184,10 @@ fm = V("FrameMeta", "drone1", {
     "rel_alt_m": 60.1, "gimbal": {"mode": "stabilized", "pitch_deg": -60.0, "yaw_deg": 0.0},
     "K": {"fx": 914.0, "fy": 914.0, "cx": 640.0, "cy": 360.0}, "w": 1280, "h": 720,
     "pose_source": "sidecar", "video": "on"})
+V("FrameMeta", "replay_pseudo", {**fm, "asset_id": "replay1", "geo_quality": "pseudo"})
 X("FrameMeta", "bad_gimbal_mode", fm, "gimbal.mode not in enum", set={"gimbal.mode": "locked"})
+X("FrameMeta", "bad_geo_quality", {**fm, "geo_quality": "metric"}, "geo_quality not in enum",
+  set={"geo_quality": "approx"})
 X("FrameMeta", "fx_zero", fm, "K.fx must be > 0", set={"K.fx": 0})
 
 ft = V("FrameTruth", "deer_in_view", {
@@ -396,9 +399,21 @@ hud_min = {**copy.deepcopy(hud), "seq": 913, "mode": "night", "declutter": "warn
                                 "bbox_norm": [0.62, 0.30, 0.06, 0.04]}],
                      "crop_stream": "video.crop/al-0012"},
            "voice": {"state": "listening", "partial": "drone two"}}
+hud_card_queued = copy.deepcopy(hud_card)   # card open, no banner under it: +N on the card
+hud_card_queued["proposal"].update(state="await_confirm", lockout_in_ms=0,
+                                   queue={"count": 2, "warning": 0, "caution": 1, "advisory": 1})
 for t in ("HudState", "hud.state"):
     V(t, "alert_banner", hud)
     V(t, "confirm_card", hud_card)
+V("HudState", "confirm_card_queued", hud_card_queued)
+hud_card_sent = copy.deepcopy(hud_card)
+hud_card_sent["proposal"].update(state="sent", expires_in_ms=0, lockout_in_ms=0, eta_s=120)
+hud_card_sent["voice"] = {"state": "idle"}
+V("HudState", "card_sent_eta", hud_card_sent)
+X("HudState", "card_eta_negative", hud_card_sent, "proposal.eta_s must be >= 0",
+  set={"proposal.eta_s": -5})
+X("HudState", "card_queue_no_count", hud_card_queued, "proposal.queue.count required",
+  delete=["proposal.queue.count"])
 X("HudState", "bad_carets_style", hud, "tape.carets[].style not in enum",
   set={"tape.carets.0.style": "drone"})
 X("HudState", "alert_warning_gesture", hud, "alert.gesture_dismiss false on WARNING",

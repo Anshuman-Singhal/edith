@@ -101,10 +101,12 @@ class HudBridge:
         self.now_ms = now_ms
         self.apply(self.engine.tick(now_ms))
         self.world = world
-        hs = self.projector.project(world_view(world, now_ms), self.engine.view(now_ms))
+        wv, av = world_view(world, now_ms), self.engine.view(now_ms)
+        hs = self.projector.project(wv, av)
         if self.safety is not None:          # the core owns the card state (RUN-7)
             hp = self.safety.hud_proposal()
-            hs = hs.model_copy(update={"proposal": HudProposal(**hp) if hp else None})
+            card = self.projector.card(HudProposal(**hp) if hp else None, wv, av)
+            hs = hs.model_copy(update={"proposal": card})
         self.last_state = hs
         return hs
 
