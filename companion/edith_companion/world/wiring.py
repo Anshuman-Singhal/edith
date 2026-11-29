@@ -25,7 +25,7 @@ Sessions (review SAF-5): the most recent glasses/emulator/fake session is the ac
 stale session never disconnects the active one.
 
 Home for the range-from-home gate check (SAF-13) is the adapter's (PX4 `HOME_POSITION`, else
-the first position fix while landed); until it is known, moving commands fail `HOME UNKNOWN`.
+the first position fix while landed or disarmed); until it is known, moving commands fail `HOME UNKNOWN`.
 
 ASR (D10a → D3a, docs/requests/c.md): one `VoiceService` per companion, fed only by the glasses
 session that opened the voice session. `EDITH_ASR` picks the engine: `auto` (default; Moonshine
@@ -206,11 +206,6 @@ class SafetyWiring:
                 self._sync_world()
             except Exception:  # noqa: BLE001 - a bad projection never kills the ticker (RUN-1)
                 log.exception("safety world sync failed")
-
-    def call(self, fn, *a, **kw):
-        """Call a SafetyCore entry point from another module: errors are logged and published
-        as `safety.error`, never raised or swallowed."""
-        return self._call(fn, *a, **kw)
 
     def _guard(self, name: str, fn, *a):
         """Run a non-safety hook; an exception is logged and published, never swallowed."""
@@ -496,7 +491,7 @@ class SafetyWiring:
 
 class _GateWorld:
     """The core's WorldView: the companion World, except that home comes from the adapter
-    (HOME_POSITION / first fix while landed), never from the first telemetry (SAF-13)."""
+    (HOME_POSITION / first fix on the ground), never from the first telemetry (SAF-13)."""
 
     def __init__(self, comp) -> None:
         self._w = comp.world

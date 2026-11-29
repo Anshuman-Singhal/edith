@@ -329,8 +329,12 @@ class PerceptionLoop:
         if eff.created or (prev is not None and TIER_RANK[al.tier] > TIER_RANK[prev]):
             self._monitor("alert", al.model_copy(update={"alert_id": eff.alert_id}))
             if al.tier == "warning" and self.c.safety is not None:
-                # logged + published by SafetyWiring._call, never swallowed (RUN-13)
-                self.c.safety.call(self.c.safety.core.on_warning, eff.alert_id)
+                try:                                   # never swallowed (RUN-13)
+                    self.c.safety.core.on_warning(eff.alert_id)
+                except Exception as e:  # noqa: BLE001
+                    log.exception("on_warning(%s) failed", eff.alert_id)
+                    self.c.bus.publish("wiring.error", {"call": "safety.on_warning",
+                                                        "error": repr(e)[:300]})
 
     def _prune(self, now: int) -> None:
         tracks = self.c.world.tracks
