@@ -464,3 +464,12 @@ def test_outbox_survives_restart_caps_and_drops_expired(tmp_path, monkeypatch):
         capped.enqueue(f"u{k}", "track", T0, T0 + 9e9, f"mf{k}".encode(), droppable=True)
     assert [d for _u, _k, d in capped.drain(T0)] == [b"mark", b"mf2", b"mf3"]
     assert capped.stats["dropped_cap"] == 2
+
+
+def test_cot_course_never_360():
+    """STK-16: `atan2(-1e-18, 1) % 360 == 360.0` must not reach a Deg360 field."""
+    ev = E.build_asset("c", T0, chip="D1", callsign="D1", lat=40, lon=-88, hae=0, vel_n=1.0,
+                       vel_e=-1e-18)
+    tr = E.build_track("c", T0, track_id="1", cls="person", lat=40, lon=-88, hae=0, ce=5,
+                       alias="a", conf=0.5, vel_e=-1e-18, vel_n=1.0)
+    assert ev.course == 0.0 and tr.course == 0.0

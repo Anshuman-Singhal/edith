@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
-from edith_common.geo import Origin
+from edith_common.geo import Origin, wrap360
 
 from edith_sim.scenario.model import Asset
 from edith_sim.simd.basemap import Basemap, load_basemap
@@ -122,7 +122,7 @@ class CameraFeed:
             "asset_id": self.asset.id,
             "pose_est": {"lat": pose.lat, "lon": pose.lon, "alt_msl_m": round(pose.alt_msl_m, 3),
                          "alt_agl_m": round(pose.rel_alt_m, 3), "roll_deg": round(pose.roll_deg, 4),
-                         "pitch_deg": round(pose.pitch_deg, 4), "yaw_deg": round(pose.yaw_deg % 360, 4)},
+                         "pitch_deg": round(pose.pitch_deg, 4), "yaw_deg": wrap360(round(pose.yaw_deg, 4))},
             "rel_alt_m": round(pose.rel_alt_m, 3),
             "gimbal": {"mode": self.cam.gimbal, "pitch_deg": round(g_pitch, 4), "yaw_deg": 0.0},
             "K": {k2: round(v, 3) for k2, v in self.K.items()}, "w": self.cam.w, "h": self.cam.h,

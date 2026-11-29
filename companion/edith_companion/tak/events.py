@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import math
 
+from edith_common.geo import bearing_enu_deg
+
 from . import cot
 from .cot import HOW_CONTROL, UNKNOWN_ERR, CotEvent
 
@@ -55,7 +57,7 @@ def build_teammate(n: int | str, now_ms: int, lat: float, lon: float, hae: float
 def build_asset(companion: str, now_ms: int, *, chip: str, callsign: str, lat: float,
                 lon: float, hae: float, vel_n: float = 0.0, vel_e: float = 0.0,
                 ce: float = 5.0, exercise: bool = True) -> CotEvent:
-    course = math.degrees(math.atan2(vel_e, vel_n)) % 360.0
+    course = bearing_enu_deg(vel_e, vel_n)
     return CotEvent(uid=cot.asset_uid(companion, chip), type="a-f-A-M-H-Q", how="m-g",
                     time_ms=now_ms, stale_ms=_s(now_ms, "asset"), lat=lat, lon=lon, hae=hae,
                     ce=ce, callsign=callsign, course=course, speed=math.hypot(vel_n, vel_e),
@@ -85,7 +87,7 @@ def build_track(companion: str, now_ms: int, *, track_id: str, cls: str, lat: fl
     return CotEvent(uid=uid or cot.track_uid(companion, track_id),
                     type=track_type(cls, affiliation, affiliation_src), how=how, time_ms=now_ms,
                     stale_ms=stale, lat=lat, lon=lon, hae=hae, ce=ce, callsign=alias,
-                    course=math.degrees(math.atan2(vel_e, vel_n)) % 360.0,
+                    course=bearing_enu_deg(vel_e, vel_n),
                     speed=math.hypot(vel_e, vel_n), remarks=remarks(text, exercise))
 
 

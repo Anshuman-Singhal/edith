@@ -190,3 +190,79 @@ def test_change_speed_and_set_mode(vl):
     assert L.command(E.change_speed(L.mav, 1, 5), t) == 0 and v.cruise == 5
     assert L.command(E.set_mode(L.mav, 1, M.AUTO_RTL), t) == 0 and v.mode == M.AUTO_RTL
     assert L.command(E.command_int(L.mav, 1, 31000), t) == E.RESULT_UNSUPPORTED
+
+
+def test_malformed_command_never_kills_the_vehicle(vl, monkeypatch):
+    """STK-9: NaN params are rejected, a handler that raises acks FAILED, and the vehicle keeps
+    stepping and sending heartbeats."""
+    v, L = vl
+    v.telemetry_on = True
+    L.heartbeat(0)
+    nan = float("nan")
+    m = L.mav.command_long_encode(L.tsys, 1, E.CMD_DO_SET_MODE, 0, 1, nan, nan, 0, 0, 0, 0)
+    assert L.command(m, 0.1) == E.RESULT_DENIED
+    m = L.mav.command_long_encode(L.tsys, 1, E.CMD_MISSION_START, 0, nan, 0, 0, 0, 0, 0, 0)
+    assert L.command(m, 0.2) == E.RESULT_DENIED
+    monkeypatch.setattr(v, "_command", lambda *a: 1 / 0)
+    assert L.command(E.arm(L.mav, L.tsys), 0.3) == E.RESULT_FAILED
+    L.recv()
+    v.advance(2.5)
+    assert any(x.get_type() == "HEARTBEAT" for x in L.recv())
+
+
+def test_orbit_reports_tangential_velocity_clockwise(vl):
+    """STK-10: in an orbit the reported velocity is along the motion (not at the centre), and
+    a positive radius orbits clockwise as in PX4."""
+    v, L = vl
+    v.telemetry_on = True
+    t = fly_up(v, L)
+    lat, lon = lla(v, 100, 0)
+    assert L.command(E.orbit(L.mav, 1, lat, lon, 270, 50), t) == 0
+    for k in range(t, t + 40):
+        L.heartbeat(k)
+    p0 = (v.e, v.n)
+    L.recv()
+    v.advance(t + 40.5)
+    gp = [m for m in L.recv() if m.get_type() == "GLOBAL_POSITION_INT"][-1]
+    p1 = (v.e, v.n)
+    d = (p1[0] - p0[0], p1[1] - p0[1])
+    vel = (gp.vy / 100, gp.vx / 100)  # (e, n)
+    cos = (d[0] * vel[0] + d[1] * vel[1]) / (math.hypot(*d) * math.hypot(*vel))
+    assert cos > 0.99, (d, vel)
+    r0 = (p0[0] - 100, p0[1])
+    assert r0[0] * d[1] - r0[1] * d[0] < 0      # cross < 0 ⇒ clockwise in ENU
+    hdg_to_centre = math.degrees(math.atan2(100 - v.e, 0 - v.n)) % 360
+    assert gp.hdg / 100 == pytest.approx(hdg_to_centre, abs=1.0)   # yaw still at the centre
+    # a negative radius orbits counter-clockwise
+    assert L.command(E.orbit(L.mav, 1, lat, lon, 270, -50), t + 41) == 0
+    for k in range(t + 41, t + 50):
+        L.heartbeat(k)
+    q0 = (v.e - 100, v.n)
+    v.advance(t + 50.5)
+    q1 = (v.e - 100, v.n)
+    assert q0[0] * q1[1] - q0[1] * q1[0] > 0
+
+
+def test_udp_mock_uses_kernel_arrival_time():
+    """STK-18: a datagram read late is stamped with its arrival, not its processing time."""
+    import socket
+    import time
+
+    from edith_common.clock import ScaledClock
+    from edith_sim.mock.udp import UdpMock
+
+    clock = ScaledClock(time.time_ns(), 4.0)
+    um = UdpMock(MockVehicle(load_profile()), clock, 0, 9)
+    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        t_send = um.sim_s()
+        tx.sendto(b"x", um.sock.getsockname())
+        time.sleep(0.2)                          # 0.8 sim s of "starvation"
+        data, arrived = um.recv()
+        assert data == b"x"
+        if arrived is None:
+            pytest.skip("no SO_TIMESTAMPNS on this platform")
+        assert t_send - 0.05 <= arrived <= t_send + 0.2 < um.sim_s() - 0.5
+    finally:
+        tx.close()
+        um.stop()

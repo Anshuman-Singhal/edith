@@ -37,7 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from edith_common.clock import ScaledClock
-from edith_common.geo import SCENARIO_ORIGIN, Origin, hae_m, range_m
+from edith_common.geo import SCENARIO_ORIGIN, Origin, hae_m, range_m, wrap360
 from edith_common.models import AssetState, Feedback, TeammatePosition, Track
 
 from . import events as E
@@ -130,7 +130,7 @@ def to_teammate(ev: CotEvent, transport: str) -> TeammatePosition | None:
     return TeammatePosition(
         uid=ev.uid, callsign=ev.callsign or ev.uid, team=ev.group_name or "",
         role=ev.group_role or "", pos={"lat": ev.lat, "lon": ev.lon, "hae_m": ev.hae},
-        course_deg=(ev.course or 0.0) % 360.0, speed_mps=max(0.0, ev.speed or 0.0),
+        course_deg=wrap360(ev.course or 0.0), speed_mps=max(0.0, ev.speed or 0.0),
         ts_ms=ev.time_ms, stale_ms=ev.stale_ms,
         source="sim" if sim else ("server" if transport == "tcp" else "mesh"))
 
