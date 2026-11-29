@@ -9,7 +9,7 @@
   one rule, named in `_why`; `_schema_only: true` marks a rule only the schema enforces
   (an optional field sent as explicit `null`). Regenerate with
   `uv run python schemas/fixtures/generate.py`.
-- `cot/` — CoT fixtures (WS-F, via request).
+- `cot/` — CoT notes; the CoT fixtures are the TAK goldens in `companion/tests/tak/fixtures/`.
 
 Python: `edith_common.schema.validate(type, obj)`, models in `edith_common.models`.
-Only WS-A edits this tree; ask in `docs/requests/<ws>.md`.
+A schema change updates `v1/`, the models and the fixtures together (CONTRIBUTING.md).

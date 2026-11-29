@@ -1,6 +1,6 @@
-# WS-D walkthrough (Sim) — D2
+# Walkthrough: simulation (D2, D7)
 
-What exists after D2 and how to use it. Spec: [sim.md](../spec/sim.md).
+What the simulator provides and how to use it. Spec: [sim.md](../spec/sim.md).
 
 ## Pieces
 
@@ -13,6 +13,8 @@ What exists after D2 and how to use it. Spec: [sim.md](../spec/sim.md).
 | `sim/edith_sim/scenario/` | `model` (pydantic YAML v2), `prerun` (deterministic pre-run), `lint` (bound table + rules 1–4) |
 | `sim/edith_sim/mover.py`, `gt.py` | Seeded mover; analytic FOV, `GtLogger`, `FovTracker` |
 | `sim/edith_sim/runner/` | `ScenarioRunner`, `GlassesPort` / `LinkControl` protocols, `AlertJoin` |
+| `sim/edith_sim/simd/` | Synthetic camera (D7): NAIP or procedural basemap + sprites, RTP H.264 with a SEI frame id, FrameMeta sidecar, `replay` |
+| `sim/edith_sim/gt_detector.py`, `teammates/` | Ground-truth detector (`--detector gt`), teammate PLI publisher |
 | `scenarios/` | `demo_vignette`, `demo_scout`, `demo_jam`, `demo_live`; `tests/infeasible_vignette.yaml` |
 
 ## Commands
@@ -23,6 +25,8 @@ What exists after D2 and how to use it. Spec: [sim.md](../spec/sim.md).
 ./edith scenario lint scenarios/tests/infeasible_vignette.yaml   # 1, names expect[2]
 ./edith sim mock --instance 0                     # Mock on UDP 14580 → 14540 (EDITH_PORT_BASE, EDITH_SPEED)
 ./edith sim linkshaper --asset drone1=0 --asset drone2=1 --wire-log runs/x/mavlink_wire.jsonl
+./edith sim simd --scenario scenarios/demo_vignette.yaml --headless --duration 10   # camera only
+./edith sim naip-prepare                          # NAIP basemap for the scenario (after ./edith fetch naip)
 ./edith sim record-px4                            # explains the PX4 approval gate (exit 3)
 uv run pytest sim common/tests/px4 tools/tests/d -q
 ```
@@ -35,14 +39,16 @@ L.heartbeat(0); L.command(E.arm(L.mav, 1), 0); L.command(E.takeoff(L.mav, 1, 270
 v.advance(30)        # sim seconds, dt 20 ms; v.trace / v.trace_sha256() for determinism
 ```
 
-## Notes for other workstreams
+## Seams
 
-- WS-B: `edith_common.px4.classify.classify(msg)` is the interfaces §6 table; `encode.*` builds
-  every adapter message; the runner needs `fake_glasses` to satisfy `edith_sim.runner.GlassesPort`
-  (`say`, `touch`, `on_card_shown(cb(proposal_id))`, `on_alert_shown(cb(alert_id))`) and the
-  supervisor to call `runner.tick(sim_s)` and `runner.on_gt(...)`. `AlertJoin` reads eventlog lines
-  `{type|kind, body{alert_id, track_id | track_id, det_ids}}` and ignores a partial last line.
-- Scenario YAML uses `on:` keys: load it with `edith_sim.scenario.model.load_yaml` (YAML 1.1 would
-  turn `on` into `True`).
+- `edith_common.px4.classify.classify(msg)` is the interfaces §6 MOTION/SAFE/CONFIG table and
+  `encode.*` builds every adapter message, so the companion and the linkshaper wire log agree.
+- The runner drives FakeGlasses through `edith_sim.runner.GlassesPort` (`say`, `touch`,
+  `on_card_shown(cb(proposal_id))`, `on_alert_shown(cb(alert_id))`); the supervisor calls
+  `runner.tick(sim_s)` and `runner.on_gt(...)`. `AlertJoin` reads the companion's eventlog
+  incrementally and ignores a partial last line.
+- Scenario YAML uses `on:` keys: load it with `edith_common.io.load_yaml` (YAML 1.2; 1.1 would
+  turn `on` into `True`). The scenario's `vehicle_profile`, `profile_overrides`, origin and spawn
+  points reach every Mock and the companion.
 - PX4 (D15) is approval-gated: `tools/install_px4.sh` refuses without `EDITH_PX4_APPROVED=yes`
-  and a pinned sha256.
+  and a pinned sha256 ([BACKLOG](../BACKLOG.md) #1).

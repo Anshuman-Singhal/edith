@@ -1,6 +1,6 @@
 # Selftest peer protocol v1 (`./edith glasses selftest --serve`)
 
-Owner: WS-G. The host peer for T9, T11, T12, T13, B4 and B6 (C104). Pure Python + aiohttp in
+The host peer for T9, T11, T12, T13, B4 and B6 (C104). Pure Python + aiohttp in
 `tools/edith_tools/commands/g.py`; no companion dependency. Default port **7400** (`--port`,
 `--port 0` picks a free one). Do not run the companion at the same time on the same port.
 

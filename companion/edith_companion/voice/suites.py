@@ -29,7 +29,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import numpy as np
-import yaml
+from edith_common.io import load_yaml
 
 from edith_companion.safety import confirm_rule as cr
 
@@ -280,7 +280,7 @@ def run_lures(eng: MoonshineEngine | None = None, *, voices=VOICES, conditions=C
 # ---------------------------------------------------------------------------- gazetteer check
 def scenario_gazetteer(path: Path | None = None) -> list[dict]:
     path = path or models.repo_root() / "scenarios" / "demo_vignette.yaml"
-    return list(yaml.safe_load(path.read_text()).get("gazetteer") or [])
+    return list(load_yaml(path.read_text()).get("gazetteer") or [])
 
 
 def run_gazetteer(eng: MoonshineEngine | None = None, *, points: list[dict] | None = None,

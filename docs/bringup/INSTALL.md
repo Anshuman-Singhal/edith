@@ -1,6 +1,6 @@
 # Installing the selftest APK on the RayNeo X3 Pro (no Android experience needed)
 
-Owner: WS-G. Read this once before session 1. You need: the glasses, their USB-C cable, a laptop
+Read this once before session 1. You need: the glasses, their USB-C cable, a laptop
 on the **same Wi-Fi** as the glasses, and the two files you were handed:
 `edith-selftest-rayneo-debug.apk` and `SHA256SUMS`. You do **not** need Android Studio or Gradle.
 
@@ -113,19 +113,23 @@ tools/bringup.sh --pull-only
 | Host-side T0–T4 record | `runs/bringup/<ts>/bringup.json` (+ `getprop.txt`, `sensorservice.txt`, `gfxinfo.txt`) |
 | APK results (T5–T18, additions) | `runs/bringup/<ts>/glasses/results/<run_id>/results.json`, plus `t6_raw.jsonl`, `t7_raw.jsonl`, `bt_raw.jsonl`, `battery.jsonl`, `t15.jsonl`, `t17_events.jsonl`, `t9/ b4/ b6/*.wav` |
 | Peer files (T9/B4/B6 WAVs, T11, T12, T13 per-frame RTT) | `runs/bringup/<peer-ts>/` (`t9_*.wav`, `t9.jsonl`, `t11.jsonl`, `t12.jsonl`, `t13.jsonl`, `peer.log`) |
-| Voice scores (T9 quiet WER, B6 WER + intent accuracy, B5 laptop RTF) | `./edith glasses score-voice runs/bringup/<peer-ts>` → `voice_score.json` there (needs the Moonshine model) |
+| Voice scores (T9 quiet WER, B6 WER + intent accuracy, B5 laptop RTF) | `./edith glasses score-voice runs/bringup/<peer-ts>` → `voice_score.json` there. Needs the voice extra and the model: `uv sync --all-extras` and `./edith fetch voice` (~540 MB) once |
 
 On the glasses the results live in `/sdcard/Android/data/edith.selftest/files/results/`.
 `results.json` follows [`results.schema.json`](results.schema.json); `bringup.sh` validates it
-after pulling. Send the whole `runs/bringup/` folder to Arjun (WS-G owner).
+after pulling. Send the whole `runs/bringup/` folder to Anshuman.
 
 ## 7. The HUD app (after the selftest session)
 
 `dist/edith-hud-rayneo-debug.apk` is the real HUD (D12); check its line in `SHA256SUMS` as in §3.
-Start the companion on the laptop first (`./edith up ...`), then:
+Start the companion on the laptop first with `./edith up --demo --glasses` (laptop and glasses
+on the same Wi-Fi). It prints a `REAL GLASSES` box with the laptop's IP, this run's token and the
+exact provisioning line; the Presenter guide is
+[walkthroughs/companion-and-demo.md §D](../walkthroughs/companion-and-demo.md#d-real-glasses-the-presentation).
+Then:
 
 ```bash
-tools/bringup.sh --hud --token <companion token>          # installs and provisions in one go
+tools/bringup.sh --hud --token <token from the box>       # installs and provisions in one go
 # or by hand:
 adb install -r -g dist/edith-hud-rayneo-debug.apk
 adb shell am start -n edith.glasses/edith.app.HudActivity --es ws ws://<laptop IP>:7400/v1/ws --es token <token>
@@ -138,8 +142,8 @@ The address and token are remembered, so later you can just open "EDITH HUD" fro
 | On the HUD | Meaning | Fix |
 |---|---|---|
 | `COMPANION LOST` + `NOT PROVISIONED` | no address/token yet | `tools/bringup.sh --hud --token <token>` |
-| `COMPANION LOST` + `AUTH REFUSED · 4401 bad token` | wrong token; the HUD stops retrying | re-provision with the token `./edith up` printed |
-| `COMPANION LOST` + `AUTH REFUSED · 4403 …` | the companion runs with typed text injection (`--demo` presenter) | restart the companion without it |
+| `COMPANION LOST` + `AUTH REFUSED · 4401 bad token` | wrong token (every `edith up` makes a new one unless you pass `--token`); the HUD stops retrying | re-provision with the token from the `REAL GLASSES` box |
+| `COMPANION LOST` + `AUTH REFUSED · 4403 …` | the companion runs with typed text injection (`--headless`, or `--demo` without `--glasses`) | restart it as `./edith up --demo --glasses` |
 | `COMPANION LOST` + `LINK -1 ConnectException …` | the glasses cannot reach the laptop | same Wi-Fi, right IP, companion running |
 | `COMPANION LOST` + `BAD HUD.STATE · …` | connected, but the HUD cannot read the companion's state (version mismatch) | rebuild both from the same commit |
 | `MIC ERR` in the voice row | the microphone did not open (permission, source) | `adb shell pm grant edith.glasses android.permission.RECORD_AUDIO`; try `--extra mic_source=MIC` |

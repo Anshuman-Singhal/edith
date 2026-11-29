@@ -8,12 +8,13 @@ from pathlib import Path
 
 import yaml
 from edith_common.geo import Origin, enu_to_lla
+from edith_common.paths import repo_root
 from edith_companion.intent import Gazetteer, ParseContext
 from edith_companion.intent.resolver import ResolveContext
 
 HERE = Path(__file__).parent
 FIX = HERE / "fixtures"
-REPO = HERE.parents[2]
+REPO = repo_root()
 HEADING_DEG = 2.0  # operator heading snapshot used by the voice §4 examples (2 o'clock -> 062)
 
 

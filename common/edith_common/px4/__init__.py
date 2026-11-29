@@ -1,6 +1,6 @@
 """PX4 behaviour shared by MockVehicle, the companion's AssetAdapter and the lint (C62).
 
-Owned by WS-D (docs/OWNERS.yaml) although it sits under ``common/``. See docs/spec/sim.md §2.
+It sits under ``common/`` because the sim and the companion both use it. See docs/spec/sim.md §2.
 """
 
 from edith_common.px4 import classify, encode, failsafe, modes, search

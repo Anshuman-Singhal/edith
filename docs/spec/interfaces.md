@@ -1,6 +1,6 @@
 # Interfaces spec (v1 wire protocol, PLAN v3)
 
-Normative detail for [PLAN.md §2](../PLAN.md#2-interfaces). JSON Schema 2020-12 files in `schemas/v1/` are the source of truth (C27). Where this file and a schema disagree, fix the schema through WS-A. Decision IDs refer to [DECISIONS.md](../council/DECISIONS.md).
+Normative detail for [PLAN.md §2](../PLAN.md#2-interfaces). JSON Schema 2020-12 files in `schemas/v1/` are the source of truth (C27). Where this file and a schema disagree, fix the schema (and its models and fixtures, CONTRIBUTING.md). Decision IDs refer to [DECISIONS.md](../council/DECISIONS.md).
 
 ## 1. Conventions
 

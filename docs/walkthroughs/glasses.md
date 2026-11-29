@@ -1,4 +1,4 @@
-# WS-G walkthrough: glasses bring-up kit (D13a) and the HUD app (D12)
+# Walkthrough: glasses bring-up kit (D13), the HUD app (D12) and the shared Kotlin modules
 
 One runnable path from a fresh clone to results, on any laptop. Steps 1–4 need no glasses.
 
@@ -41,7 +41,8 @@ Without the SDK, `cd glasses && ./gradlew help :platform-api:assemble` warns and
 ./edith glasses dist        # dist/edith-hud-{rayneo,generic}-debug.apk; keeps dist/edith-selftest-rayneo-debug.apk
 cat dist/SHA256SUMS
 
-# on the glasses (companion running: ./edith up ...; its token is in its config / log)
+# on the glasses: start the companion with ./edith up --demo --glasses; its REAL GLASSES box prints
+# the laptop IP, this run's token and the exact adb line (companion-and-demo.md §D)
 tools/bringup.sh --hud --token <companion token> [--peer-ip <laptop IP>]
 #   = adb install -r -g dist/edith-hud-rayneo-debug.apk (uninstall/reinstall on a debug-key mismatch)
 #   + adb shell am start -n edith.glasses/edith.app.HudActivity --es ws ws://IP:7400/v1/ws --es token T
@@ -52,7 +53,19 @@ Every device-specific default is overridable with one more `--es key value` (per
 `AppConfig.kt`): `eyes auto|sbs|mono`, `dx`, `ptt hold|toggle|bt_key`, `input_source auto|raw|sdk`,
 `slide_invert`, `touch_slop_px`, `hold_ms`, `tap_gap_ms`, `bt_keys 79,85,...`, `mic_source`,
 `audio_source_record <value>|none`, `declination_deg`, `pose_remap ar|none`, `fps`, `reset true`.
-Code map: `edith.app.core` is Android-free (InputFsm, PttAudioPipe, HeadingFusion,
-StereoCompositor, CompanionLink, HudSession) and is what the JVM tests exercise;
-`HudActivity`/`AndroidParts.kt` bind it to MotionEvent/KeyEvent, AudioRecord, rotation-vector
-sensors, BitmapFactory and Compose. On-device behaviour is UNVERIFIED until session 1 (T5–T9).
+## Code map (`glasses/`)
+
+| Module | What | Used by |
+|---|---|---|
+| `:hud-core` (KMP jvm + android) | wire models, layout, `HudRenderer`, `HudStereoView`, `Glyphs.kt`, `HudEventEmitter`, B612, lints + goldens | everything below |
+| `:input-fsm` (pure JVM) | `InputFsm` (raw touches → `input.event`), FSM replay | `:hud-session`, `:selftest` (T6/T7 replay) |
+| `:hud-session` (pure JVM) | `HudSession`, `CompanionLink` (the OkHttp WebSocket client), `PttAudioPipe`, `HeadingFusion`, `StereoCompositor`, `AppConfig` | `:app-android`, `:emulator-desktop` |
+| `:app-android` | `HudActivity` / `AndroidParts.kt` bind the session to MotionEvent/KeyEvent, AudioRecord, rotation-vector sensors and Compose | the HUD APKs |
+| `:emulator-desktop` | Compose Desktop window, `--headless`, `--replay` (`./edith hud emulator`) | `./edith up --emulator` |
+| `:platform-api`, `:platform-generic`, `:platform-rayneo` | device abstraction; only `platform-rayneo` imports `com.ffalcon.*` | APKs |
+| `:selftest`, `:selftest-proto` | the bring-up APK and its SDK-free client logic | session 1 |
+
+The APK and the emulator run the same session, link and input code, so the emulator's
+integration test exercises the shipped path; hud-core has no WebSocket client of its own. The
+JVM tests (`./edith glasses test`) exercise everything except the Android bindings. On-device
+behaviour is UNVERIFIED until session 1 (T5–T9).

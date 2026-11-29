@@ -1,6 +1,6 @@
 # HUD spec (PLAN v3)
 
-Normative detail for [PLAN.md §3.7](../PLAN.md#37-hud). Owner: WS-H (Alisha). Widths were measured by hud r2/r3 with PIL and fontTools on the bundled B612-Bold.ttf. B612 covers `→ · — … ± ° ◉` [probed r3]; `✕` is not in the cmap and is drawn as a vector.
+Normative detail for [PLAN.md §3.7](../PLAN.md#37-hud). Widths were measured by hud r2/r3 with PIL and fontTools on the bundled B612-Bold.ttf. B612 covers `→ · — … ± ° ◉` [probed r3]; `✕` is not in the cmap and is drawn as a vector.
 
 ## 1. Display facts
 

@@ -9,7 +9,7 @@ of the dead-reckoned position gets ``assoc_friend_uid``: no alert, no CoT, drawn
 friend; affiliation stays ``unknown`` (I6). Association is sticky: released only after 3
 consecutive updates beyond 2× the radius, or on track loss.
 
-Ages (pinned here, D8; logged in docs/walkthroughs/e.md):
+Ages (pinned here, D8; logged in docs/walkthroughs/perception.md):
 - ``age_true = t_det − pli.ts_ms``. Dead-reckoning and the radius growth both use
   ``min(age_true, 30 s)`` — the true PLI age, so the gate keeps growing with the
   dead-reckoning error during a TAK outage (ml nb1; the more conservative option under L26).

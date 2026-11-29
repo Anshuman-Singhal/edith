@@ -200,10 +200,10 @@ def build_config(a: argparse.Namespace) -> CompanionConfig:
 def load_scenario_dict(path: str | None) -> dict | None:
     if not path:
         return None
-    import yaml
+    from edith_common.io import load_yaml  # YAML 1.2: scenario `on:` keys stay strings
 
     with open(path) as f:
-        return yaml.safe_load(f)
+        return load_yaml(f.read())
 
 
 async def amain(cfg: CompanionConfig, scenario: dict | None = None) -> int:

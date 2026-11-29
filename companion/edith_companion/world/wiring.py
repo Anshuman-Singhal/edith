@@ -1,4 +1,4 @@
-"""Safety-core wiring (D3b ⇄ D3a; WS-C wiring contract in docs/requests/c.md).
+"""Safety-core wiring (D3b ⇄ D3a; docs/walkthroughs/voice.md).
 
 `SafetyWiring(companion, scenario)` builds `SafetyCore(AssetPorts, clock, emit, world=World,
 resolver=…, monitor=InvariantMonitor)` and connects it:

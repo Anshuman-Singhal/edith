@@ -1,7 +1,7 @@
 """`VoiceService`: binary `audio.up` frames of one glasses connection -> ASR sessions ->
 `voice.partial` (≤2 Hz, C58) and one `voice.final` per press (interfaces §3, PLAN §3.2).
 
-Wiring (WS-B gateway; see docs/requests/c.md "D10a"):
+Wiring (the gateway side lives in `world/wiring.py`):
 
     svc = VoiceService(MoonshineEngine(), emit=send_down, clock=clock,
                        on_final=safety_sink(core, parse_ctx))

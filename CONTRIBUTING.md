@@ -1,22 +1,47 @@
 # Contributing to E.D.I.T.H.
 
-Thanks for helping. Five minutes on this page keeps your work from colliding with work already in progress.
+Two maintainers write this repo: **Anshuman** and **Claude**. The rest of the team follows along
+by reading: start at [README.md](README.md), then [docs/STATUS.md](docs/STATUS.md) and the
+[walkthroughs](docs/walkthroughs/). Send ideas, results and questions to Anshuman; he commits
+them.
 
-## Start here
+## How changes land
 
-1. Read [docs/STATUS.md](docs/STATUS.md): what's done, what's being built right now, and which folders are **locked**.
-2. Pick a task from [docs/HELP_WANTED.md](docs/HELP_WANTED.md) and claim it, or talk to the lane owner in [docs/OWNERS.yaml](docs/OWNERS.yaml).
-3. Skim [docs/PLAN.md](docs/PLAN.md) §0–§1 for the product and architecture. The specs in `docs/spec/` go deeper.
+- Small, self-contained changes may go straight to `main`. Anything larger goes on a branch
+  (`<topic>` or `fix-<area>`) and is merged when CI is green. Only Anshuman pushes to `origin`.
+- Before pushing: `./edith test lint && ./edith test unit` pass. CI also runs `contract`,
+  `integration`, `e2e`, `golden` and `android`.
+- A schema change updates `schemas/v1/`, `common/edith_common/models.py` and the fixtures under
+  `schemas/fixtures/` in the same commit; `./edith test contract` enforces it.
+- A dependency is pinned once in the root `pyproject.toml`, and the member `pyproject.toml` that
+  imports it lists it, in the commit that adds the import (`uv lock`, then commit `uv.lock`).
+- Open work lives in [docs/BACKLOG.md](docs/BACKLOG.md): add an item when you find one, and delete
+  it in the commit that closes it.
+- Update [docs/STATUS.md](docs/STATUS.md) when a deliverable or a known issue changes.
 
-## Rules of the road
+## Lints (`./edith test lint`)
 
-1. **Never push to `main`.** Work on a branch named `<your-name>/<topic>` and open a pull request. Only Anshuman merges to `main`.
-2. **Don't edit locked lanes.** Folders marked 🔒 in STATUS.md are being written by Claude right now. An edit there, even on a branch, will conflict. Put ideas in `contrib/proposals/` instead.
-3. **One owner per file.** `docs/OWNERS.yaml` names exactly one workstream for every file, and `./edith test lint` fails if a new file has no owner or two. Outside `contrib/`, the owner reviews your PR.
-4. **Contracts are shared.** Never change `schemas/`, `common/`, `pyproject.toml` or `uv.lock` directly. Ask in `docs/requests/<ws>.md` ([how](docs/requests/README.md)).
-5. **No binaries in git.** Audio, video, images, models, datasets, APKs and the RayNeo SDK go in the team Drive or get fetched by script. The lint rejects them.
-6. **Stay in scope.** We build awareness, ISR tasking, navigation and alerting. We do not build weapons employment, targeting, fire control or autonomous engagement. We do not build facial recognition or biometric identification. Every drone command needs a human confirmation. Everything flies in simulation only.
-7. **No sensitive material.** No CUI, ITAR-marked documents or unit specifics, in the repo or in interviews (PLAN §7.1).
+ruff, plus `tests/lint/`: no binaries outside the allowlist (`binaries_allowlist.yaml`), the
+companion never imports `edith_sim` (truth import), NC/research-only artifacts are `ship: false`,
+every schema and fixture validates, and the repo layout (gitignored outputs, the `./edith` shim,
+CLI routes).
+
+## No binaries in git
+
+Audio, video, images, models, datasets, APKs, keystores and the RayNeo SDK are never committed.
+They go to the team Drive or are fetched by `./edith fetch ...` with pinned hashes. The only
+exceptions are in `tests/lint/binaries_allowlist.yaml` (B612 font, Gradle wrapper, sprites, golden
+PNGs).
+
+## Scope
+
+- We build awareness, ISR tasking, navigation and alerting. We do not build weapons employment,
+  targeting, fire control or autonomous engagement, and we do not build facial recognition or
+  biometric identification.
+- Every asset command needs an explicit human confirmation (the safety stop excepted).
+- Everything flies in simulation only.
+- No sensitive material: no CUI, ITAR-marked documents or unit specifics, in the repo or in
+  interviews (PLAN §7.1).
 
 ## Setup
 
@@ -28,10 +53,5 @@ uv sync --all-extras
 ./edith test lint && ./edith test unit
 ```
 
-Every PR must pass `./edith test lint` and `./edith test unit`. Building the glasses app needs JDK 21 and the Android SDK; see [docs/bringup/INSTALL.md](docs/bringup/INSTALL.md).
-
-## Pull requests
-
-- Keep each PR to one topic, and tag the lane owner as reviewer.
-- Say what you changed, how you tested it, and anything still UNVERIFIED.
-- Non-code work (`contrib/`) can be Markdown plus links. Put large files in the Drive and link them.
+Building the glasses app needs JDK 21 and the Android SDK; see
+[docs/bringup/INSTALL.md](docs/bringup/INSTALL.md) and [docs/walkthroughs/glasses.md](docs/walkthroughs/glasses.md).

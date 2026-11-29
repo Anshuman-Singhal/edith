@@ -1,6 +1,6 @@
 # Test copy of the parts of scenarios/demo_vignette.yaml that the intent layer reads (sim §5, §7).
 # WS-D authors the real file; tests also run against it when it exists (test_vignette.py).
-# Aliases cover Moonshine/Kokoro misrecognitions seen in the D4 captures (requested in docs/requests/c.md).
+# Aliases cover Moonshine/Kokoro misrecognitions seen in the D4 captures.
 version: 2
 origin: {lat: 40.0700, lon: -88.6300, alt_msl: 210.0, geoid_n_m: -33.0}
 operator: {path: [{t: 0, e: -20, n: -15, heading: 2}]}

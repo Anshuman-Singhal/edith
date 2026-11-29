@@ -1,4 +1,4 @@
-# WS-F walkthrough: TAK / CoT (D5)
+# Walkthrough: TAK / CoT (D5)
 
 - `companion/edith_companion/tak/`: `cot.py` (XML build/parse, v1 mesh via `takproto`, uids,
   DTG), `events.py` (one builder per §7 row), `guard.py` (scope guard), `link.py`
