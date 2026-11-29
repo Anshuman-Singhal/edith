@@ -64,6 +64,8 @@ class CompanionConfig:
     nav_dll_act: int = 2
     degraded_after_s: float = 1.5
     gcs_heartbeat_hz: float = 1.0
+    hud: str = "real"           # real = WS-H HudProjector + AlertEngine; minimal = stub
+    tak: str = "off"            # off | mesh-emu | mesh | tcp (WS-F TakService)
 
     def ws(self) -> int:
         return self.ws_port if self.ws_port is not None else port("ws")

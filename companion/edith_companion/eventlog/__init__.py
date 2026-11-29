@@ -56,15 +56,16 @@ class EventLog:
         self._lock = threading.Lock()
         self.n = 0
 
-    def write(self, kind: str, body: Any = None, **fields: Any) -> dict:
+    def write(self, kind: str, body: Any = None, /, **fields: Any) -> dict:
         rec: dict[str, Any] = {"t_ms": self.clock.now_ms(), "kind": kind}
         if body is not None:
             b = _jsonable(body)
-            if isinstance(b, dict):
+            if isinstance(b, dict) and "kind" not in b and "t_ms" not in b:
                 rec.update(b)
             else:
                 rec["body"] = b
         rec.update(_jsonable(fields))
+        rec["kind"] = kind  # a payload field named `kind` never overrides the record kind
         line = json.dumps(rec, separators=(",", ":"), ensure_ascii=False, default=str)
         with self._lock:
             self._f.write(line + "\n")

@@ -56,7 +56,7 @@ def test_px4_forces_speed_1_and_needs_launcher_endpoint(tmp_path):
 def test_dry_run_plan(tmp_path, capsys):
     assert main(["--headless", "--speed", "4", "--dry-run", "--run-dir", str(tmp_path)]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["processes"] == ["mock_drone1", "mock_drone2", "linkshaper", "companion"]
+    assert out["processes"] == ["mock_drone1", "mock_drone2", "cot_router", "companion"]
     man = json.loads((tmp_path / "supervisor.json").read_text())
     comp = man["processes"][-1]["argv"]
     assert "--allow-text-injection" in comp and man["speed"] == 4.0

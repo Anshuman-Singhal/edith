@@ -157,15 +157,16 @@ class Supervisor:
                 out.append(Proc(f"mock_{aid}", [py, "-m", "edith_sim.mock", "--instance",
                                                 str(i), "--seed", str(i),
                                                 "--spawn", str(8.0 * i), "0"]))
-            out.append(Proc("linkshaper", [py, "-m", "edith_sim.linkshaper",
-                                           *sum((["--asset", f"{aid}={i}"] for aid, i in assets),
-                                                []),
-                                           "--wire-log", str(self.run_dir / "mavlink_wire.jsonl"),
-                                           *(["--no-tak"] if a.tak == "off" else [])]))
+        if a.tak != "off":
+            out.append(Proc("cot_router", [py, "-m", "edith_tools.cot_router", "--log",
+                                           str(self.run_dir / "cot_router.jsonl"),
+                                           "--port-base", str(self.base)]))
         comp = [py, "-m", "edith_companion", "--run-dir", str(self.run_dir), "--token", a.token,
                 *sum((["--asset", f"{aid}={i}"] for aid, i in assets), [])]
         if a.allow_text_injection:
             comp.append("--allow-text-injection")
+        if a.tak != "off":
+            comp += ["--tak", a.tak]
         out.append(Proc("companion", comp))
         return out
 
@@ -177,9 +178,30 @@ class Supervisor:
                "processes": [{"name": p.name, "argv": p.argv} for p in self.procs]}
         (self.run_dir / "supervisor.json").write_text(json.dumps(man, indent=2, default=str))
 
+    def assets(self) -> dict[str, int]:
+        return {f"drone{i + 1}": i for i in range(self.args.n_assets)}
+
+    def start_linkshaper(self) -> None:
+        """The linkshaper runs in-process so scenario jams reach it (`LinkControl.jam`)."""
+        from edith_sim.linkshaper.relay import Relay
+        from edith_sim.linkshaper.shaper import Shaper, WireLog
+
+        self.shaper = Shaper(wire_log=WireLog(self.run_dir / "mavlink_wire.jsonl"))
+        self.relay = Relay(self.shaper, self.clock, self.assets(),
+                           tak=self.args.tak == "mesh-emu", base=self.base)
+        self.relay.start()
+
+    def jam(self, t_s: float, duration_s: float, links: list[str]) -> None:
+        from edith_sim.linkshaper.shaper import jam_windows
+
+        self.shaper.add(*jam_windows(self.relay.sim_s(), duration_s, links))
+
     def start(self) -> None:
         self.procs = self.plan()
         self.write_manifest()
+        self.relay = None
+        if self.args.assets == "mock":
+            self.start_linkshaper()
         env = self.env()
         for p in self.procs:
             p.log = self.run_dir / "logs" / f"{p.name}.log"
@@ -206,6 +228,9 @@ class Supervisor:
         raise TimeoutError(f"companion /healthz not up in {timeout_s} s ({last})")
 
     def stop(self) -> dict[str, int | None]:
+        if getattr(self, "relay", None) is not None:
+            self.relay.stop()
+            self.relay = None
         for p in reversed(self.procs):
             if p.popen is not None and p.popen.poll() is None:
                 p.popen.send_signal(signal.SIGTERM)
@@ -227,7 +252,11 @@ class Supervisor:
             summary["healthz"] = self.wait_healthy()
             summary["ok"] = True
             print(f"edith up: healthy; run dir {self.run_dir}", flush=True)
-            if self.args.duration is not None:
+            if self.args.scenario:
+                import asyncio
+
+                summary["scenario"] = asyncio.run(self.run_scenario())
+            elif self.args.duration is not None:
                 self.clock.sleep(self.args.duration)
             else:
                 while all(p.popen is None or p.popen.poll() is None for p in self.procs):
@@ -242,6 +271,62 @@ class Supervisor:
             (self.run_dir / "summary.json").write_text(json.dumps(summary, indent=2,
                                                                   default=str))
         return 0 if summary["ok"] else 1
+
+
+    async def run_scenario(self) -> dict:
+        """Host the WS-D ScenarioRunner with FakeGlasses on the real WS (sim §5.1, C87).
+        GT `asset_mode` comes from the unimpaired truth tap (HEARTBEAT custom_mode)."""
+        import asyncio
+        import socket
+
+        from edith_common.px4.modes import mode_name
+        from edith_sim.runner.runner import AlertJoin, ScenarioRunner
+        from edith_sim.scenario.model import load_scenario
+        from pymavlink.dialects.v20 import common as mavlink
+
+        from edith_tools.fake_glasses import FakeGlasses
+
+        sc = load_scenario(self.args.scenario)
+        fg = FakeGlasses(f"ws://127.0.0.1:{port('ws', 0, self.base)}/v1/ws", self.args.token,
+                         clock=self.clock)
+        await fg.connect(5.0)
+        join = AlertJoin(self.run_dir / "events.jsonl",
+                         sorted(self.run_dir.glob("gt_dets_*.jsonl")))
+        runner = ScenarioRunner(sc, fg, links=self, join=join, headless=self.args.headless)
+        taps, parsers, modes = {}, {}, {}
+        for aid, i in self.assets().items():
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.bind(("127.0.0.1", port("truth_tap", i, self.base)))
+            s.setblocking(False)
+            taps[aid], parsers[aid] = s, mavlink.MAVLink(None)
+        t0 = self.clock.now_ns()
+        dur = self.args.duration if self.args.duration is not None else sc.duration_s
+        try:
+            while True:
+                now = (self.clock.now_ns() - t0) / 1e9
+                for aid, s in taps.items():
+                    while True:
+                        try:
+                            data = s.recv(65535)
+                        except BlockingIOError:
+                            break
+                        for m in parsers[aid].parse_buffer(data) or []:
+                            if m.get_type() == "HEARTBEAT" and m.type != 6:
+                                name = mode_name(m.custom_mode)
+                                if modes.get(aid) != name:
+                                    modes[aid] = name
+                                    runner.on_gt("asset_mode", asset=aid, mode=name)
+                runner.tick(now)
+                if now >= dur:
+                    break
+                await asyncio.sleep(0.02)
+            await fg.flush()
+        finally:
+            await fg.close()
+            for s in taps.values():
+                s.close()
+        return {"fired": runner.fired, "log": runner.log[-200:], "hud_states": len(fg.states),
+                "glasses_events": fg.events[-50:], "gt_modes": modes}
 
 
 def main(argv: list[str]) -> int:

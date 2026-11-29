@@ -40,7 +40,17 @@ class Companion:
         self.eventlog = EventLog(self.run_dir, self.clock)
         self.eventlog.attach(self.bus)
         self.world = World(bus=self.bus)
-        self.gateway = Gateway(cfg, self.bus, self.world, self.clock, health=self._health)
+        self.modules: dict[str, object] = {}
+        projector = None
+        if cfg.hud == "real":
+            from edith_companion.world.bridge import HudBridge, LinkAlerts
+
+            projector = HudBridge(self.bus)
+            self.modules["alerts"] = projector.engine
+            self.modules["hud"] = projector.projector
+            self.modules["link_alerts"] = LinkAlerts(self.bus, projector, self.world, self.clock)
+        self.gateway = Gateway(cfg, self.bus, self.world, self.clock, projector=projector,
+                               health=self._health)
         self.adapters: dict[str, AssetAdapter] = {
             a.asset_id: AssetAdapter(a, clock=self.clock, bus=self.bus,
                                      dl_loss_t=cfg.com_dl_loss_t, fail_act_t=cfg.com_fail_act_t,
@@ -48,8 +58,49 @@ class Companion:
                                      degraded_after_s=cfg.degraded_after_s,
                                      heartbeat_hz=cfg.gcs_heartbeat_hz)
             for a in cfg.assets}
-        self.modules: dict[str, object] = {}
         self.bus.subscribe("asset.state", lambda _t, st: self.world.set_asset(st))
+        self.tak = self._make_tak() if cfg.tak != "off" else None
+        self._intent_ctx = None
+        self.bus.subscribe("voice.final", self._on_final)
+
+    def _make_tak(self):
+        from edith_companion.tak.service import TakConfig, TakService
+
+        tak = TakService(TakConfig(companion_id=self.cfg.companion_id, transport=self.cfg.tak),
+                         self.clock)
+
+        def on_link(state: str, t_ms: int) -> None:
+            self.world.set(tak=state)
+            self.bus.publish("tak.link", {"state": state, "t_ms": t_ms})
+
+        def on_tm(tp) -> None:
+            self.world.teammates[tp.uid] = tp
+            self.world.changed()
+
+        tak.on_link_state(on_link)
+        tak.on_teammate(on_tm)
+        self.bus.subscribe("asset.state", lambda _t, st: tak.publish_asset(st))
+        self.bus.subscribe("feedback.*", lambda _t, fb: tak.on_feedback(fb))
+        self.modules["tak"] = tak
+        return tak
+
+    def _on_final(self, _topic: str, m: dict) -> None:
+        """voice.final -> WS-C intent parse, logged as `intent.parsed`. Proposals, confirm and
+        stop belong to the safety core (D3b), which subscribes to the same topic."""
+        try:
+            from edith_companion.intent import ParseContext, interpret
+        except ImportError:  # pragma: no cover
+            return
+        op = self.world.operator
+        ctx = ParseContext(heading_snapshot_deg=op.heading_deg, operator_pos=(op.lat, op.lon))
+        try:
+            intent = interpret(m["text"], "spoken",
+                               ctx, session_id=m.get("session_id"), engine=m.get("engine",
+                                                                                 "text"))
+        except Exception as e:  # noqa: BLE001 - a bad utterance never takes the companion down
+            self.bus.publish("intent.error", {"text": m.get("text"), "error": repr(e)[:300]})
+            return
+        self.bus.publish("intent.parsed", intent)
 
     def _health(self) -> dict:
         return {"run_dir": str(self.run_dir), "modules": sorted(self.modules),
@@ -59,6 +110,10 @@ class Companion:
 
     async def start(self) -> None:
         await self.gateway.start()
+        if self.tak is not None:
+            await self.tak.start()
+            op = self.world.operator
+            self.tak.update_self(op.lat, op.lon, self.world.origin.alt_msl_m, 0.0, 0.0)
         for a in self.adapters.values():
             await a.connect(timeout_s=None)  # vehicles may come up later
         self.eventlog.write("companion.started", companion_id=self.cfg.companion_id,
@@ -70,6 +125,8 @@ class Companion:
     async def stop(self) -> None:
         for a in self.adapters.values():
             await a.close()
+        if self.tak is not None:
+            await self.tak.stop()
         await self.gateway.stop()
         self.eventlog.write("companion.stopped")
         self.eventlog.close()
@@ -84,6 +141,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--run-dir")
     ap.add_argument("--token")
     ap.add_argument("--profile", help="vehicle profile YAML for COM_DL_LOSS_T/COM_FAIL_ACT_T")
+    ap.add_argument("--tak", choices=["off", "mesh-emu", "mesh", "tcp"], default=None)
+    ap.add_argument("--hud", choices=["real", "minimal"], default=None)
     ap.add_argument("--log-level", default="INFO")
     return ap.parse_args(argv)
 
@@ -96,7 +155,8 @@ def build_config(a: argparse.Namespace) -> CompanionConfig:
         assets.append(AssetConfig(asset_id=aid, instance=n, callsign=f"DRONE {n + 1}",
                                   chip=f"D{n + 1}"))
     cfg = CompanionConfig.load(a.config, run_dir=a.run_dir, token=a.token,
-                               allow_text_injection=a.allow_text_injection or None)
+                               allow_text_injection=a.allow_text_injection or None,
+                               tak=a.tak, hud=a.hud)
     if assets:
         cfg.assets = assets
     if a.profile:

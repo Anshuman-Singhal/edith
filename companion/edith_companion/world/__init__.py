@@ -40,6 +40,8 @@ class World:
     teammates: dict[str, dict] = field(default_factory=dict)
     hud_alert: dict | None = None      # projected HudState.alert block (WS-H)
     hud_proposal: dict | None = None   # projected HudState.proposal block (WS-C/H)
+    proposal: Any = None               # live CommandProposal (safety FSM, D3b) for HudBridge
+    proposal_phase: str | None = None
     toast: dict | None = None
     voice: dict = field(default_factory=lambda: {"state": "idle"})
     tak: str = "off"
