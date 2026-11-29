@@ -12,6 +12,14 @@ from hypothesis import strategies as st
 SR = 16_000
 
 
+def _burst(speech_s: float, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    t = np.arange(int(speech_s * SR)) / SR
+    f0 = 110 + 60 * rng.random()
+    sp = sum(np.sin(2 * np.pi * f0 * k * t + rng.random() * 6) / k for k in range(1, 8))
+    return (0.1 * sp * (0.003 + np.sin(3 * np.pi * t / speech_s) ** 2)).astype(np.float32)  # 3 syllables
+
+
 def _press(snr_db: float, seed: int, speech_s: float = 0.6, lead_s: float = 0.3,
            tail_s: float = 0.3) -> np.ndarray:
     """Pre-roll noise, a voiced burst (harmonics with a syllable envelope), tail noise; the
@@ -30,10 +38,19 @@ def _press(snr_db: float, seed: int, speech_s: float = 0.6, lead_s: float = 0.3,
     return x.astype(np.float32)
 
 
-def test_digital_silence_and_clean_speech_are_max():
+def test_clean_speech_padded_with_digital_silence_passes():
+    """Zero padding is not noise (R2-3): clean speech is judged on its own quiet frames."""
+    x = np.zeros(2 * SR, np.float32)
+    x[8000:8000 + int(0.6 * SR)] = _burst(0.6, 5)
+    assert S.estimate_snr_db(S.frame_powers(x)) >= S.GATE_DB + 5
+
+
+def test_too_few_voiced_frames_is_unknown_and_refused():
+    """R2-3: under 0.5 s above −80 dBFS the noise floor cannot be judged: SNR_MIN_DB."""
     x = np.zeros(SR, np.float32)
-    x[5000:9000] = 0.3 * np.sin(np.arange(4000) / 7)
-    assert S.estimate_snr_db(S.frame_powers(x)) == S.SNR_MAX_DB
+    x[5000:9000] = 0.3 * np.sin(np.arange(4000) / 7)          # 0.25 s of tone in zeros
+    assert S.estimate_snr_db(S.frame_powers(x)) == S.SNR_MIN_DB
+    assert S.estimate_snr_db([1e-3] * (S.MIN_VOICED - 1) + [0.0] * 50) == S.SNR_MIN_DB
 
 
 def test_noise_only_is_refused():
@@ -121,7 +138,8 @@ def test_calibrated_on_d10a_mixes(tts):
     for v in VOICES:
         for t in ("confirm", "confer", "confirm, over"):
             clean = synth.pad(tts.say(t, v))
-            assert S.estimate_snr_db(S.frame_powers(clean)) >= 40
+            # zero padding is not noise (R2-3): clean speech reads on its own quiet frames
+            assert S.estimate_snr_db(S.frame_powers(clean)) >= S.GATE_DB + 5
             for snr in err:
                 x = synth.mix_snr(clean, snr, _seed("t", v, t, snr))
                 err[snr].append(S.estimate_snr_db(S.frame_powers(x)) - snr)
@@ -140,3 +158,46 @@ def test_leading_digital_silence_never_inflates_the_estimate():
         assert S.estimate_snr_db([0.0] * z + noise + speech) < S.GATE_DB, z
         assert abs(S.estimate_snr_db([0.0] * z + noise + speech) - base) < 0.01
     assert S.estimate_snr_db([0.0] * 20) == S.SNR_MIN_DB
+
+
+# R2-3: digital silence or near-silence (< −80 dBFS) anywhere in the press, not only leading
+_NOISE = list(np.random.default_rng(0).uniform(0.9e-3, 1.1e-3, 40))     # 0.8 s of babble
+_SPEECH = list(np.random.default_rng(1).uniform(1.8e-3, 2.2e-3, 30))   # speech + noise ≈ 0 dB
+
+
+@pytest.mark.parametrize("case", ["leading", "click_then_zeros", "trailing", "mid", "near_silent",
+                                  "intermittent"])
+def test_silence_anywhere_never_inflates_a_0db_press(case):
+    z = [0.0] * 20
+    press = {"leading": z + _NOISE + _SPEECH,
+             "click_then_zeros": _NOISE[:1] + z + _NOISE + _SPEECH,
+             "trailing": _NOISE + _SPEECH + z,
+             "mid": _NOISE[:20] + z + _NOISE[20:] + _SPEECH,
+             "near_silent": [3e-9] * 20 + _NOISE + _SPEECH,           # −85 dBFS warm-up
+             "intermittent": [0.0, 1e-3] * 10 + _NOISE + _SPEECH}[case]
+    assert S.estimate_snr_db(press) < S.GATE_DB, case
+
+
+@settings(max_examples=200, deadline=None)
+@given(st.lists(st.tuples(st.integers(0, 70), st.integers(1, 40),
+                          st.sampled_from([0.0, 1e-10, 1e-9, 3e-9, 9.9e-9])),
+                min_size=1, max_size=5))
+def test_random_silence_placement_never_passes_a_0db_press(runs):
+    """Property (R2-3): runs of (near-)digital silence inserted anywhere, any length, never lift
+    a 0 dB press over the L28 gate."""
+    p = list(_NOISE + _SPEECH)
+    for at, n, lvl in runs:
+        p[at:at] = [lvl] * n
+    assert S.estimate_snr_db(p) < S.GATE_DB
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.integers(0, 10_000), st.lists(st.tuples(st.floats(0, 1), st.integers(1, 15)),
+                                        max_size=3))
+def test_random_silence_placement_keeps_a_20db_press_passing(seed, runs):
+    """…and a dropout of silence anywhere never makes a clean (20 dB) press fail the gate."""
+    p = list(S.frame_powers(_press(20.0, seed)))
+    for at, n in runs:
+        i = int(at * len(p))
+        p[i:i] = [0.0] * n
+    assert S.estimate_snr_db(p) >= S.GATE_DB
