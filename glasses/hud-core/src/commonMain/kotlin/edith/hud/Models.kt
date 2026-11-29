@@ -78,6 +78,8 @@ val HudJson: Json = Json {
 @Serializable data class ProposalView(
     val proposal_id: String, val rows: List<String>, val expires_in_ms: Long, val lockout_in_ms: Long,
     val confirm_with: List<ConfirmWith>, val state: ProposalState,
+    /** SENT: seconds to the target at the state's receipt (`SENT · ETA 2 min`), counted down locally. */
+    val eta_s: Long? = null,
     /** Alerts waiting behind the card (the covered banner included), drawn as `+N` on the card. */
     val queue: Queue? = null,
 )
@@ -115,6 +117,7 @@ val HudJson: Json = Json {
         proposal?.let {
             require(it.rows.size == 2) { "proposal.rows has exactly 2" }
             require(it.confirm_with.toSet().size == it.confirm_with.size) { "confirm_with unique" }
+            require(it.eta_s == null || it.eta_s >= 0) { "proposal.eta_s must be ≥0" }
         }
         toast?.let { require(it.text.isNotEmpty()) { "toast.text empty" } }
         inset?.let { i -> i.boxes.forEach { b -> require(b.bbox_norm.size == 4 && b.bbox_norm.all { it in 0.0..1.0 }) { "bbox_norm" } } }

@@ -88,6 +88,8 @@ object GoldenStates {
             Golden("33_mic_error", idle.copy(voice = Voice(VoiceState.IDLE)), Live(micError = "AudioRecord init failed")),
             // BACKLOG #8: a CAUTION queued while the card is open and no banner is under it: +N on the card.
             Golden("34_card_queue_no_banner", companion("11_card_queue_no_banner")),
+            // BACKLOG #9: SENT with the adapter-side ETA (116 s → `SENT · ETA 2 min`).
+            Golden("35_card_sent_eta", companion("12_card_sent_eta")),
         )
     }
 

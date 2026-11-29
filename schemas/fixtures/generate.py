@@ -406,6 +406,12 @@ for t in ("HudState", "hud.state"):
     V(t, "alert_banner", hud)
     V(t, "confirm_card", hud_card)
 V("HudState", "confirm_card_queued", hud_card_queued)
+hud_card_sent = copy.deepcopy(hud_card)
+hud_card_sent["proposal"].update(state="sent", expires_in_ms=0, lockout_in_ms=0, eta_s=120)
+hud_card_sent["voice"] = {"state": "idle"}
+V("HudState", "card_sent_eta", hud_card_sent)
+X("HudState", "card_eta_negative", hud_card_sent, "proposal.eta_s must be >= 0",
+  set={"proposal.eta_s": -5})
 X("HudState", "card_queue_no_count", hud_card_queued, "proposal.queue.count required",
   delete=["proposal.queue.count"])
 X("HudState", "bad_carets_style", hud, "tape.carets[].style not in enum",

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from _h_scenes import OP, SCENES, T0, _world, alrt, asset, mate, project, proposal, scene, trk
-from edith_common import schema
+from edith_common import geo, schema
 from edith_companion.alerts import AlertEngine, row2
 from edith_companion.hud import FeedView, HudProjector, HudSettings, ToastView, VoiceView
 from edith_companion.hud import textfit as tf
@@ -58,6 +58,13 @@ def test_golden_scene_semantics():
     assert "alert" not in c11
     assert c11["proposal"]["queue"] == {"count": 1, "warning": 0, "caution": 1, "advisory": 0}
     assert "queue" not in g["05_card_lockout"]["proposal"]
+    e12 = g["12_card_sent_eta"]["proposal"]
+    d1 = scene("12_card_sent_eta")[0].asset("drone1")
+    tgt = proposal().resolved_target
+    dist = geo.range_m(d1.pos.lat, d1.pos.lon, tgt.lat, tgt.lon)
+    assert e12["state"] == "sent" and e12["eta_s"] == round(dist / HudSettings().cruise_mps)
+    assert 90 <= e12["eta_s"] <= 150                       # "SENT · ETA 2 min"
+    assert all("eta_s" not in g[n].get("proposal", {}) for n in SCENES if n != "12_card_sent_eta")
     s7 = g["07_stop_toast_declutter_warn"]
     assert s7["toast"]["text"] == "ALL HOLD" and s7["voice"]["state"] == "listening"
     assert s7["proposal"]["state"] == "acked" and "alert" not in s7

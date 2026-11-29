@@ -472,6 +472,11 @@
             "cancelled"
           ]
         },
+        "eta_s": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "SENT only: estimated seconds for the asset to reach the target (straight line at the profile cruise speed); the glasses count it down from receipt."
+        },
         "queue": {
           "type": "object",
           "required": [

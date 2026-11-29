@@ -112,4 +112,15 @@ class HudEventTest {
         assertTrue(d < 0.005, "GraphicsLayer SBS differs from headless SBS by ${d * 100}%")
         assertEquals(1, events.count { it.kind == HudEventKind.CARD_SHOWN })
     }
+
+    /** BACKLOG #9: SENT shows the ETA, counted down from receipt; without one, the callsign. */
+    @Test fun sentCardShowsEtaCountedDownFromReceipt() {
+        val sent = GoldenStates.companion("12_card_sent_eta")
+        fun header(st: HudState, since: Long) =
+            HudJvm.renderEye(st, Live(sinceStateMs = since)).second.runs.first { it.text.startsWith("SENT") }.text
+        assertEquals("SENT · ETA 2 min", header(sent, 0))
+        assertEquals("SENT · ETA 56 s", header(sent, 60_000))
+        assertEquals("SENT · ETA 0 s", header(sent, 600_000))
+        assertEquals("SENT · DRONE 1", header(sent.copy(proposal = sent.proposal!!.copy(eta_s = null)), 0))
+    }
 }

@@ -152,7 +152,7 @@ The glasses `InputFsm` runs on raw pointer events in `HudActivity.dispatchTouchE
 - **Font coverage:** every codepoint is in the cmap.
 - **Golden list (≥24 states × 2 views):**
   - Each alert tier, plus flood collapse.
-  - The C09 card, lockout `…`, timeout, `NO ACK`, `SENT`, and the card's `+N` with no banner under it.
+  - The C09 card, lockout `…`, timeout, `NO ACK`, `SENT`, `SENT · ETA`, and the card's `+N` with no banner under it.
   - Stop toasts and `HOLD NOT SENT`.
   - Night, plus night with inset.
   - `FROZEN`, `COMPANION LOST — LOCAL ONLY`, `HDG ±`, `DISMISSED · undo`.
@@ -233,7 +233,9 @@ measured width and tail-ellipsized (`…`) if a producer overruns.
   `video.down/<asset>` JPEG 320×240 at ≤10 fps, plus one `video.crop/<alert_id>`.
 - Card: `proposal.queue` counts the alerts behind an open card (the engine's queue plus the
   covered banner alert), in the tiers the declutter level shows; omitted when there are none.
-  `HudBridge` applies the same `HudProjector.card` to the safety FSM's card block.
+  `HudBridge` applies the same `HudProjector.card` to the safety FSM's card block. Once `sent`,
+  `proposal.eta_s` is the straight-line distance from the asset to `resolved_target` at the
+  profile cruise speed (`HudSettings.cruise_mps`, `MPC_XY_CRUISE` = 10 m/s): an estimate, no climb.
 - Declutter: `min` drops unmarked unknowns, points, clusters and ADVISORY banners; `warn`
   keeps self, own drones and the WARNING subject, and only WARNING banners. The card, toasts,
   voice state and WARNINGs survive every level.
@@ -265,9 +267,10 @@ once into a `GraphicsLayer` and draws it into the `StereoCompositor` slots of th
 - **`card_cleared`** is sent only when the proposal leaves `HudState` (or is replaced), never because
   something local covers the card (COMPANION LOST, a toast). A card covered and drawn again is not
   re-announced. `alert_cleared` still follows what is drawn (the card covers the banner, §6).
-- **Card headers by state:** `CONFIRM TASK` (+ `+N ◆` queue + bar + `Ns`), `SENT · <CALLSIGN>`, `ACK <CALLSIGN>` (ok green),
+- **Card headers by state:** `CONFIRM TASK` (+ `+N ◆` queue + bar + `Ns`), `SENT · ETA 2 min` (`SENT · <CALLSIGN>` without `eta_s`), `ACK <CALLSIGN>` (ok green),
   `NO ACK — link` / `NOT SENT — timed out` (yellow), `CANCELLED`. The callsign is row A before ` →`.
-  HudState has no ETA yet, so `SENT` shows no ETA.
+  The ETA counts down from receipt (`eta_s` − seconds since the state arrived): `ETA 45 s` under a minute,
+  else whole minutes.
 - **Confirm hint** (voice row, while `voice.state=await_confirm` and the card awaits): `◉` + the parts
   enabled in `confirm_with` (`say CONFIRM / CANCEL`, `hold 2 fingers`, `hold on phone`); `…` during
   lockout. The two-finger progress ring sits at the right end of that row.
@@ -299,7 +302,7 @@ outside the caret band; APL (persistent = state minus alert/card/toast/undo/inse
 full state ≤25%, night ≤8%); palette only (each ink pixel is a scaled palette token, ≤1% blend
 pixels; video excluded in day); stroke widths ≥2 px in source; no pointer modifiers; the C102 sweep
 (every label × 12 clocks × {50…950 m, 1.0…1.5 km} ≤470 px at 28 px, labels ≤160 px). `GoldenTest`
-renders 34 states × {eye, SBS} and diffs against `glasses/hud-core/src/test/resources/goldens/`
+renders 35 states × {eye, SBS} and diffs against `glasses/hud-core/src/test/resources/goldens/`
 (≤0.5% of pixels off by >16/255); `EDITH_REGEN_GOLDENS=1 ./edith glasses golden` rewrites them and
 `contact-sheet.png`. The golden task also writes `dist/hud-contact-sheet.png` (six key states) and
 `dist/hud-contact-sheet-all.png`.

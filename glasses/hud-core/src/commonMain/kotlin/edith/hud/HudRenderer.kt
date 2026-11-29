@@ -421,7 +421,7 @@ class HudRenderer(val text: HudText) {
         val callsign = c.rows[0].substringBefore(" →").trim()
         val (header, hcol) = when (c.state) {
             ProposalState.AWAIT_CONFIRM, ProposalState.LOCKOUT -> "CONFIRM TASK" to p.fg
-            ProposalState.SENT -> "SENT · $callsign" to p.fg
+            ProposalState.SENT -> (c.eta_s?.let { "SENT · ${etaLabel(max(0L, it - since / 1000))}" } ?: "SENT · $callsign") to p.fg
             ProposalState.ACKED -> "ACK $callsign" to p.ok
             ProposalState.NO_ACK -> "NO ACK — link" to p.unknown
             ProposalState.NOT_SENT_TIMEOUT -> "NOT SENT — timed out" to p.unknown
@@ -492,6 +492,9 @@ class HudRenderer(val text: HudText) {
     }
 
     companion object {
+        /** `ETA 45 s` under a minute, else whole minutes (`ETA 2 min`, hud.md §6). */
+        fun etaLabel(s: Long): String = if (s < 60) "ETA $s s" else "ETA ${(s + 30) / 60} min"
+
         fun confirmHint(with: List<ConfirmWith>): String = buildList {
             if (ConfirmWith.VOICE in with) add("say CONFIRM / CANCEL")
             if (ConfirmWith.TOUCH_TEMPLE in with) add("hold 2 fingers")
