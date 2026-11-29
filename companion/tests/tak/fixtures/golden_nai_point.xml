@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<event version="2.0" uid="EDITH-POINT-NAI-1" type="b-m-p-w" how="h-e" time="2026-11-18T11:06:40.000Z" start="2026-11-18T11:06:40.000Z" stale="2026-11-19T11:06:40.000Z">
+<point lat="40.0727017" lon="-88.6292966" hae="177.0" ce="9999999.0" le="9999999.0"/>
+<detail>
+<contact callsign="NAI 1"/>
+<remarks>EXERCISE NAI 1</remarks>
+</detail>
+</event>
