@@ -14,6 +14,15 @@ resolver=…, monitor=InvariantMonitor)` and connects it:
 | adapter executions | `on_execution` |
 | `outbound.sent` | `InvariantMonitor.feed("outbound", …)` (wire witness, I1/I2/I7) |
 | a tick task | `tick()` at 20 Hz |
+| `glasses.binary.audio.up` + voice session/PTT records | `VoiceService` (ASR) → `voice.partial`/`voice.final` to the glasses; every line → `on_voice_line` (+ press SNR, L28), then D4 `interpret(…, "written")` → `on_intent` |
+| `ui.touch` (gateway `POST /ui/touch`) | `on_touch_companion` |
+
+ASR (D10a → D3a, docs/requests/c.md): one `VoiceService` per companion, fed only by the glasses
+session that opened the voice session. `EDITH_ASR` picks the engine: `auto` (default; Moonshine
+loaded at the first audio press when `./edith fetch voice` has run, else audio presses are
+logged as `voice.unavailable`), `preload` (Moonshine loaded at start-up on a background thread;
+the live `--mic` demo), `off`. `trigger: text` sessions never touch the service: headless
+`voice.text` keeps going straight to the core (C87).
 
 `authorize_motion` is installed as every adapter gate's MOTION authority. Every emission is
 published as `safety.<kind>` (logged to the eventlog, I5); `proposal`/`toast` also update the
@@ -25,6 +34,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 from typing import Any
 
 from edith_common.geo import SCENARIO_ORIGIN, Origin, enu_to_lla
@@ -91,6 +101,14 @@ class SafetyWiring:
         bus.subscribe("session.open", self._on_open)
         bus.subscribe("session.closed", self._on_closed)
         bus.subscribe("outbound.sent", lambda _t, r: self.monitor.feed("outbound", r))
+        bus.subscribe("glasses.binary.audio.up", self._on_audio)
+        bus.subscribe("ui.touch", self._on_ui_touch)
+        self.asr_mode = os.environ.get("EDITH_ASR", "auto").strip().lower() or "auto"
+        self.engine: Any = None
+        self.voice: Any = None              # VoiceService, built at start()
+        self._voice_gw: str | None = None   # gateway session that owns the open voice session
+        self._release_ctx = None            # ParseContext snapshot at PTT release
+        self._voice_warned = False
         bridge = getattr(comp.gateway, "projector", None)
         if hasattr(bridge, "safety"):
             bridge.safety = self.core
@@ -99,8 +117,38 @@ class SafetyWiring:
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
         self._tick_task = asyncio.get_running_loop().create_task(self._ticker(), name="safety")
+        self._start_voice()
+
+    def _start_voice(self) -> None:
+        if self.asr_mode == "off":
+            return
+        from edith_companion.voice import models
+        from edith_companion.voice.asr import LazyEngine
+        from edith_companion.voice.service import VoiceService
+
+        why = models.missing("moonshine")
+        if why is not None:
+            log.info("ASR unavailable (%s); audio presses are ignored", why)
+            self.c.bus.publish("voice.unavailable", {"reason": why})
+            return
+        self.engine = LazyEngine.moonshine()
+        if self.asr_mode == "preload":
+            self.engine.preload()
+        gw = self.c.gateway
+
+        async def down(kind: str, body) -> None:
+            await gw.broadcast(kind, body)
+
+        self.voice = VoiceService(self.engine, down, clock=self.c.clock, on_final=self._on_asr)
+        self.c.bus.publish("voice.engine", {"engine": self.engine.name, "mode": self.asr_mode,
+                                            "profile": self.engine.profile})
 
     async def stop(self) -> None:
+        if self.voice is not None:
+            await self.voice.close()
+        if self.engine is not None:
+            with contextlib.suppress(Exception):
+                self.engine.close()
         if self._tick_task:
             self._tick_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -137,9 +185,70 @@ class SafetyWiring:
     # ------------------------------------------------------------------ inputs
     def _on_input(self, _t: str, r: dict) -> None:
         self._call(self.core.on_input, r["body"], t_recv_ms=r["t_recv_ms"], rtt_ms=r["rtt_ms"])
+        if r["body"].kind in ("ptt_up", "bt_ptt_up"):
+            self._release_ctx = self._parse_ctx()    # heading snapshot at PTT release
+            if self.voice is not None and r.get("session_id") == self._voice_gw:
+                self._voice_call(self.voice.press_end)   # after the core saw the release
 
     def _on_session(self, _t: str, r: dict) -> None:
-        self._call(self.core.on_voice_session, r["body"])
+        body = r["body"]
+        self._call(self.core.on_voice_session, body)
+        if getattr(body, "trigger", "text") == "text":
+            return                                   # headless voice.text: core only (C87)
+        if self.voice is None:
+            if not self._voice_warned:
+                self._voice_warned = True
+                log.warning("audio press %s but no ASR engine (EDITH_ASR=%s; ./edith fetch "
+                            "voice)", body.session_id, self.asr_mode)
+            self.c.bus.publish("voice.unavailable", {"session_id": body.session_id,
+                                                     "mode": self.asr_mode})
+            return
+        if r["type"] == "voice.session.start":
+            self._voice_gw = r.get("session_id")
+            self._voice_call(self.voice.start_session, body)
+        elif r.get("session_id") == self._voice_gw:
+            self._voice_call(self.voice.stop_session, body)
+
+    def _on_audio(self, _t: str, r: dict) -> None:
+        if self.voice is not None and r.get("session_id") == self._voice_gw:
+            self._voice_call(self.voice.audio_frame, r["header"], r["payload"])
+
+    def _voice_call(self, fn, *a) -> None:
+        try:
+            fn(*a)
+        except Exception:  # noqa: BLE001 - a bad frame never stops the companion
+            log.exception("voice call %s failed", getattr(fn, "__name__", fn))
+
+    def _on_asr(self, res) -> None:
+        """VoiceService final: log it, feed every line (+ press SNR, L28) to the core, then the
+        D4 `written` parse of the joined text (docs/requests/c.md D10a)."""
+        self.c.bus.publish("voice.final", {
+            "session_id": res.session_id, "text": res.text, "lines": list(res.lines),
+            "conf": res.conf, "engine": res.engine, "snr_db": None if res.snr_db is None
+            else round(res.snr_db, 1), "frames": res.frames, "preroll_frames": res.preroll_frames,
+            "dropped": res.dropped, "end_to_final_ms": None if res.end_to_final_ms is None
+            else round(res.end_to_final_ms, 1)})
+        for ln in res.lines:
+            self._call(self.core.on_voice_line, res.session_id, ln, res.conf, snr_db=res.snr_db)
+        ctx, self._release_ctx = self._release_ctx or self._parse_ctx(), None
+        intent = self.interpret(res.text, res.session_id, profile=res.profile, ctx=ctx,
+                                engine=res.engine, asr_conf=res.conf, model_sha=res.model_sha)
+        if intent is not None:
+            self.c.bus.publish("intent.parsed", intent)
+            self._call(self.core.on_intent, intent)
+
+    def _on_ui_touch(self, _t: str, r: dict) -> None:
+        """`/ui/touch` hold on the companion (touch_companion): confirm the live card by id."""
+        p = self.core.live
+        pid = r.get("proposal_id")
+        if p is None or pid != p.id:
+            self.c.bus.publish("safety.confirm.rejected", {"proposal_id": pid,
+                                                           "method": "touch_companion",
+                                                           "rule": 1,
+                                                           "reason": "no such live card"})
+            return
+        self._call(self.core.on_touch_companion, pid, p.f["nonce"], int(r["down_ms"]),
+                   int(r["up_ms"]))
 
     def _on_text(self, _t: str, r: dict) -> None:
         body = r["body"]
@@ -156,6 +265,9 @@ class SafetyWiring:
     def _on_closed(self, _t: str, r: dict) -> None:
         if r.get("role") in ("glasses", "emulator", "fake"):
             self._call(self.core.on_glasses_disconnect)
+        if self.voice is not None and r.get("session_id") == self._voice_gw:
+            self._voice_gw = None
+            self._voice_call(self.voice.reset)       # the press dies with the session
 
     def _on_execution(self, e) -> None:
         self._call(self.core.on_execution, e)
@@ -193,12 +305,14 @@ class SafetyWiring:
         return ParseContext(gazetteer=self.gazetteer, heading_snapshot_deg=op.heading_deg,
                             operator_pos=(op.lat, op.lon))
 
-    def interpret(self, text: str, session_id: str | None) -> CommandIntent | None:
+    def interpret(self, text: str, session_id: str | None, *, profile: str = "spoken",
+                  ctx=None, engine: str = "text", **kw) -> CommandIntent | None:
+        """D4 parse. Headless `voice.text` is `spoken`; Moonshine text is `written` (C66)."""
         from edith_companion.intent import interpret
 
         try:
-            return interpret(text, "spoken", self._parse_ctx(), session_id=session_id,
-                             engine="text")
+            return interpret(text, profile, ctx or self._parse_ctx(), session_id=session_id,
+                             engine=engine, **kw)
         except Exception as e:  # noqa: BLE001
             self.c.bus.publish("intent.error", {"text": text, "error": repr(e)[:300]})
             return None

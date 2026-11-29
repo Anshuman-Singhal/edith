@@ -14,7 +14,10 @@ WS rules:
 
 Every accepted inbound message is published on the bus as `glasses.<type>` with a dict
 `{session_id, role, type, src, seq, ts_ms, t_recv_ms, rtt_ms, body}` (`body` = typed model).
-HTTP: `/healthz` (JSON), `/metrics` (Prometheus text). `/ui/touch` is a later deliverable.
+HTTP: `/healthz` (JSON), `/metrics` (Prometheus text), `POST /ui/touch` (companion touch
+confirm: JSON `{token, proposal_id, hold_ms}`; the release is the request's receipt on the
+companion clock and the DOWN is `hold_ms` before it; published as `ui.touch
+{proposal_id, down_ms, up_ms}` for the safety core's `touch_companion` method, voice §5).
 """
 
 from __future__ import annotations
@@ -90,6 +93,7 @@ class Gateway:
         http_app = web.Application()
         http_app.router.add_get("/healthz", self._healthz)
         http_app.router.add_get("/metrics", self._metrics)
+        http_app.router.add_post("/ui/touch", self._ui_touch)
         self.ws_port = await self._serve(ws_app, self.cfg.ws())
         self.http_port = await self._serve(http_app, self.cfg.http())
         self._tasks.append(asyncio.create_task(self._hud_loop(), name="gateway.hud"))
@@ -323,6 +327,24 @@ class Gateway:
         if self.health_extra:
             body.update(self.health_extra())
         return web.json_response(body)
+
+    async def _ui_touch(self, request: web.Request) -> web.Response:
+        up = self.clock.now_ms()
+        try:
+            b = await request.json()
+            pid, hold = str(b["proposal_id"]), float(b["hold_ms"])
+        except (ValueError, KeyError, TypeError):
+            return web.json_response({"ok": False, "error": "need {token, proposal_id, "
+                                      "hold_ms}"}, status=400)
+        tok = b.get("token") or request.headers.get("X-Edith-Token")
+        if tok != self.cfg.token:
+            return web.json_response({"ok": False, "error": "bad token"}, status=401)
+        if not 0 <= hold <= 60_000:
+            return web.json_response({"ok": False, "error": "hold_ms out of range"}, status=400)
+        down = int(up - hold * self.clock.speed)      # hold is wall ms; the core is ScaledClock
+        self.bus.publish("ui.touch", {"proposal_id": pid, "down_ms": down, "up_ms": up})
+        return web.json_response({"ok": True, "proposal_id": pid, "down_ms": down,
+                                  "up_ms": up})
 
     async def _metrics(self, request: web.Request) -> web.Response:
         lines = [f"edith_gateway_sessions {len(self.sessions)}"]

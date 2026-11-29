@@ -14,7 +14,8 @@ Rules (a Confirmation is valid only if all hold):
      `FINAL_GRACE_MS` after the end;
   6. method: voice → the joined session text normalizes to exactly `confirm` (no stemming; a
      confidence threshold only when configured AND the engine gives one; optional closed-grammar
-     AND-agreement); touch_temple → `temple_enabled` and `duration_ms >= 1000`; touch_companion →
+     AND-agreement); and (L28) the press SNR estimate, when the press carried audio, is
+     >= `VOICE_SNR_MIN_DB` (else TOO LOUD: confirm by touch); touch_temple → `temple_enabled` and `duration_ms >= 1000`; touch_companion →
      hold >= 1000 ms;
   7. (gate re-check before dispatch — done by the caller, `gate.check`).
 """
@@ -25,7 +26,7 @@ from dataclasses import dataclass, field
 
 __all__ = [
     "CONFIRM_WORD", "FINAL_GRACE_MS", "LOCKOUT_MS", "EXPIRY_MS", "TWO_FINGER_MIN_MS",
-    "TOUCH_COMPANION_MIN_MS", "VOICE_METHODS", "PressView", "ProposalView", "RuleConfig",
+    "TOUCH_COMPANION_MIN_MS", "VOICE_METHODS", "VOICE_SNR_MIN_DB", "TOO_LOUD", "DECOYS", "PressView", "ProposalView", "RuleConfig",
     "Verdict", "normalize", "join_session", "is_confirm_text", "est_start_ms", "evaluate",
 ]
 
@@ -35,6 +36,12 @@ EXPIRY_MS = 10_000        # after card_shown (C06)
 FINAL_GRACE_MS = 1_500    # ASR final after the press end (C109)
 TWO_FINGER_MIN_MS = 1_000
 TOUCH_COMPANION_MIN_MS = 1_000
+VOICE_SNR_MIN_DB = 10.0   # L28: voice confirm refused below this press SNR estimate
+TOO_LOUD = "too loud"     # Verdict.reason prefix of the L28 refusal (the core toasts it)
+# Phrases the confirm rule must reject (C48 decoys + L28). Exact match already rejects them; the
+# list is pinned so tests and the P1 closed grammar (`voice/models.lock.yaml`) stay in step.
+DECOYS = ("conform", "confirmed", "inform", "concern", "come from", "firm", "confer",
+          "confirm over", "confirm out")
 VOICE_METHODS = frozenset({"ptt", "bt_ptt", "text"})
 METHOD_CLASS = {"ptt": "voice", "bt_ptt": "voice", "text": "voice",
                 "two_finger_hold": "touch_temple", "touch_companion": "touch_companion"}
@@ -86,6 +93,7 @@ class PressView:
     final_recv_ms: int | None = None
     asr_conf: float | None = None
     closed_grammar: str | None = None
+    snr_db: float | None = None  # voice: press SNR estimate (None: no audio, e.g. headless text)
 
 
 @dataclass(frozen=True)
@@ -93,6 +101,7 @@ class RuleConfig:
     temple_enabled: bool = False
     asr_conf_min: float | None = None      # applied only when the engine reports a confidence
     require_closed_grammar: bool = False   # P1 Vosk AND-agreement (C48)
+    voice_snr_min_db: float | None = VOICE_SNR_MIN_DB   # L28 noise gate (None: off)
 
 
 @dataclass(frozen=True)
@@ -153,6 +162,10 @@ def evaluate(p: ProposalView, press: PressView, *, nonce: str, active_gen: int,
             return _no(6, "asr confidence below threshold", tn)
         if cfg.require_closed_grammar and press.closed_grammar != CONFIRM_WORD:
             return _no(6, "closed grammar disagrees", tn)
+        if cfg.voice_snr_min_db is not None and press.snr_db is not None \
+                and not press.snr_db >= cfg.voice_snr_min_db:
+            return _no(6, f"{TOO_LOUD}: press SNR {press.snr_db:.1f} dB < "
+                          f"{cfg.voice_snr_min_db:g} dB, confirm by touch", tn)
         return Verdict(True, None, "ok", tn)
     if mclass == "touch_temple":
         if not cfg.temple_enabled:

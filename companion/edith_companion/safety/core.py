@@ -64,6 +64,7 @@ class SafetyConfig:
     gate: GateConfig = field(default_factory=GateConfig)
     asr_conf_min: float | None = None
     require_closed_grammar: bool = False
+    voice_snr_min_db: float | None = cr.VOICE_SNR_MIN_DB    # L28 noise gate (None: off)
 
 
 @dataclass
@@ -99,6 +100,7 @@ class _Press:
     asr_conf: float | None = None
     pending_confirm: CommandIntent | None = None
     duration_ms: int | None = None
+    snr_db: float | None = None     # L28: lowest press SNR estimate reported with its lines
 
 
 @dataclass
@@ -124,7 +126,8 @@ class SafetyCore:
         self.monitor = monitor
         self._rule_cfg = cr.RuleConfig(temple_enabled=self.cfg.temple_enabled,
                                        asr_conf_min=self.cfg.asr_conf_min,
-                                       require_closed_grammar=self.cfg.require_closed_grammar)
+                                       require_closed_grammar=self.cfg.require_closed_grammar,
+                                       voice_snr_min_db=self.cfg.voice_snr_min_db)
         self.rtt_ms: float = 0.0
         self.proposals: dict[str, _Prop] = {}
         self._live: str | None = None
@@ -385,8 +388,10 @@ class SafetyCore:
             pr.method = "text"
         self._sessions[msg.session_id] = pr
 
-    def on_voice_line(self, session_id: str, text: str, conf: float | None = None) -> None:
-        """One ASR line (a `voice.final`) of the press; lines are joined (C101)."""
+    def on_voice_line(self, session_id: str, text: str, conf: float | None = None, *,
+                      snr_db: float | None = None) -> None:
+        """One ASR line (a `voice.final`) of the press; lines are joined (C101). `snr_db` is the
+        VoiceService's press SNR estimate (L28 gate; the lowest one reported counts)."""
         self._poll()
         pr = self._sessions.get(session_id)
         now = self._now()
@@ -397,6 +402,8 @@ class SafetyCore:
         pr.lines.append(text)
         if conf is not None:
             pr.asr_conf = conf if pr.asr_conf is None else min(pr.asr_conf, conf)
+        if snr_db is not None:
+            pr.snr_db = snr_db if pr.snr_db is None else min(pr.snr_db, snr_db)
 
     def on_voice_text(self, msg: VoiceText) -> None:
         """Headless text injection: accepted only inside an open PTT window (interfaces §3)."""
@@ -584,7 +591,7 @@ class SafetyCore:
             return False
         pv = cr.PressView(pr.method, pr.est_start_ms, pr.ctx_proposal_id, pr.end_recv_ms,
                           pr.gen, pr.duration_ms, tuple(pr.lines), pr.final_recv_ms,
-                          pr.asr_conf, None)
+                          pr.asr_conf, None, pr.snr_db)
         v = cr.evaluate(self._view(p), pv, nonce=p.f["nonce"] if nonce is None else nonce,
                         active_gen=self.gen, cfg=self._rule_cfg)
         if not v.ok:
@@ -592,6 +599,8 @@ class SafetyCore:
                                             "rule": v.rule, "reason": v.reason,
                                             "ts_ms": self._now()})
             self._outcome(sid, "NOOP", f"confirm rejected (rule {v.rule}: {v.reason})")
+            if v.reason.startswith(cr.TOO_LOUD):     # L28: the card stays; touch still confirms
+                self._toast("TOO LOUD · TAP TO CONFIRM", "caution")
             return False
         now = self._now()
         conf = Confirmation(
