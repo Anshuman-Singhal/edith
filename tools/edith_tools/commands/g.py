@@ -7,8 +7,9 @@
     glasses build [--generic]               # :selftest:assembleRayneoDebug + :app-android (D12) both flavors
     glasses test                            # registry check + JVM/Robolectric tests + APKs + aapt2 + dex checks
     glasses golden                          # WS-H goldens (when hud-core exists)
-    glasses dist [--selftest] [--no-build] [--rebuild-selftest]
-                                            # dist/edith-hud-{rayneo,generic}-debug.apk (+ selftest) + SHA256SUMS
+    glasses dist [--selftest] [--no-build] [--rebuild-selftest] [--out DIR]
+                                            # dist/edith-hud-{rayneo,generic}-debug.apk (+ selftest) + SHA256SUMS;
+                                            # --rebuild-selftest: only the selftest (old one -> dist/archive/)
     glasses check-apk <apk> [--generic]     # aapt2 manifest checks (C106) + com.ffalcon dex check
     glasses registry [--check]              # regenerate registry.json + CHECKLIST.md from TESTS.md
     glasses validate --schema S FILE...     # JSON Schema validation (results/dryrun)
@@ -1136,12 +1137,25 @@ def merge_sums(old: str, entries: dict[str, str]) -> str:
     return "".join(f"{keep[n]}  {n}\n" for n in names)
 
 
+def archive_previous(dst: Path, src: Path) -> Path | None:
+    """Before `src` replaces `dst`, keep the old bytes as dist/archive/<stem>.<sha12>.apk (once)."""
+    if not dst.is_file() or not src.is_file() or sha256_file(dst) == sha256_file(src):
+        return None
+    arch = dst.parent / "archive" / f"{dst.stem}.{sha256_file(dst)[:12]}{dst.suffix}"
+    arch.parent.mkdir(parents=True, exist_ok=True)
+    if not arch.is_file():
+        shutil.copyfile(dst, arch)
+    print(f"glasses dist: previous {dst.name} kept as {arch}")
+    return arch
+
+
 def cmd_dist(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="edith glasses dist")
     ap.add_argument("--selftest", action="store_true", help="only the selftest APK (D13a)")
     ap.add_argument("--no-build", action="store_true", help="package already-built APKs")
     ap.add_argument("--rebuild-selftest", action="store_true",
-                    help="rebuild the selftest APK even if dist/ already has one (its hash then changes)")
+                    help="rebuild only the selftest APK, replacing the one in dist/ (its hash changes; the old one "
+                         "moves to dist/archive/); the HUD APKs and their SHA256SUMS lines are left alone")
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
     a = ap.parse_args(argv)
     if not has_rayneo_sdk():
@@ -1150,7 +1164,7 @@ def cmd_dist(argv: list[str]) -> int:
     # The selftest APK already handed to the user (C108) keeps its bytes and hash unless asked.
     keep_selftest = (a.out / SELFTEST_APK_NAME).is_file() and not a.selftest and not a.rebuild_selftest
     wants = [] if keep_selftest else [(selftest_apk("rayneo"), SELFTEST_APK_NAME, ":selftest:assembleRayneoDebug", True)]
-    if not a.selftest:
+    if not (a.selftest or a.rebuild_selftest):
         if has_hud_app():
             for fl in ("rayneo", "generic"):
                 wants.append((hud_apk(fl), HUD_APK_NAMES[fl], f":app-android:assemble{fl.capitalize()}Debug",
@@ -1169,6 +1183,7 @@ def cmd_dist(argv: list[str]) -> int:
     entries = {}
     for src, name, _, _ in wants:
         dst = a.out / name
+        archive_previous(dst, src)
         shutil.copyfile(src, dst)
         entries[name] = sha256_file(dst)
     if keep_selftest:

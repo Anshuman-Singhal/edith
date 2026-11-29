@@ -99,6 +99,7 @@ def test_bringup_dry_run_validates(tmp_path, tier):
     ids = [s["id"] for s in doc["steps"]]
     assert {"T0", "T1", "T3", "T4", "install", "provision", "pull"} <= set(ids)
     assert ("T2" in ids) == (tier == "all")
+    assert ("T15-host" in ids) == ("T18-host" in ids) == (tier == "all")
     assert any("INSTALL_FAILED_UPDATE_INCOMPATIBLE" in s["detail"] for s in doc["steps"])
     assert doc["ok"] is True
 
@@ -258,3 +259,27 @@ def test_peer_t12_drop_refuse_reconnect_and_t9_meta(tmp_path):
     assert row["set"] == "b6" and row["audio_s"] == pytest.approx(0.1) and row["rtf"] is not None
     assert row["wer"] == 0.0, row
     assert res["groups"]["b6/S1/indoor"]["n"] == 1
+
+
+def test_bringup_dry_run_t18_benchmark_model(tmp_path):
+    out = tmp_path / "b.json"
+    (tmp_path / "bm").write_text("fake")
+    (tmp_path / "m.tflite").write_text("fake")
+    p = subprocess.run(["bash", str(ROOT / "tools/bringup.sh"), "--dry-run", "--tier", "all", "--out", str(out),
+                        "--benchmark-model", str(tmp_path / "bm"), "--model", str(tmp_path / "m.tflite")],
+                       capture_output=True, text=True, cwd=ROOT)
+    assert p.returncode == 0, p.stdout + p.stderr
+    steps = [s for s in json.loads(out.read_text())["steps"] if s["id"] == "T18-host"]
+    assert [s["status"] for s in steps] == ["info", "info"]
+    assert set(steps[1]["data"]) == {"cpu", "gpu", "nnapi", "model"}
+
+
+def test_archive_previous_selftest(tmp_path):
+    dst, src = tmp_path / g.SELFTEST_APK_NAME, tmp_path / "new.apk"
+    src.write_bytes(b"new")
+    assert g.archive_previous(dst, src) is None          # nothing to keep
+    dst.write_bytes(b"old")
+    arch = g.archive_previous(dst, src)
+    assert arch is not None and arch.read_bytes() == b"old" and arch.parent.name == "archive"
+    dst.write_bytes(b"new")
+    assert g.archive_previous(dst, src) is None          # same bytes

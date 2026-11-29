@@ -2,14 +2,14 @@
   "schema": "edith.bringup.host/v1",
   "dry_run": true,
   "tier": "g0",
-  "started_at": "2026-11-27T18:21:37Z",
-  "ended_at": "2026-11-27T18:21:39Z",
+  "started_at": "2026-11-29T19:34:07Z",
+  "ended_at": "2026-11-29T19:34:08Z",
   "adb": "docs/bringup/fake-adb",
   "serial": "FAKE0X3PRO",
   "package": "edith.selftest",
   "apk": {
-    "path": "dist/edith-selftest-rayneo-debug.apk",
-    "sha256": "7a4a1f274123e793fde9f748bb4b41ed158fa28fc8e28242dbef5e35a2213ca5"
+    "path": "glasses/selftest/build/outputs/apk/rayneo/debug/selftest-rayneo-debug.apk",
+    "sha256": "cabbddc1b15ecdb02bb278fea038ab23cde02fa5b2a54d94f9edd8629b00794a"
   },
   "steps": [
     {
@@ -46,7 +46,7 @@
       "id": "install",
       "name": "Install selftest APK",
       "status": "pass",
-      "detail": "installed edith.selftest (sha256 7a4a1f274123\u2026), runtime permissions granted (-g)"
+      "detail": "installed edith.selftest (sha256 cabbddc1b15e\u2026), runtime permissions granted (-g)"
     },
     {
       "id": "T3",
@@ -90,7 +90,7 @@
       "id": "pull",
       "name": "Pull results",
       "status": "pass",
-      "detail": "1 results.json pulled to /tmp/bringup-dry.4jV7SJ/glasses; gfxinfo: Janky frames: 9 (1.00%)",
+      "detail": "1 results.json pulled to /tmp/bringup-dry.q90KD5/glasses; gfxinfo: Janky frames: 9 (1.00%)",
       "data": {
         "gfxinfo_janky": "Janky frames: 9 (1.00%)"
       }
@@ -102,7 +102,7 @@
     "token_set": true
   },
   "pull": {
-    "dest": "/tmp/bringup-dry.4jV7SJ/glasses",
+    "dest": "/tmp/bringup-dry.q90KD5/glasses",
     "ok": true
   },
   "ok": true

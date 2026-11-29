@@ -1,4 +1,4 @@
-// :selftest — standalone bring-up APK (D13a, C74, C104). Flavors: `rayneo` (only when the local
+// :selftest — standalone bring-up APK (D13a + D13b: T5–T18 and the additions; C74, C104). Flavors: `rayneo` (only when the local
 // Mercury repo exists, C44) and `generic` (any Android phone; for dev and CI without the SDK).
 plugins {
     alias(libs.plugins.android.application)
@@ -15,8 +15,8 @@ android {
         applicationId = "edith.selftest"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0-d13a"
+        versionCode = 2
+        versionName = "0.2.0-d13b"
         buildConfigField("String", "GIT_REV", "\"${gitRev()}\"")
     }
     buildFeatures { buildConfig = true }

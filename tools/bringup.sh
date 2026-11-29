@@ -11,7 +11,9 @@
 #                                           am start --es ws ws://IP:7400/v1/ws --es token T
 # Options: --serial S, --apk PATH, --peer ws://ip:7400/v1/selftest, --peer-ip IP, --port N,
 #          --token T, --wifi IP (T2 via that IP), --sample-apk PATH (vendor sample for T3),
-#          --out FILE (record path).
+#          --out FILE (record path), --benchmark-model BIN --model M.tflite (T18 host side,
+#          tier all; SKIPPED with a reason without them).
+# Tier all adds host-side T15 (thermalservice) and T18 (CURRENT_NOW sysfs + benchmark_model).
 # Peer: start `./edith glasses selftest --serve` first; this script reads runs/bringup/peer.json
 # for the port and token. Records go to runs/bringup/<ts>/bringup.json.
 set -uo pipefail
@@ -21,6 +23,7 @@ PKG="edith.selftest"
 ACT="$PKG/.SelfTestActivity"
 REMOTE_RESULTS="/sdcard/Android/data/$PKG/files/results"
 TIER="g0" DRY=0 SERIAL="" APK="" PEER="" PEER_IP="" PORT=7400 TOKEN="" WIFI="" SAMPLE_APK="" OUT=""
+BENCH_BIN="" BENCH_MODEL=""
 MODE="full" HUD=0 LABEL="selftest"
 
 while [[ $# -gt 0 ]]; do
@@ -36,10 +39,12 @@ while [[ $# -gt 0 ]]; do
     --wifi) WIFI="$2"; shift 2 ;;
     --sample-apk) SAMPLE_APK="$2"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
+    --benchmark-model) BENCH_BIN="$2"; shift 2 ;;
+    --model) BENCH_MODEL="$2"; shift 2 ;;
     --pull-only) MODE="pull"; shift ;;
     --install-only) MODE="install"; shift ;;
     --hud) HUD=1; MODE="install"; shift ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "bringup: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -209,6 +214,42 @@ host_t5_t6() {
   step T6-host "natural-mode settings" info "$(echo "$nat" | grep -c . || true) matching settings" "{\"settings\": $(jstr "$nat")}"
 }
 
+# ---- host-side helpers for T15 / T18 (tier all) -------------------------------------------
+host_t15_t18() {
+  sh_ dumpsys thermalservice > "$RUN_DIR/thermalservice.txt" || true
+  local st; st="$(grep -m1 -iE 'Thermal Status|mThermalStatus|Current thermal status' "$RUN_DIR/thermalservice.txt" || true)"
+  step T15-host "thermalservice" info "${st:-no status line} (thermalservice.txt)" "{\"status_line\": $(jstr "$st")}"
+  local ps cur="" unit="" js="{"
+  for ps in battery bms; do
+    cur="$(sh_ cat /sys/class/power_supply/$ps/current_now)"
+    if [[ "$cur" =~ ^-?[0-9]+$ ]]; then js+="\"sysfs_$ps\": $cur,"; break; fi
+  done
+  sh_ dumpsys battery > "$RUN_DIR/battery.txt" || true
+  js+="\"dumpsys_battery\": \"battery.txt\"}"
+  [[ "$cur" =~ ^-?[0-9]+$ ]] && unit=" (sysfs current_now=$cur; the APK infers units, sign and period)"
+  step T18-host "CURRENT_NOW (host)" info "dumpsys battery saved$unit" "$js"
+  if [[ -z "$BENCH_BIN" || -z "$BENCH_MODEL" ]]; then
+    step T18-host "benchmark_model" skip "SKIPPED: no YOLOX-Nano model yet (D14 is P1); rerun with --benchmark-model BIN --model M.tflite"
+    return 0
+  fi
+  if [[ ! -f "$BENCH_BIN" || ! -f "$BENCH_MODEL" ]]; then
+    step T18-host "benchmark_model" fail "not found: $BENCH_BIN / $BENCH_MODEL"; return 0
+  fi
+  adb_ push "$BENCH_BIN" /data/local/tmp/benchmark_model >/dev/null 2>&1
+  adb_ push "$BENCH_MODEL" /data/local/tmp/edith_model.tflite >/dev/null 2>&1
+  sh_ chmod +x /data/local/tmp/benchmark_model >/dev/null
+  local d out avg res="{"
+  for d in cpu gpu nnapi; do
+    local flag=""; [[ $d == gpu ]] && flag="--use_gpu=true"; [[ $d == nnapi ]] && flag="--use_nnapi=true"
+    out="$(sh_ /data/local/tmp/benchmark_model --graph=/data/local/tmp/edith_model.tflite --num_threads=4 --num_runs=50 $flag)"
+    echo "$out" > "$RUN_DIR/t18_benchmark_$d.txt"
+    avg="$(grep -oE 'avg=[0-9.]+' <<<"$out" | tail -1 | cut -d= -f2)"
+    res+="\"$d\": $(jstr "${avg:-}"),"
+  done
+  res+="\"model\": $(jstr "$(basename "$BENCH_MODEL")")}"
+  step T18-host "benchmark_model" info "avg µs per delegate in t18_benchmark_*.txt (QNN: vendor delegate, by hand)" "$res"
+}
+
 # ---- provisioning -------------------------------------------------------------------------
 provision() {
   say "Provision"
@@ -284,6 +325,7 @@ if [[ "$TIER" == "all" || -n "$WIFI" ]]; then t2; fi
 install_apk || { finish; exit 1; }
 t4
 host_t5_t6
+[[ "$TIER" == "all" ]] && host_t15_t18
 provision
 if [[ $DRY -eq 1 ]]; then pull; else
   say "Next: run the tests on the glasses (TAP = next, 2×TAP = back), then: tools/bringup.sh --pull-only"
