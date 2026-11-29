@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from edith_common.clock import ScaledClock
+from edith_common.paths import repo_root
 from edith_common.ports import MAX_BASE, port
 
 __all__ = ["Refusal", "build_parser", "validate", "px4_endpoint_allowed", "Supervisor", "main",
@@ -48,6 +49,7 @@ LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 # Written by the sim's PX4 launcher (D15) for every SITL/SIH instance it starts:
 # {"endpoints": [{"host": "127.0.0.1", "port": 14580, "pid": 1234, "instance": 0}]}
 LAUNCHER_REGISTRY = Path("runs") / "px4_launcher.json"
+YOLOX_MODEL = repo_root() / "models" / "yolox_tiny.onnx"   # --detector yolox (PER-6)
 # Ports this run binds: (name, per-instance, protocol)
 RUN_PORTS = [("ws", False, "tcp"), ("http", False, "tcp"), ("cot_router_tcp", False, "tcp"),
              ("cot_router_udp", False, "udp"), ("mesh_emu_companion", False, "udp"),
@@ -85,7 +87,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--n-assets", type=int, default=None,
                     help="Mock drones without a scenario (default 2; a scenario sets its own)")
     ap.add_argument("--detector", choices=["gt", "yolox", "off"], default="gt",
-                    help="gt: simd ground-truth detector; off: no cameras; yolox: not wired")
+                    help="gt: simd ground-truth detector (default); yolox: the companion runs "
+                         "tiled YOLOX-Tiny on the RTP video (./edith fetch models); off: no "
+                         "cameras")
     ap.add_argument("--speed", type=float, default=None, help="ScaledClock speed (default 1)")
     ap.add_argument("--emulator", choices=["sbs", "mono"], default=None,
                     help="also start the desktop HUD emulator (Gradle; speed 1, not headless)")
@@ -145,10 +149,6 @@ def validate(a: argparse.Namespace, registry: Path = LAUNCHER_REGISTRY) -> argpa
     if a.glasses and not demo:
         raise Refusal("edith up: --glasses is the presentation path: use --demo --glasses "
                       "(docs/walkthroughs/b.md §D)")
-    if a.detector == "yolox":
-        raise Refusal("edith up: --detector yolox is not wired yet (the companion reads only "
-                      "Detection datagrams; nothing runs YOLOX on the RTP frames). Use "
-                      "--detector gt or off")
     if demo and a.glasses:
         # Presentation path: real glasses on the LAN drive the HUD and talk through the
         # VoiceService; typed panel commands reach the companion only over loopback HTTP
@@ -346,6 +346,7 @@ class Supervisor:
                                            "--port-base", str(self.base)]))
         comp = [py, "-m", "edith_companion", "--run-dir", str(self.run_dir), "--token", a.token,
                 *sum((["--asset", f"{aid}={i}"] for aid, i in self.assets().items()), [])]
+        comp += ["--detector", {"off": "offload"}.get(a.detector, a.detector)]
         if a.allow_text_injection:
             comp.append("--allow-text-injection")
         if a.tak != "off":
@@ -393,6 +394,9 @@ class Supervisor:
         if self.args.assets == "px4":
             return ("edith up: --assets px4 is not wired yet (D15: no PX4 relay or companion "
                     "endpoint plumbing); --dry-run shows the plan")
+        if self.args.detector == "yolox" and not YOLOX_MODEL.is_file():
+            return (f"edith up: --detector yolox needs {YOLOX_MODEL} (run ./edith fetch "
+                    "models), or use --detector gt")
         if self.run_dir.exists() and any(self.run_dir.iterdir()):
             return (f"edith up: refusing to reuse run dir {self.run_dir}: it already holds a "
                     "run (two runs would mix in events.jsonl). Pick a new --run-dir or "

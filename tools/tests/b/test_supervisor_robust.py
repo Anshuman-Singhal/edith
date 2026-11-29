@@ -38,7 +38,6 @@ def _arg(argv: list[str], flag: str, n: int = 1) -> list[str]:
     (["--port-base", "50000"], "out of range"),          # RUN-5: 18088 + 50000 > 65535
     (["--port-base", "-1"], "out of range"),
     (["--glasses", "10.0.0.5"], "--demo --glasses"),     # RUN-10: --glasses needs --demo
-    (["--detector", "yolox"], "not wired"),
     (["--headless", "--script"], "demo options"),
 ])
 def test_refused_flags(argv, match):
@@ -308,3 +307,25 @@ def test_every_child_shares_the_clock(tmp_path):
         assert abs(sup.relay.sim_s() - (sup.clock.now_ns() - sup.t0_ns) / 1e9) < 0.05
     finally:
         sup.relay.stop()
+
+
+@pytest.mark.parametrize("det, comp", [("gt", "gt"), ("yolox", "yolox"), ("off", "offload")])
+def test_detector_reaches_the_companion(tmp_path, det, comp):
+    """PER-6: `--detector` goes through to the companion's PerceptionLoop (cfg.detector)."""
+    from edith_companion.__main__ import build_config, parse_args
+
+    sup = Supervisor(v("--headless", "--detector", det, "--run-dir", str(tmp_path)))
+    argv = sup.plan()[-1].argv
+    assert _arg(argv, "--detector") == [comp]
+    assert build_config(parse_args(argv[argv.index("edith_companion") + 1:])).detector == comp
+
+
+def test_yolox_without_the_model_is_refused_up_front(tmp_path, monkeypatch, capsys):
+    from edith_tools.supervisor import YOLOX_MODEL
+
+    monkeypatch.setattr("edith_tools.supervisor.YOLOX_MODEL", tmp_path / "missing.onnx")
+    a = v("--headless", "--detector", "yolox", "--duration", "1", "--run-dir",
+          str(tmp_path / "r"), "--port-base", str(random_base()))
+    assert Supervisor(a).run() == 2
+    assert "./edith fetch models" in capsys.readouterr().err
+    assert YOLOX_MODEL.name == "yolox_tiny.onnx"

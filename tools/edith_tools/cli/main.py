@@ -14,7 +14,7 @@ USAGE = """usage: ./edith <command> [args]
   fetch models|naip|voice|rayneo-sdk [--from zip]|all
   scenario lint scenarios/*.yaml [--beats]
   up [--headless|--demo [--mic|--wav F|--glasses|--script]] [--scenario <yaml>]
-     [--detector gt|off] [--speed N] [--emulator sbs|mono] ...   (./edith up --help)
+     [--detector gt|yolox|off] [--speed N] [--emulator sbs|mono] ...   (./edith up --help)
   test unit|contract|golden|integration|e2e|e2e-px4|android|lint|all [--port-base N]
   bench placement --latency
   glasses build|test|golden|emulator|dist|install --ip <ip>|selftest [--serve]|pull|...

@@ -35,8 +35,10 @@ so `demo_live`'s `COM_DL_LOSS_T: 8` is what flies. If a child (companion, Mock, 
 mid-run, the run stops within a second with `edith up: companion exited (code N); last lines of
 …companion.log` and exits 1. Ctrl-C, SIGTERM and closing the terminal stop every child; on
 Linux children also die if the supervisor is killed. `--emulator sbs|mono` starts the desktop
-HUD emulator (`./edith hud emulator`, Gradle) against the run. Not wired yet, refused with a
-message: `--detector yolox`, a non-dry-run `--assets px4` (D15).
+HUD emulator (`./edith hud emulator`, Gradle) against the run. `--detector yolox` makes the
+companion run tiled YOLOX-Tiny on the RTP video instead of reading simd's ground-truth
+detections (refused up front if `models/yolox_tiny.onnx` is missing: `./edith fetch models`).
+Not wired yet, refused with a message: a non-dry-run `--assets px4` (D15).
 
 ## Presenter guide
 

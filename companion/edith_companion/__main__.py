@@ -168,6 +168,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--profile", help="vehicle profile YAML for COM_DL_LOSS_T/COM_FAIL_ACT_T")
     ap.add_argument("--tak", choices=["off", "mesh-emu", "mesh", "tcp"], default=None)
     ap.add_argument("--hud", choices=["real", "minimal"], default=None)
+    ap.add_argument("--detector", choices=["offload", "gt", "yolox"], default=None,
+                    help="offload/gt: Detection datagrams on 5800+i (default); yolox: tiled "
+                         "YOLOX-Tiny on the decoded RTP frames (needs ./edith fetch models)")
     ap.add_argument("--scenario", help="scenario YAML: origin, gazetteer, AO, operator start")
     ap.add_argument("--no-safety", action="store_true", help="tests only: no SafetyCore")
     ap.add_argument("--log-level", default="INFO")
@@ -183,7 +186,7 @@ def build_config(a: argparse.Namespace) -> CompanionConfig:
                                   chip=f"D{n + 1}"))
     cfg = CompanionConfig.load(a.config, run_dir=a.run_dir, token=a.token,
                                allow_text_injection=a.allow_text_injection or None,
-                               tak=a.tak, hud=a.hud)
+                               tak=a.tak, hud=a.hud, detector=a.detector)
     if assets:
         cfg.assets = assets
     if a.profile:
