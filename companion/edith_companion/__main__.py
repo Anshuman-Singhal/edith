@@ -44,9 +44,8 @@ class Companion:
         self.modules: dict[str, object] = {}
         projector = None
         if cfg.hud == "real":
-            from edith_companion.world.bridge import HudBridge, LinkAlerts
-
             from edith_companion.hud.projector import HudProjector, HudSettings
+            from edith_companion.world.bridge import HudBridge, LinkAlerts
 
             projector = HudBridge(self.bus, projector=HudProjector(
                 HudSettings(cruise_mps=self.cfg.cruise_mps)))
