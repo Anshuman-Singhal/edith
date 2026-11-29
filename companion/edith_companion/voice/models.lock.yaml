@@ -1,0 +1,50 @@
+# Voice model pins (WS-C, D10a; PLAN §3.2, voice §6). `./edith fetch voice` reads `artifacts:`.
+# Everything lands in gitignored models/voice/. Moved here from companion/tests/intent/capture.lock.yaml (D4).
+moonshine:
+  package: moonshine-voice==0.1.6
+  model: small-streaming-en
+  arch: SMALL_STREAMING              # moonshine_voice.ModelArch
+  release: quantized_26_11_02
+  dir: models/voice/moonshine/small-streaming-en
+  license: MIT (Moonshine English models; https://www.moonshine.ai/license)
+kokoro:
+  package: kokoro-onnx==0.6.1        # from the `voice` extra
+  dir: models/voice/kokoro
+  # voices-v1.0.bin holds every Kokoro v1.0 voice; these are the ones the suites use (C109).
+  voices_used: [af_heart, am_michael, bf_emma]
+  babble_voices: [af_bella, am_adam, bm_george, af_sky, bf_isabella, am_puck]
+vosk:
+  package: vosk==0.3.45
+  model_dir: models/voice/vosk/vosk-model-small-en-us-0.15
+  # voice §5 rule 6 (P1): the closed grammar must also return "confirm"
+  grammar: [confirm, cancel, say again, conform, confirmed, inform, concern, come from, firm, "[unk]"]
+artifacts:
+  # --- Moonshine small-streaming-en (files of the download.moonshine.ai manifest group; the
+  # optional decoder_kv_with_attention.ort for word timestamps is not used) ---
+  - {name: moonshine_adapter, license: MIT, url: "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/adapter.ort",
+     sha256: 100d4806a3ba19b739fa9ae5c952e4d5267983090eea4a085e08d3e0bfd6875b, dest: models/voice/moonshine/small-streaming-en/adapter.ort}
+  - {name: moonshine_cross_kv, license: MIT, url: "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/cross_kv.ort",
+     sha256: aa0ed033b7065ef744c36dce00228c708b43f2f2410e8ec782a960105c8595f7, dest: models/voice/moonshine/small-streaming-en/cross_kv.ort}
+  - {name: moonshine_decoder_kv, license: MIT, url: "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/decoder_kv.ort",
+     sha256: e4fae3869851b861177b5e1619c77ec9262365b2747ec322298d11753e88b38d, dest: models/voice/moonshine/small-streaming-en/decoder_kv.ort}
+  - {name: moonshine_encoder, license: MIT, url: "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/encoder.ort",
+     sha256: f61486dc7b017cee99196366dcc977a173f45f2f387b0b7977695d0f0565d234, dest: models/voice/moonshine/small-streaming-en/encoder.ort}
+  - {name: moonshine_frontend_model, license: MIT, url: "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/frontend.model.ort",
+     sha256: 4a8d5ef7e99a5e3011dbf09ffac4176056587f2aec20f885d606b9f55fbed408, dest: models/voice/moonshine/small-streaming-en/frontend.model.ort}
+  - {name: moonshine_frontend_weights, license: MIT, url: "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/frontend.weights.ort",
+     sha256: 5379f3dfebe849c6cbacf84f0aa7441956f9572efe1720d44aa267e7dff93056, dest: models/voice/moonshine/small-streaming-en/frontend.weights.ort}
+  - {name: moonshine_streaming_config, license: MIT, url: "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/streaming_config.json",
+     sha256: 26f02b6afb22d60871a5efd85c3d38e569cc0ddb6c5eb6e93d3260152ae8a47a, dest: models/voice/moonshine/small-streaming-en/streaming_config.json}
+  - {name: moonshine_tokenizer, license: MIT, url: "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/tokenizer.bin",
+     sha256: 6884b35fd6377d4c4d32336a0bc152f36b64d1e45b6503683cdc238250a8472d, dest: models/voice/moonshine/small-streaming-en/tokenizer.bin}
+  # --- Kokoro-82M via kokoro-onnx (test/eval TTS only; fp32: int8 is ~2.5x slower on 2 CPUs) ---
+  - {name: kokoro_model, license: Apache-2.0, ship: false,
+     url: "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx",
+     sha256: 7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5, dest: models/voice/kokoro/kokoro-v1.0.onnx}
+  - {name: kokoro_voices, license: Apache-2.0, ship: false,
+     url: "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
+     sha256: bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d, dest: models/voice/kokoro/voices-v1.0.bin}
+  # --- Vosk closed-grammar verifier (C48 AND-agreement with decoys; P1, prototyped in D10a) ---
+  - {name: vosk_small_en, license: Apache-2.0, unpack: zip,
+     url: "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
+     sha256: 30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498, dest: models/voice/vosk}

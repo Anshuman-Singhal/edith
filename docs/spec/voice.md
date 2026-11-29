@@ -130,3 +130,70 @@ A Confirmation is valid only if **all** of the following hold:
   - **Harness validity (C108).** Every lure press satisfies rules 1–5, so only rule 6 is under test. A positive control of true "confirm" presses runs alongside; the suite is **invalid** if its false-reject rate is >20%, and the rate is always reported.
   - **Setup (C109).** Procedural noise plus Kokoro babble, with no fetch. The two extra Kokoro voices are pinned in `voice/models.lock.yaml` (only af_heart is cached here). The WAV→dispatch integration waits for D3a; the under-load latency run waits for D6 and runs at speed 1.
 - **Definitions (pre-registered).** *Intent success* = a correct proposal with every slot exact, allowing ≤1 say-again. *Confident-wrong* = a wrong proposal reaching the card. SPL is reported as Leq over 30 s in dB(A), measured at the wearer's ear.
+
+## 7. ASR engine, voice service and the D10a suites (as built)
+
+**Pins.** `companion/edith_companion/voice/models.lock.yaml` (read by `./edith fetch voice`): the 8
+files of Moonshine `small-streaming-en` (release `quantized_26_11_02`, `moonshine-voice==0.1.6`;
+the optional word-timestamp decoder is not fetched), Kokoro `kokoro-v1.0.onnx` + `voices-v1.0.bin`
+(all v1.0 voices; the suites use `af_heart, am_michael, bf_emma`, babble uses six others), and the
+P1 Vosk `vosk-model-small-en-us-0.15` with the §5 decoy grammar. Everything lands in `models/voice/`.
+
+**`AsrEngine`** (`voice/asr.py`): `name`, `profile` (`written` for Moonshine), `model_sha`,
+`open_session() → AsrSession{feed(pcm) → partial|None, finish() → AsrResult{lines, conf, finalize_ms}}`.
+Moonshine gives no confidence (`conf: null`). `ScriptedEngine` is the model-free test double;
+`VoskVerifier.verify(pcm)` is the C48 closed-grammar second opinion (`PressView.closed_grammar`).
+
+**`VoiceService`** (`voice/service.py`), one per glasses connection:
+- frames are taken in `seq` order; duplicates/late frames are dropped, gaps ≤10 frames are filled
+  with silence, non-`pcm_s16le`/non-16 kHz/mono frames are rejected; frames that race ahead of
+  `voice.session.start` (≤1 s) join the next session; a session is capped at 30 s of audio;
+- pre-roll frames (`preroll: true`) are ordinary session audio (C46) and are counted;
+- the press ends at `ptt_up`/`bt_ptt_up` or `voice.session.stop` plus a 150 ms tail; a new
+  session start ends the previous press; a glasses drop abandons the press with no final;
+- `voice.partial` ≤2 Hz (ScaledClock); exactly one `voice.final` per press carrying the joined
+  session text; `on_final(SessionResult)` gets every line (`safety_sink` feeds them to
+  `SafetyCore.on_voice_line`, then the D4 `written` parse to `on_intent`);
+- `trigger: text` sessions are ignored (headless `voice.text` stays on the core).
+
+**Replay client** (`python -m edith_companion.voice.replay clip.wav`): `ptt_down{held_ms, ctx}` →
+`voice.session.start` → `audio.up` (the first `held_ms` ≤500 ms as a `preroll` burst, the rest at
+real time unless `--fast`) → `ptt_up` → `voice.session.stop`; reports ptt_up → final. Tested
+against the real D3a gateway and an in-test endpoint. **Live demo:** `python -m
+edith_companion.voice.mic_demo` (Enter = PTT; needs `sounddevice` + PortAudio, else `--wav`).
+
+**Lure suite** (`python -m edith_companion.voice.suites lures [--and-agreement]`, report in
+`runs/voice/lures-*.json`): 46 lures × 3 voices × {clean, 10, 5, 0 dB} + 22 multi-line lures
+(sentence, 1.2 s pause, "confirm") × 3 voices + 9 positive controls ("confirm" at speed 0.9/1.0/
+1.15) × 3 voices × 4 conditions. Noise = pink ⊕ babble of six Kokoro voices (equal power), scaled
+to the active-speech RMS. Each press is judged by `confirm_rule.evaluate` with rules 1–5 satisfied
+by construction (the final 200 ms after `ptt_up`), so only rule 6 is under test.
+- *Homophones.* Run together, "can firm" and "con firm" are rendered by Kokoro with the phonemes of
+  "confirm" (Moonshine: `Confirm.` on all voices). They cannot be rejected by any ASR + exact-match
+  rule and are reported separately; the lure "can firm" is synthesized as "can, firm".
+- *Result:* §7.1.
+
+**Gazetteer check** (`suites gazetteer`): every name/alias of `demo_vignette.yaml` in "drone one go
+to <x>" × 3 voices × {clean, 10 dB}; pass = the point's `@slug` token survives the written
+normalizer. All names pass; aliases `nai one`/`nai two` fail (Moonshine writes `nigh one`, `NI2`,
+`91`, …) and are listed in `companion/tests/voice/gazetteer_known.yaml` pending WS-D aliases.
+
+### 7.1 D10a results (2026-11-29, 2-CPU box shared with other builders, load ≈4)
+
+| Measure | Moonshine + rule 6 | + Vosk AND-agreement (P1 preview) |
+|---|---|---|
+| Lure confirms (618 presses) | **2** — `"confirm, out"`/af_heart/0 dB and `"confirm, over"`/bf_emma/0 dB, both heard as `Confirm.` (tail masked) | **1** (`"confirm, out"`/0 dB; Vosk also hears `confirm`) |
+| Lure confirms at clean / 10 / 5 dB | 0 / 0 / 0 (an earlier run also had `confer`/am_michael/10 dB → `Confirm.`) | 0 / 0 / 0 |
+| Multi-line lures (66) | 0 confirms; 66/66 split into ≥2 lines | 0 |
+| Positive-control FRR (36) | **39 %** → suite **INVALID** (C108); clean 1/9, 10 dB 1/9, 5 dB 4/9, 0 dB 8/9 (mostly `Confirmed.`) | 42 % |
+| Rules 1–5 failures | 0 | 0 |
+
+The D10a bar (0 confirms with a valid harness) is **not met**. Below 10 dB Moonshine small adds
+`-ed`, drops short tails and transcribes babble words, so the exact-word rule both rejects true
+confirms and, at 0 dB, accepts `confirm <masked word>`. Moonshine's streaming cadence depends on
+wall-clock pass time (`Stream.add_audio`), so transcripts under CPU load are not bit-reproducible
+(`confer`@10 dB confirmed in one run only).
+
+ASR latency (`suites latency`, real-time streaming, 24 presses, under load): `finish()` p50 239 ms,
+p95 687 ms; end of speech → final incl. the 150 ms tail p50 389 ms, p95 837 ms (PLAN §3.2 budgets
+≈170 ms for the final). Over the real gateway WS, ptt_up → `voice.final` < 1.5 s (tested).
