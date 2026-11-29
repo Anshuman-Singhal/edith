@@ -392,24 +392,27 @@ class HudRenderer(val text: HudText) {
         val row1 = HudGeo.bannerRow1(a.label, a.bearing_deg, a.range_m, a.ce_m, heading)
         txt(fc, Region.BANNER, text.fitTail(row1, 28f, HudLayout.ROW1_MAX), 28f, bx, 356f, p.fg)
         // +N queue at the right end of row 2 (≤400 px together, C102).
-        var qw = 0f
-        if (a.queue.count > 0) {
-            val tiers = buildList {
-                if (a.queue.caution > 0) add(Tier.CAUTION)
-                if (a.queue.warning > 0) add(Tier.WARNING)
-                if (a.queue.advisory > 0) add(Tier.ADVISORY)
-            }
-            val qs = "+${a.queue.count}"
-            val gw = 18f * tiers.size
-            qw = text.width(qs, 20f) + 4 + gw
-            val qx = bx + HudLayout.ROW2_MAX - qw
-            txt(fc, Region.BANNER, qs, 20f, qx, 380f, p.fg)
-            tiers.forEachIndexed { k, t -> tier(t, Offset(qx + qw - gw + 9 + 18f * k, 373f), p.tier(t), 14f) }
-            qw += 12
-        }
+        val qw = queueMark(fc, a.queue, bx + HudLayout.ROW2_MAX, 380f, p)
         txt(fc, Region.BANNER, text.fitTail(a.row2, 20f, HudLayout.ROW2_MAX - qw), 20f, bx, 380f, p.fg)
         txt(fc, Region.BANNER, text.fitTail(a.row3, 20f, HudLayout.ROW3_MAX), 20f, bx, 404f, p.fg)
         fc.alertRef = a.alert_id
+    }
+
+    /** `+N` and its tier glyphs (20 px), right-aligned at [right]; returns the width taken plus a 12 px gap, or 0. */
+    private fun DrawScope.queueMark(fc: FrameContent, q: Queue?, right: Float, baseline: Float, p: Palette): Float {
+        if (q == null || q.count <= 0) return 0f
+        val tiers = buildList {
+            if (q.caution > 0) add(Tier.CAUTION)
+            if (q.warning > 0) add(Tier.WARNING)
+            if (q.advisory > 0) add(Tier.ADVISORY)
+        }
+        val qs = "+${q.count}"
+        val gw = 18f * tiers.size
+        val qw = text.width(qs, 20f) + 4 + gw
+        val qx = right - qw
+        txt(fc, Region.BANNER, qs, 20f, qx, baseline, p.fg)
+        tiers.forEachIndexed { k, t -> tier(t, Offset(qx + qw - gw + 9 + 18f * k, baseline - 7f), p.tier(t), 14f) }
+        return qw + 12
     }
 
     private fun DrawScope.card(fc: FrameContent, c: ProposalView, since: Long, p: Palette) {
@@ -424,15 +427,19 @@ class HudRenderer(val text: HudText) {
             ProposalState.NOT_SENT_TIMEOUT -> "NOT SENT — timed out" to p.unknown
             ProposalState.CANCELLED -> "CANCELLED" to p.fg
         }
-        txt(fc, Region.BANNER, header, 28f, x, 356f, hcol)
-        if (c.state == ProposalState.AWAIT_CONFIRM || c.state == ProposalState.LOCKOUT) {
+        // Header row: header text, then the +N queue (BACKLOG #8), then the countdown bar while it awaits.
+        var right = 572f
+        if (confirmable(c)) {
             val rem = max(0L, c.expires_in_ms - since)
             val secs = "${ceil(rem / 1000.0).toInt()}s"
             val sw = text.width(secs, 20f)
             val sx = 572f - sw
             txt(fc, Region.BANNER, secs, 20f, sx, 354f, p.fg)
             bar(sx - 128f, 338f, 120f, 18f, rem.toFloat() / HudLayout.CARD_TTL_MS, p.fg)
+            right = sx - 140f
         }
+        val qw = queueMark(fc, c.queue, right, 354f, p)
+        txt(fc, Region.BANNER, text.fitTail(header, 28f, right - qw - x), 28f, x, 356f, hcol)
         txt(fc, Region.BANNER, text.fitTail(c.rows[0], 20f, HudLayout.CARD_ROW_MAX), 20f, x, 380f, p.fg)
         txt(fc, Region.BANNER, text.fitTail(c.rows[1], 20f, HudLayout.CARD_ROW_MAX), 20f, x, 404f, p.fg)
         fc.cardRef = c.proposal_id

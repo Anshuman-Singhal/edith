@@ -195,7 +195,13 @@
       "voice",
       "touch_temple"
     ],
-    "state": "await_confirm"
+    "state": "await_confirm",
+    "queue": {
+      "count": 2,
+      "warning": 0,
+      "caution": 2,
+      "advisory": 0
+    }
   },
   "voice": {
     "state": "await_confirm",

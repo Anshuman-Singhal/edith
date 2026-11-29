@@ -811,6 +811,7 @@ class HudProposal(Model):
     confirm_with: Annotated[list[ConfirmWith], Unique]
     state: Literal["await_confirm", "lockout", "sent", "acked", "no_ack", "not_sent_timeout",
                    "cancelled"]
+    queue: HudAlertQueue | None = None     # alerts behind the card (+N), covered banner included
 
 
 class HudToast(Model):

@@ -78,6 +78,8 @@ val HudJson: Json = Json {
 @Serializable data class ProposalView(
     val proposal_id: String, val rows: List<String>, val expires_in_ms: Long, val lockout_in_ms: Long,
     val confirm_with: List<ConfirmWith>, val state: ProposalState,
+    /** Alerts waiting behind the card (the covered banner included), drawn as `+N` on the card. */
+    val queue: Queue? = null,
 )
 
 @Serializable data class ToastView(val text: String, val tier: Tier, val until_in_ms: Long)

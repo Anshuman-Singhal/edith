@@ -158,7 +158,7 @@ class HudProjector:
         carets = [HudCaret(ref=c.ref, bearing_deg=c.bearing, style=_CARET_STYLE[c.kind])
                   for c in cands if c.kind != "self"]
 
-        proposal = self._proposal(w)
+        proposal = self.card(self._proposal(w), w, av)
         voice_state = w.voice.state
         if proposal is not None and proposal.state in ("await_confirm", "lockout") \
                 and voice_state == "idle":
@@ -346,6 +346,20 @@ class HudProjector:
             rows=[tf.fit(r, tf.CARD_PX, tf.CARD_MAX) for r in p.readback.rows],
             expires_in_ms=max(0, p.expires_ms - now), lockout_in_ms=lockout_in,
             confirm_with=list(p.confirm_with), state=phase)
+
+    def card(self, hp: HudProposal | None, w: WorldView, av: AlertView) -> HudProposal | None:
+        """What the card shows beyond the safety FSM's block (`HudBridge` calls this on
+        `SafetyCore.hud_proposal()` too): `queue`, every alert waiting behind the card, the
+        covered banner alert included (the card covers the banner, hud.md §6), in the tiers the
+        declutter level shows, or None."""
+        if hp is None:
+            return None
+        shown = _VISIBLE_TIERS[self.settings.declutter]
+        q = {t: n if t in shown else 0 for t, n in av.queue.items()}
+        if av.current is not None and av.current.tier in shown:
+            q[av.current.tier] += 1
+        n = sum(q.values())
+        return hp.model_copy(update={"queue": HudAlertQueue(count=n, **q) if n else None})
 
     @staticmethod
     def _toast(w: WorldView, av: AlertView) -> HudToast | None:

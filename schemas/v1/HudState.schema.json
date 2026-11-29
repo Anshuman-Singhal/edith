@@ -471,6 +471,35 @@
             "not_sent_timeout",
             "cancelled"
           ]
+        },
+        "queue": {
+          "type": "object",
+          "required": [
+            "count",
+            "warning",
+            "caution",
+            "advisory"
+          ],
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "warning": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "caution": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "advisory": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": true,
+          "description": "Alerts waiting behind the card (the covered banner alert included); drawn as +N on the card. Omitted when none."
         }
       },
       "additionalProperties": true

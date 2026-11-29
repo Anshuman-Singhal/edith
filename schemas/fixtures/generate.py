@@ -399,9 +399,15 @@ hud_min = {**copy.deepcopy(hud), "seq": 913, "mode": "night", "declutter": "warn
                                 "bbox_norm": [0.62, 0.30, 0.06, 0.04]}],
                      "crop_stream": "video.crop/al-0012"},
            "voice": {"state": "listening", "partial": "drone two"}}
+hud_card_queued = copy.deepcopy(hud_card)   # card open, no banner under it: +N on the card
+hud_card_queued["proposal"].update(state="await_confirm", lockout_in_ms=0,
+                                   queue={"count": 2, "warning": 0, "caution": 1, "advisory": 1})
 for t in ("HudState", "hud.state"):
     V(t, "alert_banner", hud)
     V(t, "confirm_card", hud_card)
+V("HudState", "confirm_card_queued", hud_card_queued)
+X("HudState", "card_queue_no_count", hud_card_queued, "proposal.queue.count required",
+  delete=["proposal.queue.count"])
 X("HudState", "bad_carets_style", hud, "tape.carets[].style not in enum",
   set={"tape.carets.0.style": "drone"})
 X("HudState", "alert_warning_gesture", hud, "alert.gesture_dismiss false on WARNING",
