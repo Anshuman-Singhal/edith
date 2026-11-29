@@ -39,9 +39,9 @@ class T9Client(
     private val peer: PeerConfig?,
     private val http: OkHttpClient = PeerConfig.client(),
     private val localDir: File? = null,
-    private val onSegment: (T9Segment, Int, Int) -> Unit = { _, _, _ -> },
     /** WebSocket `test=` name: t9, or b4 / b6 for the voice additions (same messages). */
     private val test: String = "t9",
+    private val onSegment: (T9Segment, Int, Int) -> Unit = { _, _, _ -> },
 ) {
     /** Opens the peer socket (null without a peer); errors are thrown. */
     fun open(): WsSession? = peer?.let { WsSession(http, it.wsFor(test)).awaitOpen().also { ws -> ws.await("hello", 5000) } }

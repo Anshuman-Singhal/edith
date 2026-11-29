@@ -36,16 +36,17 @@ class BatteryLogger(private val ctx: SelfTestActivity) {
 
 /**
  * T14 battery: TAP 1 = mark HUD-only; TAP 2 = full load (mic capture + inset stream if a peer is
- * provisioned + this animated display; camera at 10 fps comes with D13b); TAP 3 = stop.
+ * provisioned + camera 720p at ~10 fps + this display); TAP 3 = stop.
  * The 10 s logger runs all session; this screen summarises it into results.json.
  */
 class T14Battery(ctx: SelfTestActivity) : Screen(ctx, "T14", "Battery") {
     @Volatile private var loadOn = false
+    private var camera: edith.selftest.CameraRig? = null
     private var startLevel: Int? = null
     private var t0 = 0L
 
     override fun intro() = listOf("Logs battery every 10 s (level, CURRENT_NOW, temperature, thermal).",
-        "TAP 1: HUD-only.  TAP 2: full load (mic + inset).  TAP 3: stop.",
+        "TAP 1: HUD-only.  TAP 2: full load (mic + inset + camera 10 fps).  TAP 3: stop.",
         "Targets: full load ≥30 min and HUD-only ≥60 min from 100→20%. Also try while charging.")
 
     override fun status(): List<String> {
@@ -76,6 +77,9 @@ class T14Battery(ctx: SelfTestActivity) : Screen(ctx, "T14", "Battery") {
                 try { while (loadOn) s.read(buf, 0, buf.size) } finally { s.close() }
             } catch (t: Throwable) { result?.error("mic_load", t) }
         }
+        camera = edith.selftest.CameraRig(ctx, android.util.Size(1280, 720), targetFps = 10).also { c ->
+            runCatching { c.start() }.onFailure { result?.error("camera_load", it) }
+        }
         (ctx.screens.firstOrNull { it is T13Inset } as? T13Inset)?.let { t13 -> background("inset_load") { t13.loadStream { !loadOn } } }
         ctx.view.postDelayed(object : Runnable { override fun run() { if (phase == Phase.RUNNING) { summarise(); ctx.view.postDelayed(this, 10_000) } } }, 10_000)
     }
@@ -90,9 +94,12 @@ class T14Battery(ctx: SelfTestActivity) : Screen(ctx, "T14", "Battery") {
         r.metrics["current_now_min_max_ua"] = all.mapNotNull { it.currentNowUa }.let { if (it.isEmpty()) null else listOf(it.min(), it.max()) }
         r.metrics["thermal_seen"] = all.mapNotNull { it.thermalStatus }.toSortedSet().toList()
         r.metrics["log"] = "battery.jsonl"
-        r.metrics["camera_load"] = "not in D13a (T10/D13b)"
+        r.metrics["camera_load"] = camera?.info() ?: "off (HUD-only)"
         save()
     }
 
-    override fun stop() { loadOn = false; ctx.battery.mode = "idle" }
+    override fun stop() {
+        loadOn = false; ctx.battery.mode = "idle"
+        camera?.let { c -> result?.metrics?.set("camera_load", c.info()); c.stop() }; camera = null
+    }
 }

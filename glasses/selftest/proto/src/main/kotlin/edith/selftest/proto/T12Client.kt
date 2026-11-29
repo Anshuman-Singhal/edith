@@ -66,7 +66,7 @@ class T12Client(
             val tDrop = nowMs()
             ws?.send(J.obj("type" to "t12.drop", "down_s" to downS, "soak_s" to soakS, "pings" to pings))
             val dead = nowMs() + 3000
-            while (ws != null && !ws.closed && nowMs() < dead) Thread.sleep(20)
+            while (ws?.closed == false && nowMs() < dead) Thread.sleep(20)
             runCatching { ws?.close() }; connected = false
             val again = retryConnect(((downS + 30) * 1000).toLong(), errors)
             ws = again

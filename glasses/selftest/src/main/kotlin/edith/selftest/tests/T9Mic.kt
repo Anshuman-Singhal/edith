@@ -2,6 +2,7 @@ package edith.selftest.tests
 
 import edith.selftest.Screen
 import edith.selftest.SelfTestActivity
+import edith.selftest.proto.B6Prompts
 import edith.selftest.proto.Status
 import edith.selftest.proto.T9Client
 import edith.selftest.proto.T9Plan
@@ -31,7 +32,10 @@ class T9Mic(ctx: SelfTestActivity) : Screen(ctx, "T9", "Mic") {
     override fun start() {
         val r = newResult()
         val perSource = ctx.intExtra("t9_source_s", 10).toDouble()
-        val plan = T9Plan.default(ctx.platform.mic.sources(), perSource, ctx.intExtra("t9_cmd_s", 60).toDouble())
+        val card = runCatching { B6Prompts.card(B6Prompts.parse(ctx.assets.open("b6_commands.json").bufferedReader().readText())) }.getOrNull()
+        val plan = T9Plan.default(ctx.platform.mic.sources(), perSource, ctx.intExtra("t9_cmd_s", 60).toDouble(), card)
+        r.metrics["command_card"] = if (card != null) "CHECKLIST.md T9 command card (first 20 B6 prompts)" else "missing"
+        r.metrics["score_with"] = "./edith glasses score-voice runs/bringup/<ts> (quiet WER ≤10% on the commands segment)"
         r.metrics["plan"] = plan.map { mapOf("segment" to it.name, "source" to it.source, "seconds" to it.seconds) }
         r.metrics["vendor_voice_modes"] = "UNVERIFIED: none known for RayNeo X3 Pro; stock sources only"
         save()
