@@ -173,7 +173,7 @@ def validate(a: argparse.Namespace, registry: Path = LAUNCHER_REGISTRY) -> argpa
         if a.speed is None:
             a.speed = 1.0
     if a.token is None:
-        a.token = secrets.token_urlsafe(12)       # L30: never a fixed default token
+        a.token = secrets.token_hex(12)    # L30: never a fixed default (hex: never "-...")
     if a.assets == "px4":
         if a.speed not in (None, 1.0):
             print(f"edith up: --assets px4 forces --speed 1 (was {a.speed})", file=sys.stderr)

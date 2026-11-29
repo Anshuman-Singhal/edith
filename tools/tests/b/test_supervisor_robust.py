@@ -276,3 +276,8 @@ def test_companion_crash_mid_scenario_fails_fast(tmp_path):
     s = json.loads((tmp_path / "summary.json").read_text())
     assert s["ok"] is False and "companion" in s["error"]
     assert all(c is not None for c in s["exit_codes"].values())
+
+
+def test_generated_tokens_are_argv_safe():
+    """A generated token never starts with '-' (argparse would read it as a flag)."""
+    assert all(not v("--headless").token.startswith("-") for _ in range(300))
