@@ -172,6 +172,11 @@ class SafetyWiring:
             self.c.world.changed()
         elif kind == "feedback":
             self.c.bus.publish(f"feedback.{payload.verb}", payload)
+            engine = self.c.modules.get("alerts")
+            if engine is not None and payload.verb in ("watch", "mark", "dismiss"):
+                with contextlib.suppress(Exception):  # banner/suppression follow the response
+                    engine.respond(payload.verb, self.c.clock.now_ms(), payload.method)
+                self.c.world.changed()
         elif kind == "voice.outcome" and isinstance(payload, dict):
             self.c.world.voice = {"state": "idle", "last_heard": payload.get("outcome")}
             self.c.world.changed()

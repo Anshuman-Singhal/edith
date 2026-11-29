@@ -17,12 +17,20 @@ curl -s localhost:7401/healthz                          # while it runs
 jq -c 'select(.kind|test("safety.proposal.transition|safety.safety_stop|asset.mode|asset.link"))' runs/<ts>/events.jsonl
 ```
 
-D6 status: scout → AUTO.MISSION, overwatch → POSCTL.ORBIT, orb2 → expired (0 MOTION),
-jam → D2 `lost` at ~20 s and AUTO.RTL after the 5 s hold, "attack" → REJECTED, triple-tap →
-ALL HOLD. Not yet: perception alerts (needs D7 simd FrameMeta/FrameTruth for gt_detector), TAK
-router-flush and teammate expects (teammate sim not started), and the expect evaluator.
+D6 status (2026-12-01): the vignette runs end to end in ~100 s wall, peak CPU ~98 % of 2
+cores, **15/19 expects pass**. The 4 failures are all the deer-1 chain: gt_detector never detects
+the deer (≈5.7 px tall at detector input vs `min_px_h` 8), so no alert, no `dism` event (see
+docs/requests/b.md). `./edith test e2e` runs it (fails until that is fixed).
 
-Module map: `gateway` (WS :7400 `/v1/ws`, HTTP :7401), `bus` (pub/sub), `eventlog`
-(`runs/<ts>/events.jsonl`), `world` (model + `MinimalHudProjector`), `config`, `assets`
-(`AssetAdapter`, `outbound.py` gate, `link.py` monitor), `tools/edith_tools/fake_glasses.py`
-(`FakeGlasses`), `tools/edith_tools/supervisor/` (`edith up`).
+## Live demo (presentation)
+
+```bash
+./edith up --demo                      # type: "drone one scout nai one", "confirm",
+                                       # "drone two overwatch my position radius one five zero",
+                                       # "/jam drone2 25", "/tap triple", "abort abort", "/quit"
+./edith up --demo --script             # plays the vignette at speed 1 with narration (6 min)
+./edith up --demo --script --speed 4   # same, 90 s
+```
+The panel prints the read-back card, proposal transitions, voice outcomes, alerts, toasts,
+safety stops, link/mode changes and a status line per drone. Utterances are spoken style
+(what the ASR would output): numbers as words ("radius one five zero").

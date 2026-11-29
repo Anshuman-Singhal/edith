@@ -37,3 +37,12 @@
   for I4. The world projector seam is `World.hud_proposal` / `World.hud_alert` (projected dicts)
   until WS-H's projector replaces `MinimalHudProjector`.
 - blocking: D6 wiring.
+
+## 2026-12-01 · WS-B → WS-D/WS-E · deer-1 is never detectable in demo_vignette
+- what: gt_detector never emits a detection for `deer-1`: its FrameTruth bbox is ≈0.013 of the
+  frame height (≈9.5 px at 720 p → ≈5.7 px at detector input) against `min_px_h: 8`, so the
+  planted false positive never becomes a track, and the D6 expects 5–8 (deer alert, dismiss,
+  no re-alert, CoT retraction) cannot pass (the `dism` event never fires). VIKING 1-2 and veh-7
+  are detected fine. Fix in the scenario/sprite (deer height) or `min_px_h`, or move deer-1
+  closer to leg 2.
+- blocking: D6 "every expect passes".
