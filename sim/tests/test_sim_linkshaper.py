@@ -1,4 +1,6 @@
 import json
+import os
+import random
 import socket
 import time
 
@@ -67,9 +69,16 @@ def test_delay_and_bandwidth_windows():
     assert sh.active("video:drone1", 5) and not sh.active("video:drone2", 5)
 
 
+@pytest.fixture
+def base(monkeypatch):
+    """A random port base per test (parallel runs must not collide)."""
+    b = random.randrange(2000, 40000, 50) + (os.getpid() % 50)
+    monkeypatch.setenv("EDITH_PORT_BASE", str(b))
+    return b
+
+
 @pytest.mark.integration
-def test_udp_mock_through_linkshaper(tmp_path, monkeypatch):
-    monkeypatch.setenv("EDITH_PORT_BASE", "3000")
+def test_udp_mock_through_linkshaper(tmp_path, base):
     clock = ScaledClock(time.time_ns(), 20.0)
     sh = Shaper(wire_log=WireLog(tmp_path / "w.jsonl"))
     relay = Relay(sh, clock, {"drone1": 0}, tak=False)
@@ -97,7 +106,7 @@ def test_udp_mock_through_linkshaper(tmp_path, monkeypatch):
                     hb.append(m)
         assert acks and acks[0].result == 0 and v.armed
         assert all(h.autopilot == 12 and h.type == 2 for h in hb)
-        sh.add(Window("mavlink:drone1", um.sim_s(), um.sim_s() + 1000))  # partition
+        sh.add(Window("mavlink:drone1", relay.sim_s(), relay.sim_s() + 1000))  # relay time
         time.sleep(0.2)
         comp.settimeout(0.3)
         n = 0

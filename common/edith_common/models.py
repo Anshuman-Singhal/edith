@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -46,6 +47,17 @@ Chip = Annotated[str, Field(pattern=r"^D[1-9]$")]
 Mgrs = Annotated[str, Field(pattern=r"^[0-9]{1,2}[C-HJ-NP-X][A-HJ-NP-Z]{2}([0-9]{2}){0,5}$")]
 AlertLabel = Annotated[str, Field(
     pattern=r"^(PERSON|VEHICLE|GEOFENCE|TEAMMATE|TAK LINK|D[1-9] (LINK|BATT|TASK)|[1-9][0-9]? NEW)$")]
+
+
+
+def _unique_items(v: list) -> list:
+    if len(set(v)) != len(v):
+        raise ValueError("items must be unique (schema uniqueItems)")
+    return v
+
+
+# a list the schema marks `uniqueItems: true`
+Unique = AfterValidator(_unique_items)
 
 Cls = Literal["person", "vehicle", "other"]
 Tier = Literal["advisory", "caution", "warning"]
@@ -110,7 +122,7 @@ class Att(Model):
 
 # ---------------------------------------------------------------- §2 envelope + binary header
 class Envelope(Model):
-    v: Literal[1] = 1
+    v: Literal[1]
     type: Annotated[str, Field(pattern=r"^[a-z]+(\.[a-z_]+)+$")]
     id: Annotated[str, Field(
         pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")]
@@ -488,18 +500,11 @@ class Alert(Model):
     range_m: NonNeg | None
     ce_m: CeM | None = None
     row2: str
-    actions: list[AlertAction]
+    actions: Annotated[list[AlertAction], Unique]
     gesture_dismiss: bool
     signals: AlertSignals
     created_ms: TsMs
     expires_ms: TsMs
-
-    @field_validator("actions")
-    @classmethod
-    def _unique(cls, v):
-        if len(set(v)) != len(v):
-            raise ValueError("actions must be unique")
-        return v
 
     @model_validator(mode="after")
     def _tier_rule(self):
@@ -606,7 +611,7 @@ class CommandProposal(Model):
     resolved_target: ResolvedTarget
     readback: Readback
     checks: list[Check]
-    confirm_with: Annotated[list[ConfirmWith], Field(min_length=1)]
+    confirm_with: Annotated[list[ConfirmWith], Field(min_length=1), Unique]
     nonce: Str1
     created_ms: TsMs
     lockout_until_ms: TsMs
@@ -614,13 +619,6 @@ class CommandProposal(Model):
     card_shown_ms: TsMs | None = None
     state: Literal["proposed", "await_confirm", "confirmed", "dispatched", "cancelled",
                    "expired", "superseded", "invalidated"]
-
-    @field_validator("confirm_with")
-    @classmethod
-    def _unique(cls, v):
-        if len(set(v)) != len(v):
-            raise ValueError("confirm_with must be unique")
-        return v
 
 
 class Press(Model):
@@ -809,7 +807,7 @@ class HudProposal(Model):
     rows: Annotated[list[str], Field(min_length=2, max_length=2)]
     expires_in_ms: int
     lockout_in_ms: int
-    confirm_with: list[ConfirmWith]
+    confirm_with: Annotated[list[ConfirmWith], Unique]
     state: Literal["await_confirm", "lockout", "sent", "acked", "no_ack", "not_sent_timeout",
                    "cancelled"]
 

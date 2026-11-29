@@ -3,12 +3,15 @@
     now_ns = T0 + (wall_ns − T0) × speed
 
 so timestamps stay epoch-like. The supervisor exports EDITH_T0_NS and EDITH_SPEED; every
-process builds its clock with `ScaledClock.from_env()`, so all processes agree.
+process builds its clock with `ScaledClock.from_env()`, so all processes agree. A scaled clock
+without EDITH_T0_NS (a process started by hand with only EDITH_SPEED) falls back to this
+process's import time, which no other process shares: `from_env` logs a warning then.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import time
 
@@ -16,6 +19,8 @@ __all__ = ["ScaledClock", "ENV_T0", "ENV_SPEED"]
 
 ENV_T0 = "EDITH_T0_NS"
 ENV_SPEED = "EDITH_SPEED"
+
+log = logging.getLogger("edith.clock")
 
 # Default T0 when EDITH_T0_NS is unset: wall time at import, rounded down to the second.
 _IMPORT_T0_NS = (time.time_ns() // 1_000_000_000) * 1_000_000_000
@@ -36,8 +41,12 @@ class ScaledClock:
     def from_env(cls, environ: dict | None = None) -> ScaledClock:
         env = os.environ if environ is None else environ
         t0 = env.get(ENV_T0)
-        speed = env.get(ENV_SPEED)
-        return cls(int(t0) if t0 else _IMPORT_T0_NS, float(speed) if speed else 1.0)
+        speed = float(env.get(ENV_SPEED) or 1.0)
+        if not t0 and speed != 1.0:
+            log.warning("%s=%g without %s: T0 is this process's import time, so its clock "
+                        "disagrees with every other process; export both (or use the "
+                        "supervisor)", ENV_SPEED, speed, ENV_T0)
+        return cls(int(t0) if t0 else _IMPORT_T0_NS, speed)
 
     @staticmethod
     def env(t0_ns: int, speed: float) -> dict[str, str]:

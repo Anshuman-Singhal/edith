@@ -247,6 +247,7 @@ X("Alert", "ref_two_keys", al, "ref holds exactly one of track_id|asset_id|uid",
   set={"ref": {"track_id": "t-0031", "asset_id": "drone1"}})
 X("Alert", "bad_action", al, "actions not in enum", set={"actions": ["watch", "engage"]})
 X("Alert", "missing_bearing", al, "bearing_deg required (nullable)", delete=["bearing_deg"])
+X("Alert", "dup_action", al, "actions are unique", set={"actions": ["watch", "watch"]})
 
 ci = V("CommandIntent", "scout_nai1", {
     "intent_id": "in-0007", "session_id": "vs-0042",
@@ -293,6 +294,8 @@ cp = V("CommandProposal", "scout_await", {
     "card_shown_ms": T + 500, "state": "await_confirm"})
 X("CommandProposal", "weapon_verb", cp, "steps[].verb is the structural allowlist", set={"steps.1.verb": "release"})
 X("CommandProposal", "no_steps", cp, "steps needs >= 1 entry", set={"steps": []})
+X("CommandProposal", "dup_confirm_with", cp, "confirm_with is unique",
+  set={"confirm_with": ["voice", "voice"]})
 X("CommandProposal", "bad_mgrs", cp, "resolved_target.mgrs must be MGRS without spaces",
   set={"resolved_target.mgrs": "16T CK 61002 37049"})
 X("CommandProposal", "bad_state", cp, "state not in enum (ends at dispatched, C64)", set={"state": "completed"})
@@ -404,6 +407,8 @@ X("HudState", "bad_proposal_state", hud_card, "proposal.state not in enum",
   set={"proposal.state": "dispatched"})
 X("HudState", "missing_voice", hud, "voice required", delete=["voice"])
 X("HudState", "rows_one", hud_card, "proposal.rows has exactly 2", set={"proposal.rows": ["x"]})
+X("HudState", "dup_confirm_with", hud_card, "proposal.confirm_with is unique",
+  set={"proposal.confirm_with": ["voice", "voice"]})
 V("HudState", "night_warn_inset", hud_min)
 X("hud.state", "bad_declutter", hud, "declutter not in enum", set={"declutter": "none"})
 
@@ -430,6 +435,7 @@ X("envelope", "id_not_uuid4", e0, "id must be a uuid4", set={"id": "msg-101"})
 X("envelope", "negative_seq", e0, "seq must be >= 0", set={"seq": -1})
 X("envelope", "body_array", e0, "body must be an object", set={"body": [1, 2]})
 X("envelope", "missing_src", e0, "src required", delete=["src"])
+X("envelope", "missing_v", e0, "v required", delete=["v"])
 
 bh = V("binary_header", "audio_preroll", {"stream": "audio.up", "seq": 5501, "ts_ms": T + 10,
                                           "codec": "pcm_s16le", "sr": 16000, "ch": 1,
