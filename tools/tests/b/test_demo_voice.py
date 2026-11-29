@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import random
 import time
 import urllib.error
 import urllib.request
 
 import numpy as np
 import pytest
-from edith_common.ports import port
+from edith_common.ports import port, random_base
 from edith_tools.supervisor import Refusal, Supervisor, build_parser, validate
 from edith_tools.supervisor.demo import AudioPresser, PanelGlasses, glasses_banner, lan_ip
 
@@ -133,7 +132,7 @@ def test_demo_glasses_hud_card_and_panel(tmp_path, monkeypatch):
     from edith_companion.voice.replay import ReplayClient
 
     monkeypatch.setenv("EDITH_ASR", "off")
-    base = random.randrange(70, 600) * 100
+    base = random_base()
     a = v("--demo", "--glasses", "--n-assets", "2", "--tak", "off", "--detector", "off",
           "--run-dir", str(tmp_path), "--port-base", str(base))
     sup = Supervisor(a)
@@ -203,7 +202,7 @@ def test_headless_demo_wav_press_reaches_moonshine(tmp_path, monkeypatch):
     wav = tmp_path / "confirm.wav"
     synth.write_wav(wav, synth.pad(synth.Tts().say("confirm", "af_heart")))
     monkeypatch.setenv("EDITH_ASR", "preload")
-    base = random.randrange(70, 600) * 100
+    base = random_base()
     a = v("--headless", "--n-assets", "1", "--tak", "off", "--run-dir", str(tmp_path / "run"),
           "--port-base", str(base))
     sup = Supervisor(a, root=models.repo_root())

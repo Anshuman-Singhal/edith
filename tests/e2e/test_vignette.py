@@ -5,20 +5,20 @@ from __future__ import annotations
 
 import json
 import os
-import random
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 import pytest
+from edith_common.ports import random_base
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.e2e
 def test_demo_vignette_headless(tmp_path):
-    env = dict(os.environ, EDITH_PORT_BASE=str(random.randrange(40, 600) * 100))
+    env = dict(os.environ, EDITH_PORT_BASE=str(random_base()))
     t0 = time.monotonic()
     rc = subprocess.run(
         [sys.executable, "-m", "edith_tools.cli", "up", "--headless", "--scenario",

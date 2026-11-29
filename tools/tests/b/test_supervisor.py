@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import os
-import random
 
 import pytest
+from edith_common.ports import random_base
 from edith_tools.supervisor import Refusal, build_parser, main, validate
 
 
@@ -67,7 +67,7 @@ def test_up_skeleton_runs_healthy(tmp_path):
     from edith_tools.supervisor import Supervisor
 
     a = v("--headless", "--speed", "4", "--n-assets", "1", "--tak", "off", "--duration", "8",
-          "--run-dir", str(tmp_path), "--port-base", str(random.randrange(40, 600) * 100))
+          "--run-dir", str(tmp_path), "--port-base", str(random_base()))
     sup = Supervisor(a)
     assert sup.run() == 0, (tmp_path / "logs" / "companion.log").read_text()
     s = json.loads((tmp_path / "summary.json").read_text())
