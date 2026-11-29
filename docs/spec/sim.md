@@ -107,6 +107,30 @@ companion :16968 ⇄ linkshaper tak :16969 ⇄ fake CoT router :18088 (UDP fan-o
   - It writes `runs/<ts>/gt_dets_<i>.jsonl {det_id, entity_id|null}` for the alert-to-entity join (§5.1).
   - The companion never imports `edith_sim`. A lint test enforces this.
 
+### 4.1 simd as built (D7)
+
+- **Code:** `sim/edith_sim/simd/` — `geometry` (camera convention above), `basemap` (procedural
+  section-grid farmland, seeded; NAIP mosaic when `data/naip/site.json` matches the origin),
+  `naip` (`./edith fetch naip` pins two 2025 USDA NAIP 0.6 m quarter-quads for the Piatt County
+  site in `sim/data.lock.yaml`; `./edith sim naip-prepare` or first use resamples them to the ENU
+  grid), `sprites` (six procedural CC0 sprites: person, soldier for teammates, sedan, pickup,
+  deer, cow), `render` (analytic FrameTruth + renderer), `camera` (CameraFeed), `rtp` (libx264
+  ultrafast/zerolatency, no B-frames, `repeat-headers`, keyint 1 s; SEI + RFC 6184 single NAL /
+  FU-A), `tap` (true pose from 14640+i), `replay` (skeleton), `__main__` (`./edith sim simd
+  --scenario S --run-dir runs/<ts> [--video on|off|auto] [--headless] [--detector gt|real]`).
+- **Frames:** virtual frame k is at sim time k/fps; FrameMeta + FrameTruth for every k; video
+  frames every `stride = ceil(fps·speed/15)`-th k. RTP ts = ts0 + k·90000/fps, so decimated
+  frames keep the pts-anchor arithmetic. Time-triggered `jam` events on `video:<asset>` drop the
+  RTP packets (sidecars keep flowing); runner-triggered jams call `CameraFeed.jam(t, dur)`.
+- **Nav noise:** `sim/profiles/nav_noise.yaml` (kept out of `quad_sim.yaml`, whose values Mock
+  reads as PX4 floats). Errors are white per frame; one altitude draw feeds `alt_msl_m`,
+  `alt_agl_m` and `rel_alt_m`; the gimbal horizon gets its own σ_rp draw; the pose is sampled at
+  `t − U(0, 50 ms)` while `t_capture_ms` stays the frame time.
+- **Truth:** objects are scenario entities plus teammates (`entity_id` = uid or callsign,
+  `cls: person`, soldier sprite); the operator is not drawn. GT boxes are the projected 3D box
+  (vehicles) or billboard quad (people, animals), clipped; `visible_frac` = in-frame fraction
+  (no occlusion model).
+
 ## 5. Scenario YAML v2
 
 | Key | Meaning |

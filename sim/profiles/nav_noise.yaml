@@ -1,0 +1,8 @@
+# Navigation-noise profile for simd FrameMeta sidecars (sim spec §4, C57, C96).
+# pose_est = true pose + these errors. sigma_alt also applies to rel_alt_m; in stabilized mode
+# sigma_rp also applies to the reported gimbal horizon reference (gimbal.pitch_deg).
+# skew: pose_est is sampled at t_frame - U(0, skew_ms_max) (pose/timestamp skew).
+sigma_rp_deg: 1.0
+sigma_yaw_deg: 3.0
+sigma_alt_m: 1.5
+skew_ms_max: 50
