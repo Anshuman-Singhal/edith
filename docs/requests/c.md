@@ -84,3 +84,19 @@
   `companion/tests/voice/gazetteer_known.yaml`; the test fails if a listed alias starts passing,
   so unlist them with the scenario change.
 - blocking: no.
+
+## 2026-11-29 · WS-C (D10a) → lead / council · D10a lure bar (decision needed)
+- what: the audio lure suite does not meet its bar. Moonshine + `confirm_rule`: 2/618 lure
+  confirms, both at 0 dB (`"confirm, over"`, `"confirm, out"` heard as `Confirm.`), and the
+  positive-control FRR is 39 % (clean 11 %, 10 dB 11 %, 5 dB 44 %, 0 dB 89 %), so by C108 the
+  suite is INVALID. The P1 Vosk AND-agreement (prototyped: `suites lures --and-agreement`) leaves 1
+  confirm and FRR 42 %. Details: voice §7.1, `runs/voice/lures-*.json`.
+- options: (a) keep the bar and treat 5/0 dB as out of Moonshine-small's envelope (bar on clean +
+  10 dB: 0 confirms / 342 lure presses, FRR 11 %); (b) bring the sherpa-onnx zipformer + hotwords
+  bake-off (D10b) forward; (c) add `confer` and `confirm over|out` to the Vosk decoy list (C48)
+  and require AND-agreement; (d) a noise gate: refuse voice confirm when the press SNR estimate is
+  <5 dB and ask for touch confirm. "Confirm, over/out" carry confirm intent, so these two are a
+  strictness miss, not a wrong-intent motion; `confer`@10 dB (seen once) is the real hazard class.
+- meanwhile: `test_voice_lures.py::test_audio_lure_suite` is `xfail(strict=True)` with this
+  reason, so it turns red the day the bar is met.
+- blocking: D10a sign-off.
