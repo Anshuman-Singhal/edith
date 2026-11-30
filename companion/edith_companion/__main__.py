@@ -83,8 +83,9 @@ class Companion:
     def _make_tak(self):
         from edith_companion.tak.service import TakConfig, TakService
 
-        tak = TakService(TakConfig(companion_id=self.cfg.companion_id, transport=self.cfg.tak),
-                         self.clock)
+        tak = TakService(TakConfig(companion_id=self.cfg.companion_id, transport=self.cfg.tak,
+                                   outbox_path=str(self.run_dir / "tak_outbox.sqlite")),
+                         self.clock)                  # the outbox follows --run-dir (R2-10)
 
         def on_link(state: str, t_ms: int) -> None:
             self.world.set(tak=state)
