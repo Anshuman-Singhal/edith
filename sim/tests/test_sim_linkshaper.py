@@ -1,12 +1,10 @@
 import json
-import os
-import random
 import socket
 import time
 
 import pytest
 from edith_common.clock import ScaledClock
-from edith_common.ports import port
+from edith_common.ports import port, random_base
 from edith_common.px4 import encode as E
 from edith_sim.linkshaper import Shaper, Window, WireLog, jam_windows
 from edith_sim.linkshaper.relay import Relay
@@ -72,7 +70,7 @@ def test_delay_and_bandwidth_windows():
 @pytest.fixture
 def base(monkeypatch):
     """A random port base per test (parallel runs must not collide)."""
-    b = random.randrange(2000, 40000, 50) + (os.getpid() % 50)
+    b = random_base()
     monkeypatch.setenv("EDITH_PORT_BASE", str(b))
     return b
 

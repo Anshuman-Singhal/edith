@@ -95,12 +95,9 @@ def test_ports_ranges_do_not_overlap():
 
 
 def test_random_base_fits_and_port_bound_check():
-    import random
-
-    rng = random.Random(0)
-    for _ in range(1000):
-        b = ports.random_base(rng)
-        assert 1000 <= b and b % 100 == 0
+    assert len(ports.TEST_BASES) >= 40
+    for b in ports.TEST_BASES:
+        assert 1000 <= b
         for name in ports.PORTS:
             n = ports.MAX_INSTANCES if name in ports.PER_INSTANCE else 1
             assert all(ports.port(name, i, b) < 32768 for i in range(n))
@@ -109,6 +106,40 @@ def test_random_base_fits_and_port_bound_check():
         ports.port("cot_router_udp", base=50000)
     with pytest.raises(ValueError):
         ports.port("ws", base=-1)
+
+
+def test_test_bases_never_share_a_port():
+    """No two test bases (nor base 0, a developer's own `edith up`) have a port in common."""
+    fps = [ports.footprint(b) for b in (0, *ports.TEST_BASES)]
+    seen: set[int] = set()
+    for fp in fps:
+        assert not fp & seen
+        seen |= fp
+
+
+def test_bases_picked_concurrently_never_overlap():
+    """Eight processes pick a base at the same moment: all distinct (so disjoint port sets);
+    each holds its base until it exits, then the base is free again."""
+    import fcntl
+    import subprocess
+    import sys
+
+    code = ("import sys; from edith_common.ports import random_base; print(random_base(), "
+            "flush=True); sys.stdin.read()")
+    procs = [subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) for _ in range(8)]
+    try:
+        got = [int(p.stdout.readline()) for p in procs]
+        got.append(ports.random_base())                     # this process too, meanwhile
+    finally:
+        for p in procs:
+            p.communicate("", timeout=30)
+    assert len(set(got)) == 9, got
+    fps = [ports.footprint(b) for b in got]
+    assert sum(map(len, fps)) == len(frozenset().union(*fps))
+    for b in got[:-1]:                                      # released at exit
+        with open(ports.lock_dir() / f"{b}.lock", "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def test_optional_none_omitted_required_null_kept():

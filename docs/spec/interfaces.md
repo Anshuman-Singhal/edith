@@ -137,7 +137,7 @@ Glasses compose banner row 1 as `label · <clock from bearing_deg − live headi
 | 239.2.3.1:6969 | UDP mcast | — | companion, ATAK | Field mesh (L7) |
 | 8087 / 8089 / 8080 | TCP | OTS (optional) | companion | Plain / TLS (Phase 1) / web UI |
 
-All test fixtures take `--port-base N` (default 0) added to every port so parallel runs don't collide (C77). mDNS `_edith._tcp` is P1 (C76).
+All test fixtures take `--port-base N` (default 0) added to every port so parallel runs don't collide (C77). Tests get a base from `ports.random_base()`: one of `TEST_BASES` (multiples of 87 from 1044 to 8700, chosen so no two bases, nor base 0, share a port, and every port stays below the ephemeral range), reserved for the calling process by an exclusive `flock` on `$TMPDIR/edith-ports-<uid>/<base>.lock` and released when it exits. The supervisor's port preflight still refuses a run whose ports are taken. mDNS `_edith._tcp` is P1 (C76).
 
 ## 6. Asset primitives and outbound classifier
 
