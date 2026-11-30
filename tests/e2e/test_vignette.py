@@ -1,7 +1,8 @@
 """D6: the headless vignette end to end (PLAN §5.3 D6): exit 0 in <5 min wall with every expect
 passing. Peak CPU <170% is the gate on the 2-CPU reference box only: set `EDITH_STRICT_CPU=1`
-there (shared CI runners spike past it with every expect green). Otherwise the CPU peak/p95
-and the loop latencies are only reported, in `summary.json` and the test output."""
+there (shared CI runners spike past it with every expect green). Everywhere, p95 CPU must stay
+<190% so a runaway loop still fails (REPO-2); the peak/p95 and the loop latencies are reported
+in `summary.json` and the test output."""
 
 from __future__ import annotations
 
@@ -43,5 +44,7 @@ def test_demo_vignette_headless(tmp_path):
           f"latencies {s['latencies_ms']}")
     assert rc == 0 and wall < 300, s.get("error")
     assert s["latencies_ms"]["confirm_to_dispatch"]["n"] >= 2
+    # a runaway loop fails anywhere (REPO-2); the tight peak gate is for the reference box
+    assert s["cpu_p95_pct"] < 190, f"p95 CPU {s['cpu_p95_pct']}% (peak {s['cpu_peak_pct']}%)"
     if os.environ.get("EDITH_STRICT_CPU") == "1":
         assert s["cpu_peak_pct"] < 170, f"peak CPU {s['cpu_peak_pct']}% (p95 {s['cpu_p95_pct']}%)"

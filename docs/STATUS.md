@@ -18,10 +18,10 @@ Tests on `main` (counts from the 2026-11-29 runs on the 2-CPU build box):
 | Tier | Tests | Notes |
 |---|---|---|
 | `./edith test lint` | ruff + 15 | no binaries, truth import, NC artifacts, schemas, layout |
-| `./edith test unit` | 1,546 passed, 8 skipped | ≈85 s here; skips need `./edith fetch voice` or `models/` |
+| `./edith test unit` | 1,719 passed, 6 skipped | ≈120 s here; skips need `./edith fetch voice` or `models/` |
 | `./edith test contract` | 157 | 153 schema/fixture/pydantic + 4 adapter-vs-Mock |
 | `./edith test integration` | 10 | TAK partition/TCP/multicast, gateway heartbeat rate, linkshaper UDP, supervisor skeleton, demo voice paths, WAV → Mock |
-| `./edith test e2e` | 1 | the demo vignette, 19 expects, ≈100 s |
+| `./edith test e2e` | 3 | the demo vignette, 19 expects, ≈100 s; `--demo --glasses --video on` with a simulated glasses client (panel input < 200 ms for the first 20 s, typed card + `/touch` dispatches); a `video: on` headless run keeps its FakeGlasses session; ≈165 s in all |
 | `./edith test voice` | 11 | `slow` / `needs_data` voice suites: audio lure suite (the L28 bar), gazetteer, ASR, demo voice; needs `./edith fetch voice` (fails without it); CI runs it weekly and on `workflow_dispatch` (job `voice`). The perception/render latency `slow` tests are for a quiet box and are in no tier |
 | `./edith test golden`, `android` | Gradle | HUD goldens + lints, JVM/Robolectric, APKs; run in CI without the RayNeo SDK |
 

@@ -12,7 +12,7 @@ import sys
 
 from edith_common.ports import port, port_base
 
-from edith_tools.cli.util import android_home, repo_root
+from edith_tools.cli.util import adb_path, android_home, repo_root
 
 REQUIRED_PLATFORMS = ("34", "35", "36")
 REQUIRED_BUILD_TOOLS = "36.0.0"
@@ -109,17 +109,19 @@ def check_android(r: Report, skip: bool) -> None:
     else:
         r.ok("android-sdk", f"Android SDK platforms {','.join(REQUIRED_PLATFORMS)}; "
              f"build-tools {REQUIRED_BUILD_TOOLS} ({home})")
-    adb = shutil.which("adb") or (str(home / "platform-tools" / "adb")
-                                  if (home / "platform-tools" / "adb").exists() else None)
+    adb, on_path = adb_path()
     if adb:
-        on_path = "on PATH" if shutil.which("adb") else "not on PATH; add platform-tools to PATH"
-        r.ok("adb", f"{adb} ({on_path})")
+        r.ok("adb", f"{adb} ({'on PATH' if on_path else 'not on PATH; add platform-tools to PATH'})")
     else:
         (r.note if skip else r.bad)("adb", "not found", "sdkmanager 'platform-tools'")
 
 
 def _bind(p: int, kind: int) -> bool:
+    """True if `p` is free. TCP binds with SO_REUSEADDR like `./edith up` (aiohttp), so a
+    TIME_WAIT left by a finished run is free and only a live listener counts as in use (F5)."""
     with socket.socket(socket.AF_INET, kind) as s:
+        if kind == socket.SOCK_STREAM:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("0.0.0.0", p))
         except OSError:
@@ -170,7 +172,10 @@ def check_demo(r: Report) -> None:
             pass
         r.ok("mic", f"16 kHz input opens ({dev.get('name', '?')})")
     except Exception as e:  # noqa: BLE001 - ImportError, PortAudio, no device, bad rate
-        r.note("mic", f"--mic will fall back to typing: {type(e).__name__}: {e}")
+        from edith_tools.supervisor.demo import mic_install_hint
+
+        why = f"{type(e).__name__}: {e}"
+        r.note("mic", f"--mic will fall back to typing: {why}\n        -> {mic_install_hint(why)}")
 
 
 def check_platform_notes(r: Report) -> None:

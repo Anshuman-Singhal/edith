@@ -58,11 +58,25 @@ def test_demo_glasses_refusals(extra):
         v("--demo", "--glasses", *extra)
 
 
-def test_mic_wav_need_demo():
+def test_mic_wav_need_demo(tmp_path):
     with pytest.raises(Refusal):
         v("--headless", "--mic")
-    a = v("--demo", "--mic", "--wav", "a.wav", "--wav", "b.wav")
-    assert a.headless and a.mic and a.wav == ["a.wav", "b.wav"]
+    w1, w2 = tmp_path / "a.wav", tmp_path / "b.wav"
+    w1.write_bytes(b"")
+    w2.write_bytes(b"")
+    a = v("--demo", "--mic", "--wav", str(w1), "--wav", str(w2))
+    assert a.headless and a.mic and a.wav == [str(w1), str(w2)]
+
+
+def test_missing_wav_refused_up_front(tmp_path, capsys):
+    """N11: a missing --wav is refused before anything starts, --dry-run included."""
+    with pytest.raises(Refusal, match="--wav .*missing.wav: no such file"):
+        v("--demo", "--wav", str(tmp_path / "missing.wav"))
+    from edith_tools.supervisor import main
+
+    assert main(["--demo", "--dry-run", "--wav", str(tmp_path / "missing.wav"),
+                 "--run-dir", str(tmp_path / "r")]) == 2
+    assert "no such file" in capsys.readouterr().err
 
 
 def test_env_and_plan(tmp_path, monkeypatch):
@@ -83,10 +97,25 @@ def test_env_and_plan(tmp_path, monkeypatch):
 
 
 def test_banner_has_adb_line():
-    b = glasses_banner("192.168.1.20", 7400, "tok123")
+    b = glasses_banner("192.168.1.20", 7400, "tok123", adb=("/usr/bin/adb", True))
     assert ("adb shell am start -n edith.glasses/edith.app.HudActivity --es ws "
             "ws://192.168.1.20:7400/v1/ws --es token tok123") in b
     assert isinstance(lan_ip(), str) and lan_ip().count(".") == 3
+
+
+def test_banner_bringup_line_has_ip_port_token_and_adb_hint():
+    """F4: bringup.sh gets this run's IP, port and token (it finds adb itself); with adb off
+    PATH the raw line uses the SDK's adb; N12: every LAN address is listed."""
+    b = glasses_banner(["10.0.0.5", "192.168.1.20"], 7500, "tok", adb=("/sdk/pt/adb", False))
+    lines = b.splitlines()
+    bring = next(i for i, ln in enumerate(lines) if "tools/bringup.sh" in ln)
+    raw = next(i for i, ln in enumerate(lines) if "shell am start" in ln)
+    assert "tools/bringup.sh --hud --peer-ip 10.0.0.5 --port 7500 --token tok" in lines[bring]
+    assert bring < raw and "/sdk/pt/adb shell am start" in lines[raw]
+    assert "ws://10.0.0.5:7500/v1/ws" in lines[raw]
+    assert "adb is not on PATH; found /sdk/pt/adb" in b
+    assert "other addresses: 192.168.1.20" in b
+    assert "adb not found" in glasses_banner("10.0.0.5", 7400, "t", adb=(None, False))
 
 
 # ------------------------------------------------------------------ audio press framing

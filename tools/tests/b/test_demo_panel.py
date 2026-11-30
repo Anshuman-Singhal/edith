@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 from edith_common.clock import ScaledClock
+from edith_common.ports import port
 from edith_tools.supervisor import demo
 from edith_tools.supervisor.demo import (
     CONFIRM_HINT,
@@ -126,6 +127,8 @@ class _UI(http.server.BaseHTTPRequestHandler):
         _UI.seen.append((self.path, self.headers.get("Authorization"), body))
         if self.path == "/ui/say" and body.get("text") == "confirm":
             self._reply(409, {"error": "typed_confirm_refused"})
+        elif self.path == "/ui/touch/up":
+            self._reply(200, {"ok": False, "reason": "refused by the confirm rule"})
         else:
             self._reply(200, {"ok": True, "result": "vs-panel-1"})
 
@@ -173,7 +176,7 @@ def test_panel_shows_sessions_refusals_and_status(tmp_path):
     panel.status()
     assert "GLASSES CONNECTED (glasses, session s1)" in out.getvalue()
     assert "REFUSED (4401): bad token" in out.getvalue()
-    assert "| glasses glasses |" in out.getvalue()
+    assert "| glasses: connected |" in out.getvalue()          # N6: not "glasses glasses"
     with (tmp_path / "events.jsonl").open("a") as f:
         f.write(json.dumps({"t_ms": t, "kind": "session.closed",
                             "body": {"session_id": "s1", "role": "glasses"}}) + "\n")
@@ -181,7 +184,7 @@ def test_panel_shows_sessions_refusals_and_status(tmp_path):
         panel._event(r)
     panel.status()
     assert "GLASSES DISCONNECTED" in out.getvalue()
-    assert out.getvalue().rstrip().splitlines()[-1].count("glasses none") == 1
+    assert out.getvalue().rstrip().splitlines()[-1].count("glasses: none") == 1
     g.answering = False                                    # 3 failed /ui/hud polls
     panel.status()
     assert "COMPANION NOT ANSWERING" in out.getvalue()
@@ -225,3 +228,172 @@ def test_mic_open_failure_falls_back_to_typing(tmp_path, monkeypatch):
     assert asyncio.run(go()) == (False, False)
     assert "Invalid sample rate" in out.getvalue()
     assert "Falling back to typed input" in out.getvalue()
+
+
+# ------------------------------------------------------------------ input (F2, F7, R2-6)
+def _open_pipe():
+    r, w = os.pipe()
+    return os.fdopen(r), w
+
+
+def test_two_lines_in_one_read_both_run_at_once(tmp_path):
+    """F7/R2-6a: `/status` + `/jam drone9` in one write, pipe left open: both answer now."""
+    g = _Glasses()
+    sup = _sup(g)
+    panel, out = _panel(tmp_path, g)
+    stdin, w = _open_pipe()
+
+    async def go():
+        task = asyncio.create_task(interactive(sup, panel, stdin=stdin))
+        await asyncio.sleep(0.1)
+        os.write(w, b"/jam drone9\ndrone one hold\n")
+        for _ in range(50):
+            await asyncio.sleep(0.02)
+            if "usage: /jam" in out.getvalue() and g.said:
+                break
+        seen = ("usage: /jam" in out.getvalue(), list(g.said))
+        os.write(w, b"/quit\n")
+        await asyncio.wait_for(task, 5)
+        return seen
+
+    assert asyncio.run(go()) == (True, ["drone one hold"])
+    os.close(w)
+
+
+def test_undecodable_bytes_are_a_line_not_a_traceback(tmp_path):
+    """R2-6b: bad UTF-8 is replaced, the line still runs, the demo goes on."""
+    g = _Glasses()
+    r, w = os.pipe()
+    os.write(w, b"\xff\xfe drone one hold\n/quit\n")
+    os.close(w)
+    panel, out = _panel(tmp_path, g)
+    asyncio.run(asyncio.wait_for(interactive(_sup(g), panel, stdin=os.fdopen(r)), 5))
+    assert g.said == ["\ufffd\ufffd drone one hold"]
+
+
+def test_tty_panel_output_never_splits_the_typing(tmp_path):
+    """F2: in a terminal a panel line arriving mid-typing clears the input line, prints above
+    it and redraws `say> ` + what was typed; the typed line arrives whole; the terminal mode
+    is restored."""
+    import termios
+
+    m, sl = os.openpty()
+    before = termios.tcgetattr(sl)
+    g = _Glasses()
+    panel, out = _panel(tmp_path, g)
+    stdin = os.fdopen(sl)
+
+    async def go():
+        rd = demo.LineReader(stdin, out, tty=True)
+        assert rd.start(asyncio.get_running_loop())
+        assert not termios.tcgetattr(sl)[3] & termios.ICANON          # cbreak while reading
+        panel.line = rd
+        rd.set_prompt("say> ")
+        os.write(m, b"dron")
+        await asyncio.sleep(0.1)
+        panel.p("  t=   1.0s  proposal drone1: proposed -> await_confirm (lockout ended)")
+        os.write(m, b"e onx\x7fe\r")
+        line = await asyncio.wait_for(rd.q.get(), 2)
+        rd.close()
+        return line
+
+    assert asyncio.run(go()) == "drone one"
+    txt = out.getvalue()
+    assert ("\r\x1b[2K  t=   1.0s  proposal drone1: proposed -> await_confirm (lockout ended)"
+            "\nsay> dron") in txt
+    assert termios.tcgetattr(sl)[3] == before[3]
+    os.close(m)
+    stdin.close()
+
+
+def test_status_and_stop_answer_while_a_touch_holds(tmp_path, monkeypatch):
+    """B1: /status and /stop never wait behind the 1.2 s /touch hold; typed lines keep their
+    order behind it."""
+    def slow_touch(sup, hold_ms=1200, glasses_connected=True):
+        time.sleep(1.0)
+        return "touch confirm accepted"
+
+    monkeypatch.setattr(demo, "touch_confirm", slow_touch)
+    g = _Glasses()
+    panel, out = _panel(tmp_path, g)
+    stdin = _feed(["/touch", "drone one hold", "/status", "/stop", "/quit"])
+    asyncio.run(asyncio.wait_for(interactive(_sup(g), panel, stdin=stdin), 5))
+    txt = out.getvalue()
+    assert g.touched == ["triple_tap"] and g.said == ["drone one hold"]
+    assert txt.index("[status]") < txt.index("touch confirm accepted")
+
+
+def test_no_glasses_connected_says_so_up_front(tmp_path, ui_server):
+    """F3: --glasses with no glasses: typed lines warn first (and still go: a stop must), and a
+    refused /touch gives the reason."""
+    from edith_common.models import HudState
+
+    gold = sorted((ROOT / "companion/tests/hud/golden").glob("*.json"))
+    st = next(HudState.model_validate_json(f.read_text()) for f in gold
+              if HudState.model_validate_json(f.read_text()).proposal is not None)
+    pg = PanelGlasses(ui_server, "tok", None)
+    pg.states.append(st)
+    sup = _sup(pg)
+    sup.base, sup.args = ui_server - port("http", 0, 0), SimpleNamespace(token="tok")
+    panel, out = _panel(tmp_path, pg)
+    stdin = _feed(["drone one scout nai one", "/touch", "/quit"])
+    asyncio.run(asyncio.wait_for(interactive(sup, panel, stdin=stdin), 10))
+    txt = out.getvalue()
+    assert txt.index(demo.NO_GLASSES) < txt.index(">> touch refused")
+    assert f">> touch refused: {demo.NO_GLASSES}" in txt
+    assert ("/ui/say", "Bearer tok") in [(p, a) for p, a, _ in _UI.seen]
+
+
+def test_glasses_mode_wav_and_ptt_messages(tmp_path):
+    """N5: /wav with --glasses says why it is not there; N4: /ptt after a failed --mic says the
+    mic is unavailable, not 'run with --mic'."""
+    g = _PanelStub()
+    panel, out = _panel(tmp_path, g)
+    asyncio.run(asyncio.wait_for(interactive(_sup(g), panel, stdin=_feed(
+        ["/wav x.wav", "/quit"])), 5))
+    assert "/wav is not available with --glasses" in out.getvalue()
+    g2 = _Glasses()
+    sup = _sup(g2)
+    sup.presser, sup.args = AudioPresser(g2), SimpleNamespace(mic=True)
+    panel, out = _panel(tmp_path, g2)
+    asyncio.run(asyncio.wait_for(interactive(sup, panel, stdin=_feed(["/ptt", "/quit"])), 5))
+    assert "mic unavailable (see above)" in out.getvalue()
+    assert "sudo apt install libportaudio2" in demo.mic_install_hint(
+        "OSError: PortAudio library not found")
+
+
+def test_panel_wording_for_presenters(tmp_path):
+    """N1 expiry reason, N2 `setup` instead of negative t and no empty status line, N3 heard
+    before what it caused, N8 no raw MAV_CMD id."""
+    from edith_common.models import HudState
+
+    g = _Glasses()
+    panel, out = _panel(tmp_path, g)
+    gold = sorted((ROOT / "companion/tests/hud/golden").glob("*.json"))[0]
+    st = HudState.model_validate_json(gold.read_text())
+    g.last = st.model_copy(update={"assets": []})
+    panel.status()
+    assert "[status]" not in out.getvalue()                  # N2: nothing known yet
+    t = panel.t0_ms
+    recs = [{"t_ms": t - 7000, "kind": "tak.link", "body": {"state": "ok"}},
+            {"t_ms": t + 1000, "kind": "safety.proposal.transition", "body": {
+                "asset_id": "drone1", "from": None, "to": "proposed", "reason": "created"}},
+            {"t_ms": t + 1000, "kind": "voice.final", "body": {"text": "drone one hold",
+                                                               "engine": "text"}},
+            {"t_ms": t + 11000, "kind": "safety.proposal.transition", "body": {
+                "asset_id": "drone1", "from": "await_confirm", "to": "expired",
+                "reason": "ptt_up not received in time"}}]
+    (tmp_path / "events.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+
+    async def one_poll():
+        task = asyncio.create_task(panel.run())
+        await asyncio.sleep(0.1)
+        task.cancel()
+
+    asyncio.run(one_poll())
+    txt = out.getvalue()
+    assert "t= setup   TAK link ok" in txt and "t=  -7" not in txt
+    assert txt.index("heard: 'drone one hold'") < txt.index("-> proposed (created)")
+    assert "-> expired (not confirmed in time)" in txt
+    assert demo._NO_ACK.sub("no ACK (link?)", "D2 HOLD FAILED · no COMMAND_ACK for 176") == \
+        "D2 HOLD FAILED · no ACK (link?)"

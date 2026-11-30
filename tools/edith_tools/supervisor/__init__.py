@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import math
 import os
 import secrets
 import signal
@@ -90,6 +91,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="gt: simd ground-truth detector (default); yolox: the companion runs "
                          "tiled YOLOX-Tiny on the RTP video (./edith fetch models); off: no "
                          "cameras")
+    ap.add_argument("--video", choices=["on", "off", "auto"], default=None,
+                    help="simd RTP video (default: the scenario's `video`; auto is off with "
+                         "--headless/--demo --detector gt, since only pixels need it: yolox, "
+                         "the glasses' drone inset)")
     ap.add_argument("--speed", type=float, default=None, help="ScaledClock speed (default 1)")
     ap.add_argument("--emulator", choices=["sbs", "mono"], default=None,
                     help="also start the desktop HUD emulator (Gradle; speed 1, not headless)")
@@ -109,7 +114,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "and written to runs/<ts>/token)")
     ap.add_argument("--dry-run", action="store_true", help="validate + write the plan only")
     ap.add_argument("--demo", action="store_true",
-                    help="live terminal demo: type utterances, watch the panel (speed 1)")
+                    help="live terminal demo: type utterances, watch the panel (default "
+                         "speed 1)")
     ap.add_argument("--script", action="store_true",
                     help="with --demo: play the scenario with narration instead of typing")
     ap.add_argument("--mic", action="store_true",
@@ -172,6 +178,9 @@ def validate(a: argparse.Namespace, registry: Path = LAUNCHER_REGISTRY) -> argpa
         a.scenario = a.scenario or "scenarios/demo_vignette.yaml"
         if a.speed is None:
             a.speed = 1.0
+    if missing := [w for w in getattr(a, "wav", []) or [] if not Path(w).is_file()]:
+        raise Refusal(f"edith up: --wav {missing[0]}: no such file (paths are relative to the "
+                      "repo root)")                                        # N11
     if a.token is None:
         a.token = secrets.token_hex(12)    # L30: never a fixed default (hex: never "-...")
     if a.assets == "px4":
@@ -204,6 +213,8 @@ def validate(a: argparse.Namespace, registry: Path = LAUNCHER_REGISTRY) -> argpa
     if not 0 <= a.port_base <= MAX_BASE:
         raise Refusal(f"edith up: --port-base {a.port_base} out of range 0..{MAX_BASE} "
                       "(every port must stay <= 65535)")
+    if getattr(a, "video", None) == "off" and a.detector == "yolox":
+        raise Refusal("edith up: --detector yolox runs on the video: drop --video off")
     if a.n_assets is not None and not 1 <= a.n_assets <= 9:
         raise Refusal("edith up: --n-assets must be 1..9")
     a.allow_text_injection = bool(a.headless)
@@ -283,12 +294,24 @@ class Supervisor:
             while self.run_dir.exists():                 # two launches in one second
                 n += 1
                 self.run_dir = self.root / "runs" / f"{ts}-{n}"
-        self.base = a.port_base if a.port_base is not None else int(
-            os.environ.get("EDITH_PORT_BASE", "0") or 0)
+        self.base = a.port_base                          # validate() resolved it
         os.environ["EDITH_PORT_BASE"] = str(self.base)  # in-process sim parts use port()
         self.relay = None
 
     # ------------------------------------------------------------------ plan
+    def video_on(self) -> bool:
+        """simd RTP video for this run: `--video`, else the scenario's `video`. `auto` is off
+        when nothing needs pixels: `--detector gt` with --headless, --demo or --demo --glasses
+        (B1); `--detector yolox`, `--video on` (the glasses' drone inset) turn it on."""
+        from edith_sim.simd.__main__ import resolve_video
+
+        a = self.args
+        if self.scenario is None or a.detector == "off":
+            return False
+        return resolve_video(getattr(a, "video", None), self.scenario,
+                             a.headless or getattr(a, "demo_glasses", False),
+                             "gt" if a.detector == "gt" else "real")
+
     def assets(self) -> dict[str, int]:
         if self.scenario is not None:
             return {x.id: x.instance for x in self.scenario.assets}
@@ -466,16 +489,26 @@ class Supervisor:
 
         samples: list[float] = []
         stop = threading.Event()
-        procs = [psutil.Process()] + [psutil.Process(p.popen.pid) for p in self.procs
-                                      if p.popen is not None and p.popen.poll() is None]
+        me = psutil.Process()
+        procs: dict[int, psutil.Process] = {}
+
+        def tree() -> list[psutil.Process]:
+            """The supervisor, its children and simd video processes known since the last
+            sample; a new one is primed now and counted from the next sample on."""
+            known = list(procs.values())
+            with contextlib.suppress(psutil.Error):
+                for pr in [me, *me.children(recursive=True)]:
+                    if pr.pid not in procs:
+                        procs[pr.pid] = pr
+                        with contextlib.suppress(psutil.Error):
+                            pr.cpu_percent(None)
+            return known
 
         def run() -> None:
-            for pr in procs:
-                with contextlib.suppress(psutil.Error):
-                    pr.cpu_percent(None)
+            tree()
             while not stop.wait(0.5):
                 tot = 0.0
-                for pr in procs:
+                for pr in tree():
                     with contextlib.suppress(psutil.Error):
                         tot += pr.cpu_percent(None)
                 samples.append(tot)
@@ -600,15 +633,15 @@ class Supervisor:
                     raise self.child_down(p)
         except KeyboardInterrupt as e:
             summary["ok"] = interactive                       # Ctrl-C is how a demo ends
-            summary["error"] = f"interrupted ({e or 'SIGINT'})"
+            summary["error"] = f"interrupted ({str(e) or 'SIGINT'})"
             print(f"\nedith up: {summary['error']}; stopping", file=sys.stderr, flush=True)
-        except OSError as e:
-            summary["error"] = f"{e} (a port in use? another ./edith up? try --port-base 100)"
-            print(f"edith up: {summary['error']}", file=sys.stderr)
-        except (RuntimeError, TimeoutError, ConnectionError) as e:
+        except (RuntimeError, TimeoutError, ConnectionError) as e:   # before OSError (R2-7)
             summary["ok"] = False
             summary["error"] = str(e)
             print(f"edith up: {e}", file=sys.stderr)
+        except OSError as e:
+            summary["error"] = f"{e} (a port in use? another ./edith up? try --port-base 100)"
+            print(f"edith up: {summary['error']}", file=sys.stderr)
         finally:
             with contextlib.suppress(KeyboardInterrupt):
                 summary["exit_codes"] = self.stop()
@@ -630,7 +663,7 @@ class Supervisor:
         from edith_common.io import load_yaml
         from edith_common.px4.modes import mode_name
         from edith_sim.runner.runner import AlertJoin, ScenarioRunner
-        from edith_sim.simd.__main__ import build_feeds, resolve_video, world_fn
+        from edith_sim.simd.__main__ import build_feeds, world_fn
         from edith_sim.simd.tap import MavTap
         from pymavlink.dialects.v20 import common as mavlink
 
@@ -641,12 +674,13 @@ class Supervisor:
         self.presser = None
         panel = None
         if getattr(self.args, "demo_glasses", False):
-            from edith_tools.supervisor.demo import PanelGlasses, glasses_banner, lan_ip
+            from edith_tools.cli.util import lan_ips
+            from edith_tools.supervisor.demo import PanelGlasses, glasses_banner
 
             fg = PanelGlasses(port("http", 0, self.base), self.args.token, self.clock)
             await fg.connect(5.0)
-            ip = self.args.glasses if self.args.glasses not in (None, "lan") else lan_ip()
-            print(glasses_banner(ip, port("ws", 0, self.base), self.args.token), flush=True)
+            ips = [self.args.glasses] if self.args.glasses not in (None, "lan") else lan_ips()
+            print(glasses_banner(ips, port("ws", 0, self.base), self.args.token), flush=True)
         else:
             fg = FakeGlasses(f"ws://127.0.0.1:{port('ws', 0, self.base)}/v1/ws",
                              self.args.token, clock=self.clock)
@@ -663,9 +697,9 @@ class Supervisor:
                 if getattr(self.args, "mic", False):
                     setup_mic(self.presser, panel)
         detector = "gt" if self.args.detector == "gt" else "real"
-        video = resolve_video(None, sc, self.args.headless, detector)
-        feeds = build_feeds(sc, self.run_dir, video, self.clock, "127.0.0.1",
-                            detector) if self.args.detector != "off" else []
+        # Render + encode run in a child process per feed, never on this loop (B1, R2-1).
+        feeds = build_feeds(sc, self.run_dir, self.video_on(), self.clock, "127.0.0.1",
+                            detector, offload=True) if self.args.detector != "off" else []
         self.feeds = {f.asset.id: f for f in feeds}
         world = world_fn(sc)
         join = AlertJoin(self.run_dir / "events.jsonl",
@@ -702,6 +736,7 @@ class Supervisor:
         dur = self.args.duration if self.args.duration is not None else sc.duration_s
         last_pose_log: dict[str, float] = {}
         next_check = 0.0
+        tick = 30.0 if panel is None else math.inf      # headless progress line (N10)
         try:
             for aid, i in assets.items():
                 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -776,6 +811,10 @@ class Supervisor:
                             gt("fov_exit", tf, asset=aid, entity=k[1], t_enter=fov_since.pop(k))
                     if f.gt is not None:
                         f.gt.pump(self.clock.now_ms())
+                if now >= tick:
+                    tick += 30.0
+                    print(f"  t={now:4.0f}/{dur:.0f} s · events fired {len(runner.fired)}/"
+                          f"{len(sc.events)}", flush=True)
                 if scripted:
                     try:
                         runner.tick(now)
@@ -816,7 +855,8 @@ class Supervisor:
                 if f.gt is not None:
                     f.gt.close()
         return {"fired": runner.fired, "log": runner.log[-200:], "hud_states": len(fg.states),
-                "glasses_events": fg.events[-50:], "gt_modes": modes}
+                "glasses_events": fg.events[-50:], "gt_modes": modes,
+                "video": {aid: dict(f.stats) for aid, f in self.feeds.items() if f.video}}
 
 
 def main(argv: list[str]) -> int:

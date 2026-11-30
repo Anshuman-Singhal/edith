@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import os
+import shutil
 import socket
 import subprocess
 from pathlib import Path
 
 from edith_common.paths import repo_root
 
-__all__ = ["android_home", "lan_ips", "repo_root", "run", "run_retry_429"]
+__all__ = ["adb_path", "android_home", "lan_ips", "repo_root", "run", "run_retry_429"]
 
 
 def android_home() -> Path | None:
@@ -23,6 +24,16 @@ def android_home() -> Path | None:
         if p.is_dir():
             return p
     return None
+
+
+def adb_path() -> tuple[str | None, bool]:
+    """(adb, on PATH?): PATH first, else the SDK's `platform-tools/adb`, else (None, False)."""
+    if exe := shutil.which("adb"):
+        return exe, True
+    home = android_home()
+    if home is not None and (home / "platform-tools" / "adb").exists():
+        return str(home / "platform-tools" / "adb"), False
+    return None, False
 
 
 def lan_ips() -> list[str]:

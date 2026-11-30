@@ -82,3 +82,24 @@ def test_loop_latencies(tmp_path):
     assert lat["proposal_to_card_shown"]["max_ms"] == 80
     assert lat["confirm_to_dispatch"]["p50_ms"] == 15
     assert loop_latencies(tmp_path / "none")["confirm_to_dispatch"] == {"n": 0}
+
+
+def test_tak_flush_counts_cot_that_beats_the_link_ok_record(tmp_path):
+    """Expect 15 flake: the outbox flushes before `tak.link ok` is logged, so the router can
+    receive flushed CoT a few ms before the record's eventlog stamp. The anchor is the body's
+    `t_ms` (the link change itself), which precedes every flushed record."""
+    from datetime import UTC, datetime
+
+    def iso(ms):
+        return datetime.fromtimestamp(ms / 1000, UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+    ok_ms = MS + 330_000
+    _w(tmp_path / "events.jsonl", [
+        {"t_ms": MS + 300_000, "kind": "tak.link", "body": {"state": "lost", "t_ms": MS + 300_000}},
+        {"t_ms": ok_ms + 7, "kind": "tak.link", "body": {"state": "ok", "t_ms": ok_ms}}])
+    _w(tmp_path / "cot_router.jsonl", [                     # arrive 2-6 ms before the stamp
+        {"t_ms": ok_ms + 1 + i, "uid": f"edith-trk-{i}", "time": iso(MS + 310_000 + i * 1000)}
+        for i in range(5)])
+    r = evaluate_run(tmp_path, T0, {"jam": 300.0}, 360.0, [
+        {"after": "jam", "within_s": 40, "router_log": {"flushed": True, "enqueued_min": 5}}])
+    assert r["results"][0]["ok"], r["results"]

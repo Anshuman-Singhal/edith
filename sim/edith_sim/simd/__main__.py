@@ -46,8 +46,10 @@ def resolve_video(cli: str | None, sc: Scenario, headless: bool, detector: str) 
 
 
 def build_feeds(sc: Scenario, run_dir: Path, video: bool, clock: ScaledClock, host: str,
-                detector: str):
-    from edith_sim.simd.camera import CameraFeed
+                detector: str, offload: bool = False):
+    """One CameraFeed per asset; `offload=True` renders + encodes in a child process per feed
+    (`VideoProcess`), for a caller whose event loop must stay live: the supervisor."""
+    from edith_sim.simd.camera import CameraFeed, VideoProcess
     from edith_sim.simd.rtp import write_sdp
 
     origin = sc.origin.to_origin()
@@ -62,7 +64,10 @@ def build_feeds(sc: Scenario, run_dir: Path, video: bool, clock: ScaledClock, ho
                             a.id, instance=a.instance, seed=sc.seed, origin=origin,
                             log_path=run_dir / f"gt_dets_{a.instance}.jsonl", send_host=host)
         f = CameraFeed(a, origin, video=video, speed=clock.speed, t0_ms=clock.t0_ns // 1_000_000,
-                       run_dir=run_dir, seed=sc.seed, host=host, gt=gt)
+                       run_dir=run_dir, seed=sc.seed, host=host, gt=gt,
+                       video_proc=VideoProcess(sc, a.id, clock.speed, host,
+                                               run_dir / f"simd_video_{a.instance}.log")
+                       if video and offload else None)
         for ev in sc.events:
             if ev.jam and ev.t is not None and any(
                     fnmatch.fnmatchcase(f"video:{a.id}", ln) for ln in ev.jam.links):
