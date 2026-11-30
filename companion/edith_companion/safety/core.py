@@ -842,6 +842,12 @@ class SafetyCore:
         self._transition(p, "dispatched", "gate re-check passed")
         t = _Task(p.id, aid, self._plan(p), confirm_seq=self._seq)
         self._tasks[aid] = t
+        begin = getattr(self.adapter, "begin_task", None)      # optional (AssetPort)
+        if begin is not None:
+            try:
+                begin(aid, p.id, [s.verb for s in p.f["steps"]])
+            except Exception:  # noqa: BLE001 - display bookkeeping never blocks a dispatch
+                log.exception("begin_task(%s) failed", aid)
         self._run_task(t)
 
     def _run_task_safe(self, t: _Task) -> None:

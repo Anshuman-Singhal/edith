@@ -112,6 +112,8 @@ def test_wiring_voice_confirm_sessions_panel_touch_stop(tmp_path):
             await _until(lambda: r.core.proposals[pid].state == "dispatched", 5, "dispatch")
             await _until(lambda: r.motion(pid), 5, "MOTION on the wire")
             assert {x["proposal_id"] for x in r.motion()} == {pid}
+            ti = ad.task_info                                      # steps come with the dispatch
+            assert ti["proposal_id"] == pid and ti["steps"][-1] == "search", ti
             # RUN-7: the glasses see the settled card: SENT, then ACK
             await fg.wait_state(lambda st: st.proposal is not None
                                 and st.proposal.proposal_id == pid

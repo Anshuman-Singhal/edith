@@ -59,10 +59,26 @@ class AssetPorts:
                          mav_result=mav_result, detail=detail or status,
                          ts_ms=a.clock.now_ms())
 
+    def begin_task(self, asset_id: str, proposal_id: str, steps: list[str]) -> None:
+        """A confirmed proposal starts: `AssetState.task` carries its step verbs from here on,
+        so `hud.world_view.task_active` knows the last step without the proposal."""
+        a = self.ad[asset_id]
+        a.task_info = {"proposal_id": proposal_id, "steps": list(steps), "step_idx": 0,
+                       "status": None}
+
     def _report(self, e: Execution) -> None:
+        """`task.status` stays `"<verb> <status>"` (task_active parses it). An update from an
+        earlier step of the same proposal (a composed `arm` after the search started) never
+        overwrites a later step's (perception R2-3)."""
         a = self.ad[e.asset_id]
-        a.task_info.update(proposal_id=e.proposal_id, step_idx=e.step_idx,
-                           status=f"{e.verb} {e.status}")
+        ti = a.task_info
+        stale = (e.proposal_id is not None and ti.get("proposal_id") == e.proposal_id
+                 and ti.get("step_idx") is not None and e.step_idx < ti["step_idx"])
+        if not stale:
+            if ti.get("proposal_id") != e.proposal_id:
+                ti.pop("steps", None)               # steps belong to the earlier proposal
+            ti.update(proposal_id=e.proposal_id, step_idx=e.step_idx,
+                      status=f"{e.verb} {e.status}")
         if a.bus is not None:
             a.bus.publish("asset.execution", e)
         try:

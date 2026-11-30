@@ -32,7 +32,7 @@ DEFAULT_TOPICS = ("session.*", "gateway.refused", "gateway.slow_client", "glasse
                   "glasses.voice.*", "glasses.hud.event", "voice.*", "intent.*", "proposal.*",
                   "confirmation.*", "safety.*", "asset.link", "asset.execution", "asset.mode",
                   "asset.configure", "outbound.*", "alert.*", "track.*", "feedback.*", "tak.*",
-                  "ui.*", "task.error", "wiring.error")
+                  "ui.*", "task.error", "wiring.error", "perception.*")
 
 
 def _jsonable(v: Any) -> Any:
