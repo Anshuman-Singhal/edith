@@ -329,3 +329,91 @@ def test_yolox_without_the_model_is_refused_up_front(tmp_path, monkeypatch, caps
     assert Supervisor(a).run() == 2
     assert "./edith fetch models" in capsys.readouterr().err
     assert YOLOX_MODEL.name == "yolox_tiny.onnx"
+
+
+def test_healthz_timeout_is_not_called_a_port_in_use(tmp_path):
+    """R2-7: TimeoutError/ConnectionError are OSErrors; they get their own message, not the
+    'a port in use?' hint."""
+    async def body():
+        raise ConnectionRefusedError("hello refused: bad token")
+
+    sup = _stubbed(tmp_path, body)
+    assert sup.run() == 1
+    err = json.loads((tmp_path / "summary.json").read_text())["error"]
+    assert "bad token" in err and "port in use" not in err
+
+    def slow():
+        raise TimeoutError("companion /healthz not up in 20 s")
+
+    (tmp_path / "b").mkdir()
+    sup = _stubbed(tmp_path / "b", body)
+    sup.wait_healthy = slow
+    assert sup.run() == 1
+    err = json.loads((tmp_path / "b" / "summary.json").read_text())["error"]
+    assert "healthz not up" in err and "port in use" not in err
+
+
+def test_ctrl_c_message_names_the_signal(tmp_path, capsys):
+    """N7: `interrupted (SIGINT)`, never `interrupted ()`."""
+    async def body():
+        raise KeyboardInterrupt
+
+    _stubbed(tmp_path, body).run()
+    assert "interrupted (SIGINT); stopping" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv, on", [
+    (["--demo", "--glasses"], False),                       # B1: gt needs no pixels
+    (["--demo", "--glasses", "--video", "on"], True),       # the glasses' drone inset
+    (["--demo", "--glasses", "--detector", "yolox"], True),
+    (["--demo"], False),
+    (["--headless", "--scenario", "scenarios/demo_vignette.yaml"], False),
+    (["--headless", "--scenario", "scenarios/demo_live.yaml"], True),     # video: on
+    (["--headless", "--scenario", "scenarios/demo_live.yaml", "--video", "off"], False),
+    (["--headless", "--scenario", "scenarios/demo_live.yaml", "--detector", "off"], False),
+])
+def test_video_only_when_the_run_needs_pixels(tmp_path, argv, on):
+    assert Supervisor(v(*argv, "--run-dir", str(tmp_path))).video_on() is on
+
+
+def test_video_off_with_yolox_refused():
+    with pytest.raises(Refusal, match="yolox runs on the video"):
+        v("--headless", "--detector", "yolox", "--video", "off")
+
+
+def test_feeds_render_and_encode_in_a_child_process(tmp_path):
+    """B1/R2-1: with the supervisor's feeds (offload=True) a frame never renders or encodes
+    on the caller: even the first frames (basemap + encoder setup, ~2.5 s) return at once,
+    the child does the encoding, and close() ends it."""
+    import psutil
+    from edith_common.clock import ScaledClock
+    from edith_sim.scenario.model import load_scenario
+    from edith_sim.simd.__main__ import build_feeds, world_fn
+    from edith_sim.simd.geometry import Pose
+
+    sc = load_scenario(ROOT / "scenarios" / "demo_vignette.yaml")
+    feeds = build_feeds(sc, tmp_path, True, ScaledClock(time.time_ns(), 1.0), "127.0.0.1", "gt",
+                        offload=True)
+    world = world_fn(sc)
+    me = psutil.Process()
+    try:
+        assert all(f.renderer is None and f.stream is None for f in feeds)   # nothing local
+        pose = lambda t: Pose(t, sc.origin.lat, sc.origin.lon, sc.origin.alt_msl + 60, 60.0,  # noqa: E731
+                              0.0, 0.0, 0.0)
+        worst = 0.0
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline and not all(f.stats["encoded"] >= 3 for f in feeds):
+            for f in feeds:
+                t = time.perf_counter()
+                f.step(pose, world(f.next_k / f.fps))
+                worst = max(worst, time.perf_counter() - t)
+            time.sleep(0.05)
+        assert all(f.stats["encoded"] >= 3 for f in feeds), [f.stats for f in feeds]
+        assert worst < 0.05, f"a step took {worst:.3f} s on the caller"
+        assert all(f.stats["skipped"] > 0 for f in feeds)       # the busy child skips frames
+        kids = me.children()
+        assert len(kids) >= 2
+    finally:
+        for f in feeds:
+            f.close()
+    assert not any(k.is_running() and k.status() != psutil.STATUS_ZOMBIE for k in kids)

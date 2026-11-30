@@ -50,3 +50,34 @@ def test_doctor_checks_http_port_under_the_port_base(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert f"tcp/{port('http', 0, base)}" in out and "http in use" in out
     assert f"tcp/{port('ws', 0, base)}" in out
+
+
+def test_doctor_port_check_ignores_time_wait(monkeypatch):
+    """F5: right after a run, only TIME_WAIT is left on the port: doctor says free (./edith up
+    binds with SO_REUSEADDR too); a live listener is still in use."""
+    import socket
+
+    from edith_common.ports import random_base
+    from edith_tools.cli.doctor import _bind
+
+    p = random_base() + 7401
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("0.0.0.0", p))
+    srv.listen()
+    assert _bind(p, socket.SOCK_STREAM) is False                 # live listener: in use
+    c = socket.create_connection(("127.0.0.1", p))
+    conn, _ = srv.accept()
+    conn.close()                    # the server side closes first -> TIME_WAIT on port p
+    c.close()
+    srv.close()
+    with socket.socket() as probe:  # without SO_REUSEADDR the port still looks taken
+        try:
+            probe.bind(("0.0.0.0", p))
+        except OSError:
+            pass
+        else:
+            import pytest
+
+            pytest.skip("kernel released TIME_WAIT at once; nothing to check")
+    assert _bind(p, socket.SOCK_STREAM) is True

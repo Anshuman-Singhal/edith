@@ -23,15 +23,20 @@ Commands at the `say>` prompt:
     /help                          this list
     /quit                          (or Ctrl-C, Ctrl-D)
 With --glasses a typed "confirm" is refused: confirm on the glasses, or /touch.
+/status, /stop, /tap, /jam and /help answer at once, even while a /touch hold or a typed line
+is still in flight; typed lines, /touch and /wav run one after another in the order typed.
+In a terminal the panel prints above the `say>` line and redraws what you were typing.
 `--script` plays scenarios/demo_vignette.yaml through the scenario runner with narration.
 """
 
 from __future__ import annotations
 
 import asyncio
+import codecs
 import collections
 import contextlib
 import json
+import os
 import re
 import sys
 import time
@@ -44,15 +49,19 @@ from pathlib import Path
 from edith_common.io import JsonlTail
 from edith_common.io import body as _b
 
-from edith_tools.cli.util import lan_ips
+from edith_tools.cli.util import adb_path, lan_ips
 
-__all__ = ["DemoPanel", "NARRATION", "AudioPresser", "PanelGlasses", "lan_ip",
-           "glasses_banner", "mic_backend", "setup_mic", "interactive", "MIC_INSTALL",
-           "CONFIRM_HINT"]
+__all__ = ["DemoPanel", "NARRATION", "AudioPresser", "PanelGlasses", "LineReader", "lan_ip",
+           "glasses_banner", "mic_backend", "mic_install_hint", "setup_mic", "interactive",
+           "MIC_INSTALL", "CONFIRM_HINT", "NO_GLASSES"]
 
 MIC_INSTALL = ("uv sync --all-extras   (sounddevice is in the voice extra; Linux also needs "
                "PortAudio: sudo apt install libportaudio2)")
+PORTAUDIO_INSTALL = ("PortAudio is missing: sudo apt install libportaudio2   "
+                     "(macOS: brew install portaudio)")
 CONFIRM_HINT = "typed confirm is refused with --glasses: confirm on the glasses, or /touch"
+NO_GLASSES = ("no glasses connected — the card can't be confirmed (re-run the provisioning "
+              "line from the box, or Ctrl-C and ./edith up --demo)")
 
 NARRATION = {
     "scout": "Operator, by voice: send Drone 1 to scout NAI 1. Drone 1 is on the ground, so the "
@@ -78,6 +87,9 @@ SHOW = {"safety.proposal.transition", "safety.voice.outcome", "safety.safety_sto
         "voice.unavailable", "session.open", "session.closed", "gateway.refused"}
 GLASSES_ROLES = ("glasses", "emulator", "fake")
 _EXC_LINE = re.compile(r"^[A-Za-z_][\w.]*(Error|Exception)\b.*")
+_NO_ACK = re.compile(r"no COMMAND_ACK for \d+")
+# The core has one expiry reason, worded for the PTT grace case; say what the presenter saw (N1)
+EXPIRED = {"ptt_up not received in time": "not confirmed in time"}
 
 
 def asr_failure(log: Path, session_id: str | None) -> str | None:
@@ -107,9 +119,17 @@ class DemoPanel:
         self.glasses_sessions: dict[str, str] = {}        # session id -> role
         self.asr = "-"                                     # -, ok, off, FAILED
         self.companion = "up"                              # up, NOT ANSWERING, DOWN
+        self.line: LineReader | None = None                # set while interactive() reads
+
+    @property
+    def glasses_connected(self) -> bool:
+        return bool(self.glasses_sessions)
 
     def p(self, s: str = "") -> None:
-        print(s, file=self.out, flush=True)
+        if self.line is not None:
+            self.line.write(s)              # above the presenter's typing (F2)
+        else:
+            print(s, file=self.out, flush=True)
 
     def narrate(self, text: str) -> None:
         self.p(f"\n  >> {text}")
@@ -128,15 +148,19 @@ class DemoPanel:
             if was != self.companion and not answering:
                 self.p("  !! COMPANION NOT ANSWERING (panel polls of /ui/hud fail)")
         st = self.g.last
-        if st is None:
+        if st is None or not (st.assets or force):     # nothing to say before the drones (N2)
+            if force and st is None:
+                self.p("  [status] waiting for the companion's first HUD state")
             return
         parts = []
         for a in st.assets:
             cd = f" RTL in {a.dll_countdown_s:.0f}s" if a.dll_countdown_s is not None else ""
             parts.append(f"{a.chip} {a.mode_label:<13} link {a.link:<8}{cd}")
-        roles = sorted(set(self.glasses_sessions.values()))
-        line = " | ".join(parts) + f" | TAK {st.status.tak} | glasses " + \
-            (",".join(roles) if roles else "none") + f" | asr {self.asr}"
+        roles = set(self.glasses_sessions.values())
+        glasses = "connected" if "glasses" in roles else "emulator" if "emulator" in roles \
+            else "simulated" if roles else "none"
+        line = " | ".join([*parts, f"TAK {st.status.tak}", f"glasses: {glasses}",
+                           f"asr {self.asr}"])
         if self.companion != "up":
             line += f" | COMPANION {self.companion}"
         if force or line != self._last_status:
@@ -159,7 +183,8 @@ class DemoPanel:
         if aid and aid != self._last_alert:
             a = st.alert
             rng = f" ~{a.range_m:.0f} m" if a.range_m is not None else ""
-            self.p(f"  [ALERT {a.tier.upper()}] {a.label}{rng} · {a.row2}")
+            row2 = _NO_ACK.sub("no ACK (link?)", a.row2 or "")       # N8: no raw MAV_CMD ids
+            self.p(f"  [ALERT {a.tier.upper()}] {a.label}{rng} · {row2}")
         self._last_alert = aid
         if st.toast:
             pass  # toasts are printed from the event log (once)
@@ -168,7 +193,9 @@ class DemoPanel:
         k, b = r.get("kind"), _b(r)
         t = (r["t_ms"] - self.t0_ms) / 1000
         if k == "safety.proposal.transition":
-            msg = f"proposal {b['asset_id']}: {b.get('from') or '-'} -> {b['to']} ({b.get('reason')})"
+            why = b.get("reason")
+            why = EXPIRED.get(why, why) if b.get("to") == "expired" else why
+            msg = f"proposal {b['asset_id']}: {b.get('from') or '-'} -> {b['to']} ({why})"
         elif k == "safety.voice.outcome":
             msg = f"voice: {b['outcome']} {b.get('detail') or ''}"
         elif k == "safety.safety_stop":
@@ -215,14 +242,16 @@ class DemoPanel:
             msg = f"confirm refused (rule {b.get('rule')}): {b.get('reason')}"
         else:
             msg = f"{k}: {str(b)[:120]}"
-        self.p(f"  t={t:6.1f}s  {msg}")
+        self.p(f"  t={t:6.1f}s  {msg}" if t >= 0 else f"  t= setup   {msg}")   # N2
 
     async def run(self) -> None:
         while True:
             try:
-                for r in self.tail.poll():
-                    if r.get("kind") in SHOW:
-                        self._event(r)
+                # what was heard prints before what it caused (N3)
+                recs = sorted((r for r in self.tail.poll() if r.get("kind") in SHOW),
+                              key=lambda r: r.get("kind") != "voice.final")
+                for r in recs:
+                    self._event(r)
                 self._hud()
                 self.status()
             except Exception as e:  # noqa: BLE001 - one odd record never stops the panel
@@ -241,6 +270,11 @@ def mic_backend():
     return sd, None
 
 
+def mic_install_hint(why: str | None) -> str:
+    return PORTAUDIO_INSTALL if why and "PortAudio library not found" in why else \
+        f"Install it with: {MIC_INSTALL}"
+
+
 def setup_mic(presser, panel) -> bool:
     """Open the laptop mic for `presser`; on any failure print why and fall back to typing."""
     sd, why = mic_backend()
@@ -251,7 +285,7 @@ def setup_mic(presser, panel) -> bool:
         except Exception as e:  # noqa: BLE001 - PortAudio rejects the rate/device (RUN-15)
             presser.close()
             why = f"{type(e).__name__}: {e}"
-    panel.p(f"edith up: --mic: no microphone ({why}).\n  Install it with: {MIC_INSTALL}\n"
+    panel.p(f"edith up: --mic: no microphone ({why}).\n  {mic_install_hint(why)}\n"
             "  Falling back to typed input.")
     return False
 
@@ -398,16 +432,30 @@ def lan_ip() -> str:
     return lan_ips()[0]
 
 
-def glasses_banner(ip: str, ws_port: int, token: str) -> str:
-    url = f"ws://{ip}:{ws_port}/v1/ws"
-    return "\n".join([
+def glasses_banner(ips: list[str] | str, ws_port: int, token: str,
+                   adb: tuple[str | None, bool] | None = None) -> str:
+    """The REAL GLASSES box: every LAN address (best first, N12), then the provisioning lines
+    with this run's IP, port and token (F4). `adb` = `adb_path()` (path, on PATH?)."""
+    ips = [ips] if isinstance(ips, str) else list(ips)
+    ip, url = ips[0], f"ws://{ips[0]}:{ws_port}/v1/ws"
+    adb_exe, on_path = adb if adb is not None else adb_path()
+    lines = [
         "  +--------------------------- REAL GLASSES ---------------------------+",
         f"  | laptop LAN IP  {ip}",
+        *([f"  |   other addresses: {', '.join(ips[1:])}  (wrong one? restart with "
+           "--glasses <ip>)"] if len(ips) > 1 else []),
         f"  | WS port        {ws_port}      token  {token}",
-        "  | provision the glasses (USB, adb) -- docs/bringup/INSTALL.md §7:",
-        f"  |   adb shell am start -n edith.glasses/edith.app.HudActivity --es ws {url} "
-        f"--es token {token}",
-        f"  | or: tools/bringup.sh --hud --token {token}",
+        "  | provision the glasses (USB) -- docs/bringup/INSTALL.md §7:",
+        f"  |   tools/bringup.sh --hud --peer-ip {ip} --port {ws_port} --token {token}",
+        "  | or by hand:",
+        f"  |   {'adb' if on_path or adb_exe is None else adb_exe} shell am start -n "
+        f"edith.glasses/edith.app.HudActivity --es ws {url} --es token {token}"]
+    if adb_exe is None:
+        lines.append("  |   (adb not found: sdkmanager 'platform-tools', or use bringup.sh)")
+    elif not on_path:
+        lines.append(f"  |   (adb is not on PATH; found {adb_exe})")
+    return "\n".join([
+        *lines,
         "  | the HUD shows COMPANION LOST if it cannot reach the laptop (same Wi-Fi?)",
         "  | confirm on the glasses (voice or temple); typed confirm is refused; /touch works",
         "  +--------------------------------------------------------------------+"])
@@ -480,11 +528,12 @@ class PanelGlasses:
     def stop_all(self) -> None:
         _ui_request(self.base, "/ui/stop", self.token, {})
 
-    def touch(self, kind: str, duration_ms: int | None = None) -> None:
+    def touch(self, kind: str, duration_ms: int | None = None) -> str | None:
+        """HOLD ALL for a triple tap; other taps only come from the temple (-> a note)."""
         if kind == "triple_tap":
             self.stop_all()
-        else:
-            print(f"  ({kind} comes from the glasses temple in --glasses mode)", flush=True)
+            return None
+        return f"  ({kind} comes from the glasses temple in --glasses mode)"
 
     def fetch(self):
         from edith_common.models import HudState
@@ -517,12 +566,13 @@ class PanelGlasses:
             self._task.cancel()
 
 
-def touch_confirm(sup, hold_ms: int = 1200) -> str:
+def touch_confirm(sup, hold_ms: int = 1200, glasses_connected: bool = True) -> str:
     """Companion touch confirm of the open card (C33, SAF-10): `POST /ui/touch/down`, hold, then
-    `POST /ui/touch/up`. The companion stamps both ends and replies with the core's verdict."""
+    `POST /ui/touch/up`. The companion stamps both ends and replies with the core's verdict;
+    a refusal with no glasses connected says so (the card never reached them, F3)."""
     st = sup.glasses.last
     if st is None or st.proposal is None:
-        return "no card open"
+        return "no card open" + ("" if glasses_connected else f": {NO_GLASSES}")
     from edith_common.ports import port
 
     base = f"http://127.0.0.1:{port('http', 0, sup.base)}"
@@ -535,6 +585,8 @@ def touch_confirm(sup, hold_ms: int = 1200) -> str:
         return f"touch refused (HTTP {e.code}: {_http_error(e).get('error')})"
     if r.get("ok"):
         return "touch confirm accepted"
+    if not glasses_connected:
+        return f"touch refused: {NO_GLASSES}"
     return f"touch refused ({r.get('reason') or 'no reason given'})"
 
 
@@ -574,14 +626,18 @@ async def _command(sup, panel: DemoPanel, line: str, presser) -> bool:
     if cmd in ("/help", "/?", "help"):
         panel.p(USAGE)
     elif cmd == "/wav":
-        if presser is None or len(parts) < 2:
-            panel.p("  usage: /wav <file.wav>   (the headless --demo only)")
+        if presser is None:
+            panel.p("  /wav is not available with --glasses (the operator talks into the "
+                    "glasses)")
+        elif len(parts) < 2:
+            panel.p("  usage: /wav <file.wav>")
         else:
             path = line.split(maxsplit=1)[1]
             await presser.press_wav(path)
             panel.p(f"  >> WAV press sent: {path}")
     elif cmd == "/touch":
-        panel.p("  >> " + await loop.run_in_executor(None, touch_confirm, sup))
+        connected = panel.glasses_connected or not glasses
+        panel.p("  >> " + await loop.run_in_executor(None, touch_confirm, sup, 1200, connected))
     elif cmd == "/status":
         panel.status(force=True)
     elif cmd in ("/tap", "/stop"):
@@ -590,7 +646,8 @@ async def _command(sup, panel: DemoPanel, line: str, presser) -> bool:
         if kind not in TAPS or len(parts) > 2:
             panel.p("  usage: /tap triple | double | single   (triple = HOLD ALL)")
         elif glasses:
-            await loop.run_in_executor(None, sup.glasses.touch, TAPS[kind])
+            if note := await loop.run_in_executor(None, sup.glasses.touch, TAPS[kind]):
+                panel.p(note)
         else:
             sup.glasses.touch(TAPS[kind])
     elif cmd == "/jam":
@@ -600,37 +657,59 @@ async def _command(sup, panel: DemoPanel, line: str, presser) -> bool:
     elif glasses and is_typed_confirm(line):
         panel.p(f"  {CONFIRM_HINT}")
     elif glasses:
+        if not panel.glasses_connected:
+            panel.p(f"  {NO_GLASSES}")
         await loop.run_in_executor(None, sup.glasses.say, line)
     else:
         sup.glasses.say(line)
     return True
 
 
+def _is_serial(line: str) -> bool:
+    """Lines that wait their turn (typed utterances, /touch, /wav); the rest answer at once."""
+    cmd = line.split()[0].lower() if line.split() else ""
+    return cmd in ("/touch", "/wav") or not (cmd.startswith("/") or cmd in (
+        "quit", "exit", "help"))
+
+
+def _failed(panel: DemoPanel, e: Exception) -> None:
+    panel.p(f"  command failed: {e}" if isinstance(e, ValueError)
+            else f"  command failed: {type(e).__name__}: {e}")
+
+
 async def interactive(sup, panel: DemoPanel, stdin=None) -> None:
     """Read presenter lines from stdin and act on them (runs until /quit or EOF). A bad line
-    prints why and the prompt comes back: nothing typed ends the demo but /quit (RUN-4)."""
+    prints why and the prompt comes back: nothing typed ends the demo but /quit (RUN-4).
+    Typed lines, /touch and /wav run in order on one worker task, so /status and /stop never
+    wait behind a 1.2 s touch hold or a slow /ui/say."""
     loop = asyncio.get_running_loop()
-    stdin = stdin or sys.stdin
-    q: asyncio.Queue[str | None] = asyncio.Queue()
-
-    def on_stdin() -> None:
-        line = stdin.readline()
-        q.put_nowait(line if line else None)
-
-    try:
-        loop.add_reader(stdin.fileno(), on_stdin)
-    except (NotImplementedError, ValueError, OSError):
+    rd = LineReader(stdin or sys.stdin, panel.out)
+    if not rd.start(loop):
         panel.p("  (stdin not readable; demo runs without input)")
+    panel.line = rd
     panel.p(USAGE)
     presser: AudioPresser | None = getattr(sup, "presser", None)
     mic = presser is not None and presser.has_mic
     if mic:
         panel.p("  MIC: press Enter (or type /ptt) to start talking, Enter again to stop.")
+    serial: asyncio.Queue[str] = asyncio.Queue()
+
+    async def in_order() -> None:
+        while True:
+            line = await serial.get()
+            try:
+                await _command(sup, panel, line, presser)
+            except Exception as e:  # noqa: BLE001 - report, keep the demo alive
+                _failed(panel, e)
+            finally:
+                serial.task_done()
+
+    worker = asyncio.create_task(in_order())
     try:
         while True:
-            prompt = "[talking] Enter to stop > " if presser and presser.talking else "say> "
-            print(prompt, end="", flush=True)
-            line = await q.get()
+            rd.set_prompt("[talking] Enter to stop > " if presser and presser.talking
+                          else "say> ")
+            line = await rd.q.get()
             if line is None:
                 break
             line = line.strip()
@@ -644,16 +723,173 @@ async def interactive(sup, panel: DemoPanel, stdin=None) -> None:
                     if mic:
                         await presser.start_talking()
                     elif line == "/ptt":
-                        panel.p("  no mic: run with --mic (needs `" + MIC_INSTALL + "`)")
+                        panel.p("  mic unavailable (see above); typed lines still work"
+                                if getattr(getattr(sup, "args", None), "mic", False) else
+                                "  no mic: run with --mic (needs `" + MIC_INSTALL + "`)")
                     continue
+                if _is_serial(line):
+                    serial.put_nowait(line)
+                    continue
+                await asyncio.sleep(0)            # a line queued just before starts first
                 if not await _command(sup, panel, line, presser):
                     break
             except Exception as e:  # noqa: BLE001 - report, keep the demo alive
-                panel.p(f"  command failed: {e}" if isinstance(e, ValueError)
-                        else f"  command failed: {type(e).__name__}: {e}")
+                _failed(panel, e)
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(serial.join(), 15)   # /quit after a pasted script
         if presser is not None and presser.talking:
             with contextlib.suppress(Exception):
                 await presser.stop_talking()
     finally:
-        with contextlib.suppress(Exception):
-            loop.remove_reader(stdin.fileno())
+        worker.cancel()
+        panel.line = None
+        rd.close()
+
+
+class LineReader:
+    """Presenter input (F2, F7, R2-6). `os.read` takes every byte that has arrived, decodes it as
+    UTF-8 with replacement and queues each complete line at once, so two lines in one read or a
+    paste never strand a line in a buffer, and bad bytes are a line, not a traceback.
+
+    On a terminal (stdin and stdout both TTYs) it owns the input line, readline-style: cbreak
+    mode (Ctrl-C still interrupts), its own echo, Backspace / Ctrl-U / Ctrl-W, Ctrl-D on an
+    empty line = EOF, arrow keys ignored; `write()` clears the input line, prints the panel
+    line and redraws the prompt with what was typed so far. Otherwise output is plain lines and
+    the prompt is printed as before."""
+
+    def __init__(self, stdin, out, tty: bool | None = None) -> None:
+        self.out = out
+        try:
+            self.fd: int | None = stdin.fileno()
+        except (AttributeError, OSError, ValueError):
+            self.fd = None
+        if tty is None:
+            tty = self.fd is not None and os.isatty(self.fd) and \
+                bool(getattr(out, "isatty", lambda: False)())
+        self.tty = tty
+        self.q: asyncio.Queue[str | None] = asyncio.Queue()
+        self.prompt, self.buf = "", ""
+        self._shown = False                  # the prompt line is on screen
+        self._dec = codecs.getincrementaldecoder("utf-8")("replace")
+        self._partial = ""
+        self._esc = 0                         # 1 after ESC, 2 inside a CSI/SS3 sequence
+        self._cr = False
+        self._saved = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def start(self, loop: asyncio.AbstractEventLoop) -> bool:
+        if self.fd is None:
+            return False
+        try:
+            loop.add_reader(self.fd, self._on_readable)
+        except (NotImplementedError, ValueError, OSError):
+            return False
+        self._loop = loop
+        if self.tty:
+            import termios
+            import tty
+
+            try:
+                self._saved = termios.tcgetattr(self.fd)
+                tty.setcbreak(self.fd)
+            except termios.error:
+                self.tty = False
+        return True
+
+    def close(self) -> None:
+        if self._loop is not None:
+            with contextlib.suppress(Exception):
+                self._loop.remove_reader(self.fd)
+            self._loop = None
+        if self._saved is not None:
+            import termios
+
+            with contextlib.suppress(termios.error, OSError):
+                termios.tcsetattr(self.fd, termios.TCSADRAIN, self._saved)
+            self._saved = None
+        if self.tty and self._shown:
+            self._raw("\r\x1b[2K")
+            self._shown = False
+
+    # ---- output
+    def _raw(self, s: str) -> None:
+        self.out.write(s)
+        self.out.flush()
+
+    def write(self, s: str) -> None:
+        if not self.tty:
+            print(s, file=self.out, flush=True)
+            return
+        self._raw("\r\x1b[2K" + s + "\n" + (self.prompt + self.buf if self._shown else ""))
+
+    def set_prompt(self, prompt: str) -> None:
+        self.prompt = prompt
+        if self.tty:
+            self._shown = True
+            self._redraw()
+        else:
+            print(prompt, end="", file=self.out, flush=True)
+
+    def _redraw(self) -> None:
+        self._raw("\r\x1b[2K" + self.prompt + self.buf)
+
+    # ---- input
+    def _on_readable(self) -> None:
+        try:
+            data = os.read(self.fd, 4096)
+        except (BlockingIOError, InterruptedError):
+            return
+        except OSError:
+            data = b""
+        if not data:                          # EOF: the last unterminated line still counts
+            if self._loop is not None:
+                with contextlib.suppress(Exception):
+                    self._loop.remove_reader(self.fd)
+            tail = self._partial + self._dec.decode(b"", final=True)
+            if tail.strip() and not self.tty:
+                self.q.put_nowait(tail)
+            self.q.put_nowait(None)
+            return
+        text = self._dec.decode(data)
+        if self.tty:
+            self._keys(text)
+            return
+        self._partial += text
+        *lines, self._partial = self._partial.split("\n")
+        for ln in lines:
+            self.q.put_nowait(ln.rstrip("\r"))
+
+    def _keys(self, text: str) -> None:
+        for ch in text:
+            cr, self._cr = self._cr, False
+            if self._esc == 1:
+                self._esc = 2 if ch in "[O" else 0
+            elif self._esc == 2:
+                if "@" <= ch <= "~":
+                    self._esc = 0
+            elif ch == "\x1b":
+                self._esc = 1
+            elif ch in "\r\n":
+                if ch == "\n" and cr:
+                    continue                  # CR LF (a paste): one line
+                self._cr = ch == "\r"
+                line, self.buf, self._shown = self.buf, "", False
+                self._raw("\n")
+                self.q.put_nowait(line)
+            elif ch == "\x04":
+                if not self.buf:
+                    self.q.put_nowait(None)
+            elif ch in "\x7f\x08":
+                self.buf = self.buf[:-1]
+                self._redraw()
+            elif ch == "\x15":
+                self.buf = ""
+                self._redraw()
+            elif ch == "\x17":
+                head = self.buf.rstrip()
+                self.buf = head[:head.rfind(" ") + 1]
+                self._redraw()
+            elif ch == "\t" or ch >= " ":
+                ch = " " if ch == "\t" else ch
+                self.buf += ch
+                self._raw(ch)
