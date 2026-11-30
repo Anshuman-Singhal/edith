@@ -26,7 +26,9 @@ lookback → queue → latest live-track states (incl. LKPs), dropping expired. 
 is re-checked against the current track state and the scope guard first: nothing describing a
 track that has since become friend-associated, dismissed or retracted is re-sent (C52, C99).
 Rows a previous process left in the same file carry their stored provenance; of those only
-deletes and human rows (MARK, reclassify, NAI) are sent (R2-1).
+deletes and human rows (MARK, reclassify, NAI) are sent (R2-1). The flush is a task that
+yields to the loop every `FLUSH_BATCH` rows (events built meanwhile queue behind it); a row
+leaves the outbox only once sent.
 """
 
 from __future__ import annotations
@@ -165,6 +167,7 @@ class TakService:
         self._link_cbs: list[Callable[[str, int], None]] = []
         self._cot_cbs: list[Callable[[CotEvent], None]] = []
         self._task: asyncio.Task | None = None
+        self._flushing: asyncio.Task | None = None    # a recovery flush yielding to the loop
 
     # ------------------------------------------------------------ lifecycle
     async def start(self) -> None:
@@ -172,9 +175,10 @@ class TakService:
         self._task = asyncio.create_task(self._run())
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
-            await asyncio.gather(self._task, return_exceptions=True)
+        for t in (self._task, self._flushing):
+            if t:
+                t.cancel()
+                await asyncio.gather(t, return_exceptions=True)
         await self.transport.stop()
 
     async def _run(self) -> None:
@@ -219,7 +223,7 @@ class TakService:
         elif prov.kind in ("delete", "retract"):
             self._live.pop(ev.uid, None)
         keep = ev.stale_ms if keep_until_ms is None else keep_until_ms
-        if self.monitor.state == "ok":
+        if self.monitor.state == "ok" and self._flushing is None:  # mid-flush: queue behind it
             self.transport.send(data)
             self.stats["sent"] += 1
             self._lookback.append((now, ev.uid, prov.kind, ev.time_ms, keep, data, prov))
@@ -250,41 +254,85 @@ class TakService:
             self._lookback.clear()
             self.outbox.add_lookback(rows)
         elif state == "ok":
-            self._flush(now)
+            self._start_flush()
         for cb in self._link_cbs:
             cb(state, now)
 
-    def _flush(self, now: int) -> None:
+    FLUSH_BATCH = 500
+
+    def _start_flush(self) -> None:
+        """On the loop the flush is a task that yields after every `FLUSH_BATCH` rows (and new
+        events queue behind it); without a running loop (sync callers) it runs to the end."""
+        if self._flushing is not None:
+            return                          # the running flush re-reads the link per batch
+        steps = self._flush()
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            for _ in steps:
+                pass
+            return
+
+        async def run() -> None:
+            try:
+                for _ in steps:
+                    await asyncio.sleep(0)
+            except Exception:  # noqa: BLE001 - the rows stay queued for the next recovery
+                log.exception("TAK flush failed")
+            finally:
+                self._flushing = None
+        self._flushing = loop.create_task(run())
+
+    def _flush(self):
         """Recovery order (C54, C99): lookback → queue → latest live-track states, each event
         re-checked against what we know *now*. A track update followed by a delete of its uid
         is dropped (the delete keeps its place; an undo after it is sent after it). Rows a
         previous process queued (`restored`, R2-1) have no live state: only retractions and
         human rows (MARK, reclassify, NAI) go, re-checked against their stored provenance and
-        the last stored association/dismissal of their uid."""
-        items = self.outbox.drain(now)
-        items += [Queued(uid, "track", to_xml(ev).encode(), Provenance("track"))
-                  for uid, ev in self._live.items() if ev.stale_ms > now]
-        by_uid = {st.uid: st for st in self._tracks.values()}
-        retracted_at = {q.uid: i for i, q in enumerate(items) if q.kind in ("delete", "retract")}
-        stored = {q.uid: q.prov for q in items if q.restored}
-        for i, q in enumerate(items):
-            if not (q.kind == "track" and i < retracted_at.get(q.uid, -1)) and \
-                    self._still_sendable(q, by_uid.get(q.uid), stored.get(q.uid)):
-                self.transport.send(q.data)
-                self.stats["sent"] += 1
-            else:
-                self.stats["flush_dropped"] += 1
-        self.stats["flushes"] += 1
+        the last stored association/dismissal of their uid. A generator: it yields after each
+        batch; a row leaves the outbox only once it was sent (or dropped by the re-check), and
+        a link lost mid-flush leaves the rest queued."""
+        handled: list[int] = []
+        try:
+            while True:
+                if self.monitor.state != "ok":
+                    return
+                batch = self.outbox.take(self.clock.now_ms(), self.FLUSH_BATCH)
+                if not batch:
+                    break
+                by_uid = {st.uid: st for st in self._tracks.values()}
+                for q in batch:
+                    self._flush_one(q, by_uid)
+                    handled.append(q.seq)
+                self.outbox.done(handled)
+                handled.clear()
+                yield
+            now = self.clock.now_ms()
+            by_uid = {st.uid: st for st in self._tracks.values()}
+            for uid, ev in list(self._live.items()):
+                if ev.stale_ms > now:
+                    self._flush_one(Queued(uid, "track", to_xml(ev).encode(),
+                                           Provenance("track")), by_uid)
+            self.stats["flushes"] += 1
+        finally:
+            self.outbox.done(handled)
+            self.outbox.release()
 
-    def _still_sendable(self, q: Queued, st: _TrackState | None, last: Provenance | None
-                        ) -> bool:
+    def _flush_one(self, q: Queued, by_uid: dict[str, _TrackState]) -> None:
+        if not (q.kind == "track" and q.retracted) and self._still_sendable(q, by_uid.get(q.uid)):
+            self.transport.send(q.data)
+            self.stats["sent"] += 1
+        else:
+            self.stats["flush_dropped"] += 1
+
+    def _still_sendable(self, q: Queued, st: _TrackState | None) -> bool:
         ev = parse(q.data)
         gone = st is not None and (st.assoc or st.dismissed or not st.live)
         if q.restored:
             if q.kind not in ("delete", "retract") and not (
                     q.prov.affiliation_src == "human" or ev.how == "h-e"):
                 return False  # a machine row nobody can re-check (R2-1)
-            if q.kind == "track" and (gone or last.assoc_friend_uid or last.dismissed):
+            if q.kind == "track" and (gone or q.last_gone):
                 return False
             return self.guard.check(ev, q.prov) is None
         if q.kind == "track" and gone:

@@ -90,14 +90,19 @@ class LinkMonitor:
 
 
 class Queued(NamedTuple):
-    """One drained outbox row. `restored`: queued by an earlier process on the same file, so
-    no in-memory track state describes it; `prov` is what was stored with the row."""
+    """One outbox row taken for sending. `restored`: queued by an earlier process on the same
+    file, so no in-memory track state describes it; `prov` is what was stored with the row.
+    `retracted`: a delete/retract of the same uid is queued after it. `last_gone`: the last
+    restored row of its uid was stored friend-associated or dismissed."""
 
     uid: str
     kind: str
     data: bytes
     prov: Provenance
     restored: bool = False
+    seq: int = 0
+    retracted: bool = False
+    last_gone: bool = False
 
 
 class Outbox:
@@ -112,12 +117,16 @@ class Outbox:
     `PRUNE_EVERY` enqueues. Above `max_rows` the oldest `droppable` row (a machine `m-f` track
     update) goes first, then the oldest row of any kind. Enqueue is O(log n) (indexed, with a
     Python row count) and WAL checkpoints run on a helper thread, so a full outbox costs the
-    event loop well under 1 ms per event (R2-6)."""
+    event loop well under 1 ms per event (R2-6).
+
+    Sending is `take()` (the next batch, marked in flight) → send → `done(seqs)` (deleted only
+    then); `release()` returns unsent in-flight rows to the queue. Rows in flight when the
+    process died are queued again at open, so a crash mid-flush loses nothing."""
 
     PRUNE_EVERY = 256
     COLS = ("seg INTEGER, uid TEXT, kind TEXT, time_ms INTEGER, stale_ms INTEGER,"
             " droppable INTEGER DEFAULT 0, src TEXT, assoc TEXT, track_id TEXT,"
-            " dismissed INTEGER DEFAULT 0, data BLOB")
+            " dismissed INTEGER DEFAULT 0, data BLOB, inflight INTEGER DEFAULT 0")
 
     def __init__(self, path: str = ":memory:", *, now_ms: int | None = None,
                  max_rows: int = 20_000):
@@ -134,11 +143,15 @@ class Outbox:
         if cols and "dismissed" not in cols:  # pre-R2-1 file: rows carry no provenance
             log.warning("TAK outbox %s has no provenance columns: discarding it", path)
             db.execute("DROP TABLE outbox")
+        elif cols and "inflight" not in cols:
+            db.execute("ALTER TABLE outbox ADD COLUMN inflight INTEGER DEFAULT 0")
         db.execute(f"CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT,"
                    f" {self.COLS})")
         db.execute("CREATE INDEX IF NOT EXISTS outbox_uid ON outbox (uid, kind, seg)")
         db.execute("CREATE INDEX IF NOT EXISTS outbox_drop ON outbox (droppable, seq)")
         db.execute("CREATE INDEX IF NOT EXISTS outbox_stale ON outbox (stale_ms)")
+        db.execute("CREATE INDEX IF NOT EXISTS outbox_next ON outbox (inflight, seg, seq)")
+        db.execute("UPDATE outbox SET inflight=0 WHERE inflight=1")  # a crash mid-flush
         self.stats = {"enqueued": 0, "compacted": 0, "lookback": 0, "dropped_expired": 0,
                       "dropped_cap": 0, "flushed": 0, "restored": 0}
         self._n = 0
@@ -147,6 +160,10 @@ class Outbox:
         self._n = db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
         self.stats["restored"] = self._n
         self._first_seq = db.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM outbox").fetchone()[0]
+        # uid -> the last restored row of that uid was friend-associated or dismissed (R2-1);
+        # SQLite takes the bare columns from the row that holds the MAX
+        self._last_gone = {u: bool(a) or bool(d) for u, a, d, _ in db.execute(
+            "SELECT uid, assoc, dismissed, MAX(seg * 4294967296 + seq) FROM outbox GROUP BY uid")}
         self._since_prune = 0
 
     def close(self) -> None:
@@ -210,15 +227,37 @@ class Outbox:
     def __len__(self) -> int:
         return self._n
 
-    def drain(self, now_ms: int) -> list[Queued]:
-        """All unexpired rows, lookback first, then the queue, each in enqueue order. The
-        caller re-checks each against current state before sending."""
+    def take(self, now_ms: int, n: int = 500) -> list[Queued]:
+        """The next `n` unexpired rows not in flight (lookback first, then the queue, each in
+        enqueue order), now marked in flight. The caller re-checks each against current state,
+        sends it, then calls `done()`."""
         self._prune(now_ms)
-        rows = self.db.execute("SELECT seq, uid, kind, src, assoc, track_id, dismissed, data"
-                               " FROM outbox ORDER BY seg, seq").fetchall()
-        self.db.execute("DELETE FROM outbox")
-        self._n = 0
+        rows = self.db.execute(
+            "SELECT o.seq, o.uid, o.kind, o.src, o.assoc, o.track_id, o.dismissed, o.data,"
+            " EXISTS (SELECT 1 FROM outbox d WHERE d.uid = o.uid AND d.kind IN"
+            "  ('delete', 'retract') AND (d.seg, d.seq) > (o.seg, o.seq))"
+            " FROM outbox o WHERE o.inflight = 0 ORDER BY o.seg, o.seq LIMIT ?", (n,)).fetchall()
+        self._each("UPDATE outbox SET inflight=1 WHERE seq IN ({})", [r[0] for r in rows])
         self.stats["flushed"] += len(rows)
-        return [Queued(u, k, bytes(d), Provenance(k, src, assoc, tid, bool(dis)),
-                       seq < self._first_seq)
-                for seq, u, k, src, assoc, tid, dis, d in rows]
+        out = []
+        for seq, u, k, src, assoc, tid, dis, d, ret in rows:
+            restored = seq < self._first_seq
+            out.append(Queued(u, k, bytes(d), Provenance(k, src, assoc, tid, bool(dis)), restored,
+                              seq, bool(ret), restored and self._last_gone.get(u, False)))
+        return out
+
+    def done(self, seqs: list[int]) -> None:
+        """Delete rows that were sent (or dropped by the re-check)."""
+        self._n -= self._each("DELETE FROM outbox WHERE seq IN ({})", seqs)
+
+    def _each(self, sql: str, seqs: list[int]) -> int:
+        """One statement (one transaction) per 500 seqs; returns the rows changed."""
+        n = 0
+        for i in range(0, len(seqs), 500):
+            part = seqs[i:i + 500]
+            n += self.db.execute(sql.format(",".join("?" * len(part))), part).rowcount
+        return n
+
+    def release(self) -> None:
+        """Return every in-flight row to the queue (a flush that stopped early)."""
+        self.db.execute("UPDATE outbox SET inflight=0 WHERE inflight=1")
