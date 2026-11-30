@@ -95,7 +95,9 @@ D4 ships ≥400 synthetic fixtures plus ≥150 fixtures captured from real Moons
 
 **Typed confirm with real glasses (L29).** A `panel` press may propose, cancel, respond and stop, but a typed `confirm` is refused (toast `TYPED CONFIRM REFUSED · CONFIRM ON THE GLASSES, OR /TOUCH`; `confirm_rule` has no class for `panel`, so it can never confirm). The presenter confirms on the glasses or with `/touch` (companion touch). Typed text never bypasses the L28 gate for a press made on the glasses.
 
-**Aborted presses (review GLS-2).** `voice.session.stop.reason` decides whether the press is submitted. `up`, `key_up`, `cap` (and no reason, from headless/replay clients) submit it; every other reason, known or unknown (`second_pointer`, `slide`, `cancel`, `redown`, `wear`, `pause`, `link`, `key_lost`, `early_up`, ...; hud §11.4), aborts it: the VoiceService drops the ASR session without a final, and the core forgets the press, so neither a late ASR line nor the trailing `ptt_up` can confirm (`confirm_rule.SUBMIT_REASONS`). The glasses send the stop before `ptt_up`.
+**Aborted presses (review GLS-2, L32).** `voice.session.stop.reason` decides whether the press is submitted. `up`, `key_up`, `cap` (and no reason, from headless/replay clients) submit it; every other reason, known or unknown (`second_pointer`, `slide`, `cancel`, `redown`, `wear`, `pause`, `link`, `key_lost`, `early_up`, ...; hud §11.4), aborts it. **An aborted press can stop, never confirm or command:** the VoiceService finalizes the ASR session at once and marks the result `aborted`; `safety_sink` then feeds no lines to the core and applies only a `safety_stop` parsed from the joined text (any other intent is logged as `voice.ignored`); the core has already forgotten the press, so neither a late ASR line nor the trailing `ptt_up` can confirm (`confirm_rule.SUBMIT_REASONS`). A press open when its glasses session drops is finalized the same way. The glasses send the stop before `ptt_up`.
+
+**Sessions (L33).** The newest glasses session is the active one (`SafetyCore.active_session`); only it confirms or commands. A triple tap, and a press whose text parses as a `safety_stop`, stop from **every** authenticated glasses session. Each session has its own VoiceService (one shared ASR thread), so a press on one never cuts another's.
 
 A Confirmation is valid only if **all** of the following hold:
 
@@ -165,20 +167,22 @@ Moonshine gives no confidence (`conf: null`). `ScriptedEngine` is the model-free
   (`voice/snr.py`); `SessionResult.snr_db` goes with every line to `SafetyCore.on_voice_line`
   (L28 gate, §7.2).
 
-**Runtime wiring (D3a, `world/wiring.py`).** One `VoiceService` per companion, fed by the glasses
-session that opened the voice session: `glasses.voice.session.start` → core, then service;
+**Runtime wiring (D3a, `world/wiring.py`).** One `VoiceService` per glasses session:
+`glasses.voice.session.start` → core (active session only), then that session's service;
 `glasses.binary.audio.up` → service; `ptt_up`/`bt_ptt_up` → core, then `press_end`;
-`session.closed` → `reset`. Finals go to the glasses (`voice.final`/`voice.partial` broadcast),
-to the eventlog (`voice.final` with `engine`, `lines`, `snr_db`, `end_to_final_ms`), and to the
-core: lines → `on_voice_line`, then D4 `interpret(joined, "written", ctx at PTT release)` →
-`on_intent`. `EDITH_ASR=auto` (default: Moonshine loaded at the first audio press if fetched),
+`session.closed` → `abort_open` (stop-only finals, L32). Finals go to that glasses session
+(`voice.final`/`voice.partial`),
+to the eventlog (`voice.final` with `engine`, `lines`, `snr_db`, `end_to_final_ms`, `aborted`,
+`active`), and through `safety_sink` (the one voice → core path) to the core: lines →
+`on_voice_line`, then D4 `interpret(joined, "written", ctx at PTT release)` → `on_intent`; for an
+aborted press or a non-active session only a `safety_stop` applies. `EDITH_ASR=auto` (default: Moonshine loaded at the first audio press if fetched),
 `preload` (at start-up; the demo audio paths), `off`. `POST /ui/touch/down {proposal_id}` then
 `POST /ui/touch/up {proposal_id}` on :7401 (loopback, `Authorization: Bearer <token>`, JSON,
 L30) is the companion touch confirm. The core runs before the downlink: `on_final` is called
 first and `voice.final`/`voice.partial` go out fire-and-forget, so a client that stops reading
 never delays a spoken STOP (SAF-4). A spoken or tapped STOP is handled before any timer, and
-`stop()` isolates every asset (SAF-2, SAF-12). The SNR gate skips a leading run of digital
-silence (mic warm-up), so zero buffers never become the noise floor (SAF-9). Tested end to end by
+`stop()` isolates every asset (SAF-2, SAF-12). The SNR gate drops every frame below −80 dBFS,
+wherever it is in the press, so zero buffers never become the noise floor (SAF-9, R2-3). Tested end to end by
 `companion/tests/voice/test_voice_up_mock.py` (`integration`, `needs_data`): replay WAV → `edith
 up` → Moonshine → card → `card_shown` → "confirm" WAV → Drone 1 AUTO.MISSION on Mock; then a
 0 dB "confirm" refused as TOO LOUD and a `/ui/touch` hold confirming.
@@ -228,16 +232,23 @@ p95 687 ms; end of speech → final incl. the 150 ms tail p50 389 ms, p95 837 ms
 ### 7.2 L28 noise gate (2026-11-29)
 
 **Estimator** (`voice/snr.py`, same code live and in the suite). 20 ms frame powers of the
-press audio (pre-roll and tail included, wire-gap fill excluded, floor −100 dBFS). Noise
-`N = 2.3 × mean(quietest 20 % of frames)`; speech `S = mean(frames > N + 3 dB) − N`;
-`snr = 10·log10(S/N)` clipped to [−20, 60] dB; no active frame → −20 dB (refused). The press's
-pre-roll (≥300 ms from finger DOWN) and 150 ms tail supply the quiet frames.
+press audio (pre-roll and tail included, wire-gap fill excluded). Every frame below −80 dBFS
+(digital silence or near-silence: mic warm-up, a dropout or underrun, zeros at the close) is
+dropped wherever it is (review R2-3); fewer than 25 frames (0.5 s) left → −20 dB (unknown,
+refused; touch still confirms). Noise `N = 2.3 × mean(quietest 20 % of frames)`; speech
+`S = mean(frames > N + 3 dB) − N`; `snr = 10·log10(S/N)` clipped to [−20, 60] dB; no active
+frame → −20 dB (refused). The press's pre-roll (≥300 ms from finger DOWN) and 150 ms tail
+supply the quiet frames. Property-tested over random placement of silence runs: a 0 dB press
+never passes, a 20 dB press never fails. Since zero padding is no longer noise, clean
+zero-padded Kokoro clips read on their own quiet frames: "confirm" 32–52 dB, longer commands
+13–33 dB (measured 2026-11-29); a residual: a warm-up at about −70 dBFS (above the floor) still
+lowers the noise estimate.
 
 **Calibration** against the D10a mixes (`python -m edith_companion.voice.snr`: "confirm" + 16
 lures × 3 voices × 2 seeds = 102 presses per SNR; error = estimate − mix SNR): `NOISE_K = 2.3`
 puts the median error at the 10 dB gate at −0.02 dB (p10 −0.64, p90 +1.07; 52 % read < 10 dB).
 Median error 0 dB +2.8, 5 dB +1.1, 15 dB −0.75, 20 dB −1.2; every 5/0 dB mix reads < 10 dB,
-every 15/20 dB mix reads ≥ 10 dB, clean Kokoro reads 60 dB. On *stationary* white noise the
+every 15/20 dB mix reads ≥ 10 dB (clean, zero-padded Kokoro: see above). On *stationary* white noise the
 estimate reads 3–5 dB low (tested): more presses refused, the safe side (L26). So about half of
 the presses mixed at exactly 10 dB are refused by design.
 

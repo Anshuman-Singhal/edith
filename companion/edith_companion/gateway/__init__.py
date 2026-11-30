@@ -6,6 +6,12 @@ WS rules:
   `{role: companion, proto: [1]}` followed at once by a `hud.state` snapshot.
 - With `allow_text_injection` (set by the supervisor only with `--headless`, C87) a hello whose
   role is `glasses` or `emulator` is refused (close code 4403).
+- Sessions (L33): every authenticated session is a glasses session; the newest one is the active
+  one (the safety core owns that, `SafetyCore.active_session`). A new `glasses` or `emulator`
+  session closes the older session of the same role (close code 4409 "replaced"): that is the
+  same device reconnecting, and its half-open socket must not stay a silent HUD. `fake`
+  (scripted and dev clients) sessions are never replaced, so a dev tool next to a run never
+  kills the run's FakeGlasses.
 - `voice.text` is accepted only with `allow_text_injection` and only inside that session's PTT
   window (`ptt_down`/`bt_ptt_down` .. the matching `ptt_up`/`bt_ptt_up`; temple and BT windows
   are tracked separately, SAF-17); it becomes the session final (`voice.final`, `engine: text`,
@@ -13,6 +19,10 @@ WS rules:
 - `sys.ping` 1 Hz both ways; pongs echo `t0_ms` and add `t1_ms`/`t2_ms`. RTT only.
 - `hud.state` on change at ≤10 Hz plus a 2 Hz heartbeat (wall clock: glasses rates are wall).
 - Binary frames use `edith_common.binframe`; `audio.up` is forwarded only inside a PTT window.
+  Downlink `video.*` frames go only to sessions that render video (`glasses`, `emulator`), are
+  coalesced to the latest frame per stream and are sent last: control and text frames first
+  (FIFO), then the latest `hud.state`, then video (runtime review R2-4), so a slow link drops
+  video frames and never freezes the HUD.
 - Liveness (review RUN-2, SAF-4): every session has its own writer task and a bounded send queue
   (`hud.state` is coalesced to the latest one), so one client that stops reading never delays
   another client, the HUD loop or a broadcast. A send that takes longer than
@@ -31,13 +41,18 @@ loopback peers only (403), `Authorization: Bearer <token>` (401), POST bodies
   confirm (`touch_companion`, voice §5). The companion stamps both ends on its own clock
   (SAF-10); an `up` without a matching `down` or a hold over 10 s is refused. The `up` reply
   carries the core's verdict: `{ok: true|false, proposal_id, held_ms, reason}`. Bus `ui.touch
-  {proposal_id, down_ms, up_ms, result}`.
-- `POST /ui/stop {}`: HOLD ALL (`ui.stop`), always available in every mode (C08, C33, SAF-11).
+  {proposal_id, down_ms, up_ms}`; the handler writes `result`/`reason` into it, and the gateway
+  then publishes `ui.touch.result` with the verdict (logged after it, R2-5). `ui.say` and
+  `ui.stop` follow the same request → `.result` pattern.
+- `POST /ui/stop {}`: HOLD ALL (`ui.stop`), always available in every mode (C08, C33, SAF-11);
+  `./edith stop` calls it. Reply `{ok: true, stop: SafetyStop}`, or HTTP 500 when no stop was
+  issued (the core raised, or there is no safety core).
 - `GET /ui/hud`: the current `hud.state` body.
 - `POST /ui/say {text}`: the presenter panel (`./edith up --demo --glasses` only, env
   `EDITH_LOCAL_SAY=1`, never over the WS): bus `ui.say`, a typed press against the active
   glasses session. Reply `{ok: true, text, result}`; a typed `confirm` is refused with HTTP 409
-  `{ok: false, error: "typed_confirm_refused", hint}` (L29), an unparsed line with 422.
+  `{ok: false, error: "typed_confirm_refused", hint}` (L29), an unparsed line with 422, a core
+  error with 500 (R2-5).
 """
 
 from __future__ import annotations
@@ -64,6 +79,7 @@ from edith_companion.world import HudProjectorPort, MinimalHudProjector, World
 from . import auth
 
 __all__ = ["Gateway", "Session", "CLOSE_AUTH", "CLOSE_REFUSED_ROLE", "CLOSE_PROTO", "CLOSE_SLOW",
+           "CLOSE_REPLACED",
            "HEARTBEAT_S", "SEND_TIMEOUT_S", "SEND_QUEUE_MAX", "TOUCH_MAX_MS"]
 
 log = logging.getLogger("edith.gateway")
@@ -72,6 +88,9 @@ CLOSE_PROTO = 4400
 CLOSE_AUTH = 4401
 CLOSE_REFUSED_ROLE = 4403
 CLOSE_SLOW = 4408
+CLOSE_REPLACED = 4409
+REPLACED_ROLES = ("glasses", "emulator")   # a reconnect of the same device replaces it (L33)
+VIDEO_ROLES = ("glasses", "emulator")      # sessions that draw the inset video
 PROTO = [1]
 PTT_DOWN = {"ptt_down": "ptt", "bt_ptt_down": "bt_ptt"}
 PTT_UP = {"ptt_up": "ptt", "bt_ptt_up": "bt_ptt"}
@@ -96,6 +115,7 @@ class Session:
     hud_sent: int = 0
     outq: deque = field(default_factory=deque)           # str | bytes frames, in order
     hud_raw: str | None = None                           # latest hud.state, not yet sent
+    video: dict[str, bytes] = field(default_factory=dict)  # latest frame per video stream
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     writer: asyncio.Task | None = None
     dead: bool = False
@@ -109,8 +129,13 @@ class Gateway:
     def __init__(self, config, bus: Bus, world: World, clock: ScaledClock | None = None,
                  projector: HudProjectorPort | None = None, health: Any = None) -> None:
         self.cfg = config
-        if not config.token:                 # L30: never run with an empty token
-            config.token = os.environ.get("EDITH_TOKEN") or auth.new_token()
+        # L30, R2-4: never an empty or fixed token. `--token`, else EDITH_TOKEN, else a fresh
+        # random one (`token_generated`: the companion prints it; it is in runs/<ts>/token).
+        self.token_generated = False
+        if not config.token:
+            config.token = os.environ.get("EDITH_TOKEN") or ""
+        if not config.token:
+            config.token, self.token_generated = auth.new_token(), True
         self.bus = bus
         self.world = world
         self.clock = clock or ScaledClock.from_env()
@@ -120,6 +145,7 @@ class Gateway:
         self.sessions: dict[str, Session] = {}
         self._runners: list[web.AppRunner] = []
         self._tasks: list[asyncio.Task] = []
+        self._closing: set[asyncio.Task] = set()
         self._dirty = asyncio.Event()
         self._hud_seq = itertools.count()
         self._last_hud_wall = 0.0
@@ -170,6 +196,9 @@ class Gateway:
                 await t
         for s in list(self.sessions.values()):
             await self._close(s, 1001, "companion stopping")
+        for t in list(self._closing):
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await t
         for r in self._runners:
             with contextlib.suppress(Exception):
                 await r.cleanup()
@@ -202,10 +231,12 @@ class Gateway:
                 s.wake.clear()
                 while not s.dead:
                     hud = False
-                    if s.outq:
+                    if s.outq:                       # control/text: first, in order
                         frame = s.outq.popleft()
-                    elif s.hud_raw is not None:
+                    elif s.hud_raw is not None:      # then the latest HUD
                         frame, s.hud_raw, hud = s.hud_raw, None, True
+                    elif s.video:                    # video last, oldest stream first
+                        frame = s.video.pop(next(iter(s.video)))
                     else:
                         break
                     send = s.ws.send_bytes if isinstance(frame, bytes) else s.ws.send_str
@@ -224,6 +255,7 @@ class Gateway:
             return
         s.dead = True
         s.outq.clear()
+        s.video.clear()
         self.stats["slow_closed"] += 1
         log.warning("closing session %s (%s): %s", s.session_id, s.role, why)
         self.bus.publish("gateway.slow_client", {"session_id": s.session_id, "role": s.role,
@@ -231,6 +263,19 @@ class Gateway:
         tr = s.request.transport if s.request is not None else None
         if tr is not None:
             tr.abort()
+
+    def _replace(self, old: Session, new: Session) -> None:
+        """`old` is the same device's previous session (L33): close it (4409). Its inputs keep
+        arriving until the close completes; they can only stop (it is not the active one)."""
+        old.dead = True
+        old.outq.clear()
+        log.info("session %s (%s) replaced by %s", old.session_id, old.role, new.session_id)
+        self.bus.publish("gateway.replaced", {"session_id": old.session_id, "role": old.role,
+                                              "by": new.session_id})
+        t = asyncio.get_running_loop().create_task(
+            self._close(old, CLOSE_REPLACED, f"replaced by {new.session_id}"))
+        self._closing.add(t)
+        t.add_done_callback(self._closing.discard)
 
     async def _close(self, s: Session, code: int, why: str) -> None:
         if s.writer is not None:
@@ -245,6 +290,12 @@ class Gateway:
     async def _send(self, s: Session, type_: str, body) -> None:
         self._enqueue(s, self._env(type_, body))
 
+    async def send_to(self, session_id: str, type_: str, body) -> None:
+        """One message to one session (a no-op once it has gone)."""
+        s = self.sessions.get(session_id)
+        if s is not None:
+            self._enqueue(s, self._env(type_, body))
+
     async def broadcast(self, type_: str, body) -> None:
         raw = self._env(type_, body)
         for s in list(self.sessions.values()):
@@ -252,8 +303,14 @@ class Gateway:
 
     async def send_binary(self, header: dict, payload: bytes) -> None:
         frame = binframe.pack(header, payload)
+        stream = str(header.get("stream", ""))
         for s in list(self.sessions.values()):
-            self._enqueue(s, frame)
+            if not stream.startswith("video."):
+                self._enqueue(s, frame)
+            elif s.role in VIDEO_ROLES and not (s.dead or s.ws.closed):
+                s.video.pop(stream, None)            # coalesce: only the latest frame
+                s.video[stream] = frame
+                s.wake.set()
 
     def hud_state(self):
         return self.projector.project(self.world, self.clock.now_ms(), next(self._hud_seq))
@@ -306,6 +363,10 @@ class Gateway:
         session.writer = asyncio.create_task(self._writer(session),
                                              name=f"gateway.tx.{session.session_id}")
         self.sessions[session.session_id] = session
+        if session.role in REPLACED_ROLES:
+            for old in [x for x in self.sessions.values()
+                        if x is not session and x.role == session.role and not x.dead]:
+                self._replace(old, session)
         self.bus.publish("session.open", {"session_id": session.session_id,
                                           "role": session.role})
         try:
@@ -428,7 +489,8 @@ class Gateway:
         if stream == "audio.up" and not s.ptt_open:
             return  # audio only inside a PTT window
         self.bus.publish(f"glasses.binary.{stream}", {"session_id": s.session_id,
-                                                      "header": hdr, "payload": payload})
+                                                      "role": s.role, "header": hdr,
+                                                      "payload": payload})
 
     # ------------------------------------------------------------------ HTTP
     async def _healthz(self, request: web.Request) -> web.Response:
@@ -488,9 +550,8 @@ class Gateway:
         held_wall_ms = (time.monotonic() - t[2]) * 1000
         if held_wall_ms > TOUCH_MAX_MS:
             return self._no(409, f"hold over {TOUCH_MAX_MS // 1000} s")
-        rec = {"proposal_id": pid, "down_ms": t[1], "up_ms": up, "result": None,
-               "reason": "no safety core"}
-        self.bus.publish("ui.touch", rec)
+        rec = self._ask("ui.touch", {"proposal_id": pid, "down_ms": t[1], "up_ms": up},
+                        result=None, reason="no safety core")
         return web.json_response({"ok": rec["result"] is True, "proposal_id": pid,
                                   "held_ms": round(held_wall_ms), "reason": rec["reason"]})
 
@@ -503,11 +564,12 @@ class Gateway:
         text = str(b.get("text") or "").strip()
         if not text or len(text) > 300:
             return self._no(400, "need {text}: 1..300 chars")
-        rec = {"text": text, "t_recv_ms": self.clock.now_ms(), "result": None, "error": None,
-               "hint": None}
-        self.bus.publish("ui.say", rec)
+        rec = self._ask("ui.say", {"text": text, "t_recv_ms": self.clock.now_ms()},
+                        result=None, error=None, hint=None)
+        if rec["result"] is None and rec["error"] is None:
+            rec["error"] = "no safety core"
         if rec["error"] is not None:                     # 409: typed confirm refused (L29)
-            status = 409 if rec["error"] == "typed_confirm_refused" else 422
+            status = {"typed_confirm_refused": 409, "unparsed": 422}.get(rec["error"], 500)
             return web.json_response({"ok": False, "text": text, "error": rec["error"],
                                       "hint": rec["hint"]}, status=status)
         return web.json_response({"ok": True, "text": text, "result": rec["result"]})
@@ -516,9 +578,23 @@ class Gateway:
         _b, no = await self._ui(request)
         if no is not None:
             return no
-        rec = {"source": "companion", "result": None}
-        self.bus.publish("ui.stop", rec)
+        rec = self._ask("ui.stop", {"source": "companion"}, result=None)
+        if rec["result"] is None:                        # the core raised, or no core
+            return web.json_response({"ok": False, "stop": None,
+                                      "error": rec.get("error") or "stop not issued"},
+                                     status=500)
         return web.json_response({"ok": True, "stop": rec["result"]})
+
+    def _ask(self, topic: str, req: dict, **defaults: Any) -> dict:
+        """Publish a `/ui/*` request on the bus; its handler writes the verdict into the
+        record. The event log sees the request as sent, then `<topic>.result` with the verdict
+        (review R2-5), never a request row with a placeholder verdict."""
+        rec = dict(req)
+        self.bus.publish(topic, rec)
+        for k, v in defaults.items():
+            rec.setdefault(k, v)
+        self.bus.publish(f"{topic}.result", dict(rec))
+        return rec
 
     async def _ui_hud(self, request: web.Request) -> web.Response:
         _b, no = await self._ui(request, body=False)

@@ -6,7 +6,7 @@ dropped and logged as `outbound.blocked`.
 
 | Class | Messages | Rule |
 |---|---|---|
-| MOTION | `COMMAND_*` 400 arm/disarm, 22 takeoff, 192 reposition, 34 orbit, 300 mission start, 20 RTL, 21 land, 178 speed, 176 set-mode ≠ AUTO.LOITER; `MISSION_COUNT`/`MISSION_ITEM_INT`/`MISSION_CLEAR_ALL` of mission type (or type ALL for clear) | a DISPATCHED proposal for this asset with a Confirmation later than the last SafetyStop on it |
+| MOTION | `COMMAND_*` 400 arm/disarm, 22 takeoff, 192 reposition, 34 orbit, 300 mission start, 20 RTL, 21 land, 178 speed, 176 set-mode ≠ AUTO.LOITER; `MISSION_COUNT`/`MISSION_ITEM_INT`/`MISSION_CLEAR_ALL` of mission type (or type ALL for clear) | `authorizer(asset_id, proposal_id)` is True: the safety core's `authorize_motion` (a DISPATCHED proposal for this asset with a Confirmation later than the last SafetyStop on it, I1/I7). No authorizer: every MOTION is blocked (fail closed) |
 | SAFE | 176 set-mode AUTO.LOITER (the hold) and its retries | always, except never for a `lost` link (holds are never queued) |
 | CONFIG | `HEARTBEAT`, `SET_MESSAGE_INTERVAL` (msg or cmd 511) | any time |
 | CONFIG | `PARAM_SET`, `PARAM_REQUEST_READ`, fence-type `MISSION_COUNT`/`MISSION_ITEM_INT`/`MISSION_CLEAR_ALL` and the fence read-back `MISSION_REQUEST_LIST`/`MISSION_REQUEST_INT`/`MISSION_ACK` | only while known disarmed |
@@ -20,7 +20,7 @@ from typing import Any
 
 from edith_companion.assets.px4 import E, px4_classify
 
-__all__ = ["MOTION", "SAFE", "CONFIG", "classify", "OutboundGate", "Decision", "MotionAuth"]
+__all__ = ["MOTION", "SAFE", "CONFIG", "classify", "OutboundGate", "Decision"]
 
 log = logging.getLogger("edith.outbound")
 
@@ -42,13 +42,6 @@ def _anytime_config(msg) -> bool:
 
 
 @dataclass(frozen=True)
-class MotionAuth:
-    """A DISPATCHED proposal with its valid Confirmation (from the safety core)."""
-    proposal_id: str
-    confirmation_ts_ms: int
-
-
-@dataclass(frozen=True)
 class Decision:
     allowed: bool
     cls: str | None
@@ -61,45 +54,22 @@ class OutboundGate:
     bus: Any = None
     armed: bool | None = None  # None = not heard yet (treated as armed for CONFIG params)
     link_state: str = "ok"
-    last_stop_ms: int | None = None
-    auths: dict[str, MotionAuth] = field(default_factory=dict)
     blocked: list[dict] = field(default_factory=list)
     counts: dict[str, int] = field(default_factory=lambda: {MOTION: 0, SAFE: 0, CONFIG: 0})
-    # The safety core's `authorize_motion(asset_id, proposal_id)`; when set it is the sole
-    # MOTION authority (asked before EVERY MOTION send, I1/I7). Without it (standalone/tests)
-    # the gate uses its own dispatch()/note_stop() record.
+    # The one MOTION authority: the safety core's `authorize_motion(asset_id, proposal_id)`,
+    # asked before EVERY MOTION send (I1/I7). None (no safety core): MOTION is never sent.
     authorizer: Any = None
-
-    # ---- authority (fed by the safety core via AssetAdapter.dispatch / hold)
-    def dispatch(self, proposal_id: str, confirmation_ts_ms: int) -> None:
-        self.auths[proposal_id] = MotionAuth(proposal_id, int(confirmation_ts_ms))
-
-    def revoke(self, proposal_id: str | None = None) -> None:
-        if proposal_id is None:
-            self.auths.clear()
-        else:
-            self.auths.pop(proposal_id, None)
-
-    def note_stop(self, ts_ms: int) -> None:
-        """A SafetyStop at ts_ms scoped to this asset (I7): older authorities die."""
-        self.last_stop_ms = max(self.last_stop_ms or 0, int(ts_ms))
-        self.auths = {k: a for k, a in self.auths.items()
-                      if a.confirmation_ts_ms > self.last_stop_ms}
 
     # ---- the gate
     def check(self, msg, proposal_id: str | None = None) -> Decision:
         cls = classify(msg)
         if cls is None:
             return self._block(msg, None, "unlisted message")
-        if cls == MOTION and self.authorizer is not None:
+        if cls == MOTION:
+            if self.authorizer is None:
+                return self._block(msg, cls, "no MOTION authority (no safety core)")
             if not proposal_id or not self.authorizer(self.asset_id, proposal_id):
                 return self._block(msg, cls, "safety core did not authorize this MOTION")
-        elif cls == MOTION:
-            auth = self.auths.get(proposal_id) if proposal_id else None
-            if auth is None:
-                return self._block(msg, cls, "MOTION without a dispatched, confirmed proposal")
-            if self.last_stop_ms is not None and auth.confirmation_ts_ms <= self.last_stop_ms:
-                return self._block(msg, cls, "confirmation predates the last SafetyStop (I7)")
         elif cls == SAFE:
             if self.link_state == "lost":
                 return self._block(msg, cls, "link lost: hold not sent, never queued")

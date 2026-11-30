@@ -15,6 +15,7 @@ USAGE = """usage: ./edith <command> [args]
   scenario lint scenarios/*.yaml [--beats]
   up [--headless|--demo [--mic|--wav F|--glasses|--script]] [--scenario <yaml>]
      [--detector gt|yolox|off] [--speed N] [--emulator sbs|mono] ...   (./edith up --help)
+  stop [--port-base N] [--token T | --run-dir runs/<ts>]   HOLD ALL on a running companion
   test unit|contract|golden|integration|e2e|e2e-px4|android|lint|all [--port-base N]
   bench placement --latency
   glasses build|test|golden|emulator|dist|install --ip <ip>|selftest [--serve]|pull|...

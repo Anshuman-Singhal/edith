@@ -90,20 +90,17 @@ def test_param_set_while_armed_blocked():
     assert g.check(E.param_set(mav, T, "GF_ACTION", 1)).allowed
 
 
-def test_motion_needs_dispatched_confirmed_proposal_after_stop():
+def test_motion_only_with_the_authorizer_and_fails_closed():
     g = OutboundGate("drone1", armed=False)
     rtl = E.rtl(mav, T)
+    assert not g.check(rtl, "p1").allowed                 # no authority at all: fail closed
+    assert g.blocked[-1]["reason"].startswith("no MOTION authority")
+    asked = []
+    g.authorizer = lambda aid, pid: asked.append((aid, pid)) or pid == "p1"
     assert not g.check(rtl).allowed                       # I1/I2: no proposal
-    assert not g.check(rtl, "p1").allowed                 # not dispatched
-    g.dispatch("p1", 1000)
     assert g.check(rtl, "p1").allowed
     assert not g.check(rtl, "p2").allowed
-    g.note_stop(1500)                                     # I7
-    assert not g.check(rtl, "p1").allowed
-    g.dispatch("p0", 1400)                                # confirmed before the stop
-    assert not g.check(rtl, "p0").allowed
-    g.dispatch("p3", 1501)
-    assert g.check(rtl, "p3").allowed
+    assert asked == [("drone1", "p1"), ("drone1", "p2")]   # asked before every MOTION send
     assert g.check(E.hold(mav, T)).allowed                # SAFE always ...
     g.link_state = "lost"
     assert not g.check(E.hold(mav, T)).allowed            # ... but never for a lost link

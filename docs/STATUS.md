@@ -113,6 +113,7 @@ Rulings from it are [DECISIONS.md](council/DECISIONS.md) L29–L31. Fixed and me
   Bearer + JSON; companion touch confirm is stamped by the companion (`/ui/touch/down|up`); cards
   show SENT/ACK/NO ACK/NOT SENT/CANCELLED; digital silence can't fake a quiet press; one MAVLink
   classifier table; an in-process wiring test runs the real companion against Mock in ~3 s.
+- **Safety round 2 (R2-1..6, L32/L33):** stops work from every glasses session (a reconnecting device replaces its old session; the newest remaining is promoted), an aborted press can still stop, silence anywhere in a press is not noise, no fixed token, `./edith stop` is HOLD ALL from any terminal, a WARNING toast kills the open card, and the safety core is the one MOTION authority.
 
 ## Known issues
 

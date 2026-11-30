@@ -113,3 +113,34 @@ def test_command_failed_is_still_rejected_or_failed():
         return got
 
     assert [e.status for e in asyncio.run(go())] == ["rejected"]
+
+
+def test_task_carries_steps_and_an_earlier_step_never_overwrites_a_later_one():
+    """Perception R2-3: `task.steps` comes with the dispatch; `arm completed` arriving after
+    `search in_progress` (same proposal) does not move the task back to step 0."""
+    from edith_common.models import Execution
+
+    ad = StubAdapter()
+    ports = AssetPorts({"drone1": ad})
+
+    def x(idx, verb, st, pid="p1"):
+        ports._report(Execution(exec_id=f"{verb}{st}", proposal_id=pid, asset_id="drone1",
+                                step_idx=idx, verb=verb, status=st, detail=st,
+                                stop_id=None if pid else "st-1", ts_ms=ad.clock.now_ms()))
+
+    ports.begin_task("drone1", "p1", ["takeoff", "search"])
+    assert ad.task_info == {"proposal_id": "p1", "steps": ["takeoff", "search"], "step_idx": 0,
+                            "status": None}
+    x(1, "search", "in_progress")
+    x(0, "arm", "completed")                                  # late sub-step of step 0
+    assert ad.task_info["step_idx"] == 1 and ad.task_info["status"] == "search in_progress"
+    x(1, "search", "completed")
+    assert ad.task_info["status"] == "search completed"
+    x(0, "hold", "sent", pid=None)                            # a stop: no proposal
+    assert ad.task_info["proposal_id"] is None and "steps" not in ad.task_info
+
+
+def test_perception_topics_are_logged():
+    from edith_companion.eventlog import DEFAULT_TOPICS
+
+    assert "perception.*" in DEFAULT_TOPICS

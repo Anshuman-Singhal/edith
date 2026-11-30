@@ -52,7 +52,7 @@ class CompanionConfig:
     host: str = "127.0.0.1"
     ws_port: int | None = None    # default port("ws")
     http_port: int | None = None  # default port("http")
-    token: str = "edith-dev"
+    token: str = ""               # empty: the gateway generates one (or EDITH_TOKEN), R2-4
     allow_text_injection: bool = False
     hud_max_hz: float = 10.0
     hud_heartbeat_hz: float = 2.0
