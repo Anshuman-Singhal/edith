@@ -240,3 +240,12 @@ def test_projected_rows_measured():
 def test_scene_helper_roundtrip():
     w, av, s = scene("02_caution_vehicle_inset")
     assert av.current is not None and w.feed("drone1") is not None and s.declutter == "full"
+
+
+def test_hud_map_cmd_uses_range_and_accepts_the_old_verb():
+    s = HudSettings()
+    assert s.apply_cmd("map", {"range_m": 1000.0}) and s.map_range_m == 1000
+    assert s.apply_cmd("map_250", {}) and s.map_range_m == 250       # pre-range_m form
+    assert not s.apply_cmd("night_mode", {})
+    with pytest.raises(ValueError):
+        s.apply_cmd("map", {"range_m": 300})                          # MAP_RANGES_M check

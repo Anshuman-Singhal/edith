@@ -278,7 +278,20 @@ V("CommandIntent", "overwatch_self", {
     **copy.deepcopy(ci), "intent_id": "in-0008",
     "parsed": {"kind": "command", "verb": "observe", "asset_ref": "drone2",
                "target": {"kind": "self"}, "params": {"radius_m": 150.0}}})
+V("CommandIntent", "say_again_null", {
+    **copy.deepcopy(ci), "intent_id": "in-0011",
+    "utterance": {**ci["utterance"], "text": "drone one scout", "nbest": ["drone one scout"]},
+    "parsed": None, "slots": [], "result": "say_again", "reject_reason": "say_again:target"})
+V("CommandIntent", "hud_map", {
+    **copy.deepcopy(ci), "intent_id": "in-0012",
+    "utterance": {**ci["utterance"], "text": "map five hundred", "nbest": ["map five hundred"]},
+    "parsed": {"kind": "hud", "verb": "map", "params": {"range_m": 500}},
+    "slots": [{"name": "range_m", "raw_tokens": [], "value": 500, "conf": 1.0}]})
 X("CommandIntent", "bad_result", ci, "result not in enum", set={"result": "maybe"})
+X("CommandIntent", "ok_parsed_null", ci, "parsed is null only when result != ok",
+  set={"parsed": None})
+X("CommandIntent", "negative_map_range", ci, "params.range_m >= 0",
+  set={"parsed.params": {"range_m": -1}})
 X("CommandIntent", "bad_target_kind", ci, "target.kind not in enum", set={"parsed.target.kind": "enemy"})
 X("CommandIntent", "missing_params", ci, "parsed.params required", delete=["parsed.params"])
 

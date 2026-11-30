@@ -250,7 +250,7 @@ class _Build(Transformer):
         r = _num(c[0])
         if r not in MAP_RANGES:
             raise SayAgain("map")
-        return {"kind": "hud", "verb": f"map_{int(r)}"}
+        return {"kind": "hud", "verb": "map", "params": {"range_m": int(r)}}
 
     def start(self, c):
         return c[0]
@@ -365,9 +365,6 @@ def interpret(
     if parsed is not None:
         parsed = {k: v for k, v in parsed.items() if k != "rejected" and v is not None}
         parsed.setdefault("params", {})
-    # The schema requires `parsed`; for say_again/rejected it is a bare placeholder and
-    # consumers must read `result` first (nullable `parsed`: docs/BACKLOG.md #5).
-    placeholder = {"kind": "command", "params": {}}
     op = ctx.operator_pos or (SCENARIO_ORIGIN.lat, SCENARIO_ORIGIN.lon)
     return CommandIntent.model_validate(dict(
         intent_id=str(uuid.uuid4()),
@@ -376,7 +373,7 @@ def interpret(
                    "model_sha": model_sha or "", "norm_profile": profile},
         heading_snapshot_deg=(ctx.heading_snapshot_deg or 0.0) % 360.0,
         operator_pos={"lat": op[0], "lon": op[1]},
-        parsed=parsed if parsed is not None else placeholder,
+        parsed=parsed,                                # null unless result == "ok"
         slots=_slots(parsed, norm, out.get("slot") if out["result"] == "say_again" else None),
         parser={"method": "grammar", "conf": 1.0},
         result=out["result"],

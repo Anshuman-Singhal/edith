@@ -78,9 +78,10 @@ Alert          alert_id, tier: advisory|caution|warning, score, kind: new_contac
                signals{conf, novelty, proximity, closing, recency, class_w, aoi}, created_ms, expires_ms
 CommandIntent  intent_id, session_id, utterance{text, asr_conf: float|null, nbest[], engine, model_sha, norm_profile: spoken|written},
                heading_snapshot_deg, operator_pos{lat, lon},
-               parsed{kind: command|safety_stop|response|query|hud, verb?, asset_ref?: str|"all", stop_via?: grammar|spotting,
+               parsed: {kind: command|safety_stop|response|query|hud, verb?, asset_ref?: str|"all", stop_via?: grammar|spotting,
                       target?{kind: self|teammate|clock_range|grid|named|relative|track|area, uid?, clock?, range_m?, mgrs?, name?,
-                              track_alias?, offset{dir, dist_m}?, size_m?}, params{alt_agl_m?, radius_m?, standoff_m?}},
+                              track_alias?, offset{dir, dist_m}?, size_m?}, params{alt_agl_m?, radius_m?, standoff_m?, range_m? (HUD map)}}|null
+                      (null unless result is ok; older emitters send a placeholder object, still valid),
                slots[{name, raw_tokens, value, conf}], parser{method: grammar|llm, conf}, result: ok|say_again|rejected, reject_reason?
 CommandProposal proposal_id, intent_id, asset_id, steps[{verb, params}] (e.g. [takeoff, search] when landed, C09),
                resolved_target{lat, lon, alt_agl_m, mgrs, label, frozen_from_track?: track_id} (observe contact: frozen at confirm, C51),

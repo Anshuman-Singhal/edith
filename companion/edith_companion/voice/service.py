@@ -428,7 +428,7 @@ def safety_sink(core, parse_ctx: Callable[[], Any] | Any | None = None,
             return None
         if on_intent is not None:
             on_intent(intent)
-        if stop_only and intent.parsed.kind != "safety_stop":
+        if stop_only and intent.kind != "safety_stop":
             if on_dropped is not None:
                 on_dropped(res, intent)
             return intent

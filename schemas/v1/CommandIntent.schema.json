@@ -68,127 +68,138 @@
       "$ref": "defs.schema.json#/$defs/LatLon"
     },
     "parsed": {
-      "type": "object",
-      "required": [
-        "kind",
-        "params"
-      ],
-      "properties": {
-        "kind": {
-          "type": "string",
-          "enum": [
-            "command",
-            "safety_stop",
-            "response",
-            "query",
-            "hud"
-          ]
-        },
-        "params": {
-          "type": "object",
-          "required": [],
-          "properties": {
-            "alt_agl_m": {
-              "type": "number",
-              "minimum": 0
-            },
-            "radius_m": {
-              "type": "number",
-              "minimum": 0
-            },
-            "standoff_m": {
-              "type": "number",
-              "minimum": 0
-            }
-          },
-          "additionalProperties": true
-        },
-        "verb": {
-          "type": "string",
-          "minLength": 1
-        },
-        "asset_ref": {
-          "type": "string",
-          "minLength": 1
-        },
-        "stop_via": {
-          "type": "string",
-          "enum": [
-            "grammar",
-            "spotting"
-          ]
-        },
-        "target": {
+      "anyOf": [
+        {
           "type": "object",
           "required": [
-            "kind"
+            "kind",
+            "params"
           ],
           "properties": {
             "kind": {
               "type": "string",
               "enum": [
-                "self",
-                "teammate",
-                "clock_range",
-                "grid",
-                "named",
-                "relative",
-                "track",
-                "area"
+                "command",
+                "safety_stop",
+                "response",
+                "query",
+                "hud"
               ]
             },
-            "uid": {
-              "type": "string",
-              "minLength": 1
-            },
-            "clock": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 12
-            },
-            "range_m": {
-              "type": "number",
-              "minimum": 0
-            },
-            "mgrs": {
-              "type": "string",
-              "minLength": 1
-            },
-            "name": {
-              "type": "string",
-              "minLength": 1
-            },
-            "track_alias": {
-              "type": "string",
-              "minLength": 1
-            },
-            "offset": {
+            "params": {
               "type": "object",
-              "required": [
-                "dir",
-                "dist_m"
-              ],
+              "required": [],
               "properties": {
-                "dir": {
-                  "type": "string",
-                  "minLength": 1
+                "alt_agl_m": {
+                  "type": "number",
+                  "minimum": 0
                 },
-                "dist_m": {
+                "radius_m": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "standoff_m": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "range_m": {
                   "type": "number",
                   "minimum": 0
                 }
               },
               "additionalProperties": true
             },
-            "size_m": {
-              "type": "number",
-              "minimum": 0
+            "verb": {
+              "type": "string",
+              "minLength": 1
+            },
+            "asset_ref": {
+              "type": "string",
+              "minLength": 1
+            },
+            "stop_via": {
+              "type": "string",
+              "enum": [
+                "grammar",
+                "spotting"
+              ]
+            },
+            "target": {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "self",
+                    "teammate",
+                    "clock_range",
+                    "grid",
+                    "named",
+                    "relative",
+                    "track",
+                    "area"
+                  ]
+                },
+                "uid": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "clock": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 12
+                },
+                "range_m": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "mgrs": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "track_alias": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "offset": {
+                  "type": "object",
+                  "required": [
+                    "dir",
+                    "dist_m"
+                  ],
+                  "properties": {
+                    "dir": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "dist_m": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": true
+                },
+                "size_m": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
             }
           },
           "additionalProperties": true
+        },
+        {
+          "type": "null"
         }
-      },
-      "additionalProperties": true
+      ]
     },
     "slots": {
       "type": "array",
@@ -252,5 +263,26 @@
       "minLength": 1
     }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "result": {
+            "const": "ok"
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "then": {
+        "properties": {
+          "parsed": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  ]
 }
