@@ -155,30 +155,81 @@ def test_empty_frames_over_udp_lose_a_track_and_bad_sidecars_are_skipped(comp, l
     assert comp.tak.calls[-1][1] == "lost" and current(comp) is None
 
 
-def test_newest_batch_of_a_burst_wins_and_tasked_feed_runs_at_4hz(comp, loop):
-    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        for k in (1, 2):
-            meta, dets = frame(k, T0 + k * 100, [VEH])
-            tx.sendto(json.dumps(meta).encode(), ("127.0.0.1", port("frame_meta", 0)))
-            tx.sendto(json.dumps({"frame_id": k, "detections": dets}).encode(),
-                      ("127.0.0.1", port("detections", 0)))
-        time.sleep(0.02)
-        loop.tick(T0 + 300)
-    finally:
-        tx.close()
-    (t,) = loop.p.tracks()
-    assert t["last_seen_ms"] == T0 + 200 and loop.stats["processed"] == 1
-    st = AssetState.model_validate({
+def asset_state(task: dict) -> AssetState:
+    return AssetState.model_validate({
         "asset_id": "drone1", "callsign": "DRONE 1", "chip": "D1", "kind": "quad",
         "link": {"state": "ok", "last_heard_ms": T0}, "pos": {"lat": 40.07, "lon": -88.63,
                                                                "alt_msl_m": 270, "alt_agl_m": 60},
         "att": {"roll_deg": 0, "pitch_deg": 0, "yaw_deg": 0},
         "vel_ned": {"n_mps": 0, "e_mps": 0, "d_mps": 0}, "battery_pct": 90,
         "mode": "AUTO.MISSION", "armed": True, "landed": False, "failsafe": {"dll_action": "return"},
-        "task": {"proposal_id": "p1", "status": "executing"}, "sensors": []})
-    comp.bus.publish("asset.state", st)
-    assert loop.p.scheduler.rate_hz("drone1", T0 + 60_000) == 4.0
+        "task": task, "sensors": []})
+
+
+def proposal(pid: str, *verbs: str) -> SimpleNamespace:
+    """What the safety core publishes on `safety.proposal` (a CommandProposal's id and steps)."""
+    return SimpleNamespace(proposal_id=pid, steps=[SimpleNamespace(verb=v) for v in verbs])
+
+
+def fake_detections(loop) -> list:
+    """Replace the detections socket with a queue the next poll drains."""
+    q: list = []
+    loop.od["drone1"].poll = lambda: [q.pop(0) for _ in range(len(q))]
+    return q
+
+
+def test_a_burst_is_decimated_on_frame_time(comp, loop):
+    """Six empty batches 300 ms apart in one poll: the 2 Hz policy keeps frames 0, 2 and 4 by
+    their capture time, whatever the poll timing (R2-2), and in frame order."""
+    q = fake_detections(loop)
+    for k in range(6):
+        loop.fs["drone1"].push_meta(frame(k, T0 + k * 300, [])[0])
+        q.append((k, []))
+    loop.tick(T0 + 1_600)
+    assert loop.stats["processed"] == 3 and loop.p.feeds["drone1"].last_t == T0 + 1_200
+
+
+def test_tasked_feed_processes_every_batch_at_speed_4(comp, loop):
+    """R2-2: at --speed 4 a 50 ms wall tick is 200 ms of sim time; gt sends a batch for every
+    third 10 fps frame (its 4 Hz cap), 150 ms after capture. A tasked feed (4 Hz) processes
+    them all, not the ~63 % a poll-time gate kept."""
+    comp.bus.publish("safety.proposal", proposal("p1", "takeoff", "search"))
+    comp.bus.publish("asset.state", asset_state({"proposal_id": "p1", "step_idx": 1,
+                                                 "status": "search in_progress"}))
+    q, fid, sent = fake_detections(loop), 0, 0
+    for tick in range(150):                                 # 30 s of sim time
+        now = comp.clock.t = T0 + tick * 200
+        while T0 + fid * 100 <= now:                        # FrameMeta for every frame
+            loop.fs["drone1"].push_meta(frame(fid, T0 + fid * 100, [])[0])
+            fid += 1
+        while T0 + sent * 300 + 150 <= now:                 # batches whose latency elapsed
+            b = sent * 3
+            q.append((b, frame(b, T0 + b * 100, [VEH])[1]))
+            sent += 1
+        loop.tick(now)
+    assert sent >= 95 and loop.stats["processed"] >= 0.9 * sent, (loop.stats, sent)
+
+
+def test_tasked_follows_the_runtime_task_status(comp, loop):
+    """R2-3: AssetPorts writes `"<verb> <status>"`, and a sub-step (`arm`) or an earlier step can
+    report after a later one. 4 Hz while the proposal runs; 2 Hz once its last step completes
+    or a step fails, and after a stop (a hold has no proposal)."""
+    def rate(pid, idx, status):
+        task = {"step_idx": idx, "status": status} | ({"proposal_id": pid} if pid else {})
+        comp.bus.publish("asset.state", asset_state(task))
+        return loop.p.scheduler.rate_hz("drone1", T0 + 1_000)
+
+    comp.bus.publish("safety.proposal", proposal("p1", "takeoff", "search"))
+    assert rate("p1", 1, "search accepted") == 4.0
+    assert rate("p1", 1, "search in_progress") == 4.0
+    assert rate("p1", 0, "arm completed") == 4.0
+    assert rate("p1", 1, "search completed") == 2.0
+    comp.bus.publish("safety.proposal", proposal("p2", "takeoff", "observe"))
+    assert rate("p2", 1, "observe in_progress") == 4.0
+    assert rate("p2", 0, "takeoff completed") == 4.0
+    assert rate("p2", 1, "observe failed") == 2.0
+    assert rate("p2", 1, "observe in_progress") == 4.0
+    assert rate(None, 0, "hold completed") == 2.0
 
 
 def test_silent_feed_expires_its_tracks_and_withdraws_the_alert(comp, loop):
@@ -371,6 +422,34 @@ def test_companion_yolox_path_decodes_rtp_and_feeds_tracks(comp, monkeypatch):
         schema.validate("Detection", d)
         assert d["infer"]["placement"] == "companion"
     assert lp.p.tracks()
+
+
+class _BrokenYolox(_FakeYolox):
+    def infer(self, img):
+        raise RuntimeError("ORT: bad input shape")
+
+
+def test_yolox_inference_errors_are_logged_counted_and_surfaced(comp, caplog):
+    """R2-5: a model that fails on every frame is not silent: the failure is logged, counted
+    in the stats (`/healthz`), published as `perception.error`, and after repeated failures the
+    HUD gets a WARNING toast."""
+    fd = det.FrameDetector(det.TiledDetector(_BrokenYolox()), comp.clock.now_ms)
+    lp = PerceptionLoop(comp, ORIGIN, detector="yolox", frame_detector=fd)
+    try:
+        with caplog.at_level("ERROR"):
+            _stream_into(lp, comp)
+    finally:
+        fd.close()
+        for f in lp.fs.values():
+            f.close()
+        for o in lp.od.values():
+            o.close()
+    n = lp.stats["detector_errors"]
+    assert n >= det.ERROR_TOAST_AFTER and fd.errors == n and not lp.p.tracks()
+    assert "YOLOX inference failed" in caplog.text and "bad input shape" in caplog.text
+    errs = [m for t, m in comp.events if t == "perception.error"]
+    assert errs and errs[0]["asset_id"] == "drone1" and "bad input shape" in errs[0]["error"]
+    assert comp.world.toast["tier"] == "warning" and "DETECTOR" in comp.world.toast["text"]
 
 
 @pytest.mark.skipif(not det.MODEL_PATH.is_file(), reason="models/ not fetched")

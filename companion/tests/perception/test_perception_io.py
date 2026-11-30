@@ -116,3 +116,23 @@ def test_inset_jpeg_and_night_green():
     assert crop.shape == (72, 96, 3)
     x, y, w, h = frame_norm_to_inset_norm([0.0, 0.0, 1.0, 1.0])
     assert abs(x) < 1e-9 and abs(y - 30 / 240) < 1e-9 and abs(h - 180 / 240) < 1e-9
+
+
+def test_a_second_companion_cannot_bind_the_perception_ports(monkeypatch):
+    """RUN-18: no SO_REUSEADDR on the perception UDP sockets, so a second (hand-started)
+    companion fails to bind instead of silently stealing datagrams."""
+    import random
+
+    from edith_companion.perception.frame_source import FrameSource
+
+    monkeypatch.setenv("EDITH_PORT_BASE", str(random.randrange(100, 400) * 100))
+    od, fs = OffloadDetector(instance=3), FrameSource("drone4", 3, bind=True)
+    try:
+        with pytest.raises(OSError):
+            OffloadDetector(instance=3).close()
+        with pytest.raises(OSError):
+            FrameSource("drone4", 3, bind=True).close()
+    finally:
+        od.close()
+        fs.close()
+    OffloadDetector(instance=3).close()               # a closed socket frees the port at once

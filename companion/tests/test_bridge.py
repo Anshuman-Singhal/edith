@@ -84,3 +84,24 @@ def test_bridge_card_carries_queue_and_eta(tmp_path):
     br.safety.block["state"] = "sent"                    # confirmed: the core says SENT (RUN-7)
     st = br.project(world, T0, 1)
     assert st.proposal.state == "sent" and st.proposal.eta_s == 125    # 1250 m at 10 m/s
+
+
+def test_hud_view_fills_task_steps_from_the_proposal():
+    """R2-3: AssetPorts reports `step_idx` and "<verb> <status>" only; the bridge knows each
+    proposal's steps from `safety.proposal`, so the projector can tell the task is done."""
+    from types import SimpleNamespace
+
+    from edith_companion.hud.world_view import task_active
+    from edith_companion.world.bridge import world_view
+
+    bus = Bus()
+    world, br = World(bus=bus), HudBridge(bus)
+    bus.publish("safety.proposal", SimpleNamespace(
+        proposal_id="p1", steps=[SimpleNamespace(verb="takeoff"), SimpleNamespace(verb="orbit")]))
+    a = _asset()
+    for status, idx, active in (("takeoff completed", 0, True), ("orbit completed", 1, False)):
+        task = {"proposal_id": "p1", "step_idx": idx, "status": status}
+        world.set_asset(a.model_copy(update={"task": a.task.model_copy(update=task)}))
+        (got,) = world_view(world, 0, br.task_steps).assets
+        assert got.task.steps == ["takeoff", "orbit"] and task_active(got.task) is active
+        assert task_active(world.assets["drone2"].task) is False    # without steps: over

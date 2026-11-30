@@ -175,6 +175,12 @@ def test_inset_policy():
     w = _world(feeds=(feed,), assets=(asset(1, 20, 195, task=tasked), asset(2, 0, 0)))
     assert _inset(w)["stream"] == "video.down/drone1"
     assert _inset(w, hide_feed=True) is None
+    for status, idx, shown in (("arm completed", 0, True), ("search in_progress", 1, True),
+                               ("search completed", 1, False), ("search failed", 1, False)):
+        t = {"proposal_id": "p-2", "steps": ["takeoff", "search"], "step_idx": idx,
+             "status": status}                     # AssetPorts' "<verb> <status>" (R2-3)
+        w = _world(feeds=(feed,), assets=(asset(1, 20, 195, task=t),))
+        assert (_inset(w) is not None) is shown, status
     eng = AlertEngine()
     eng.offer(alrt("al-1", "t-0001"), T0, t1)
     ins = _inset(_world(tracks=(t1,), feeds=(feed,)), eng)

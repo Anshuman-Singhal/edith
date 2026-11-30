@@ -16,7 +16,8 @@ Confirmation: ≥3 hits in the last 5 in-view updates with mean hit conf ≥ τ_
 Loss (L31): a tentative track after 3 consecutive in-view misses; a confirmed one after 7, or
 8 s with no hit (in view or not), or (ground space) once its CE90 exceeds
 max(50 m, 2 × its CE90 at the last hit), so a coasting estimate cannot drift far from where
-the object was last seen. ``expire(t)`` applies the same rules without a frame.
+the object was last seen. A feed that goes quiet loses all its tracks
+(``Perception.expire`` → ``reset``).
 """
 
 from __future__ import annotations
@@ -251,10 +252,6 @@ class Tracker:
             self.tracks.append(KTrack(m, self.p))
         self._drop([t for t in self.tracks if t.is_lost(t_ms)])
         return self.tracks
-
-    def expire(self, t_ms: int) -> None:
-        """The loss rules at ``t_ms`` without a frame (a feed that went quiet)."""
-        self._drop([t for t in self.tracks if t.is_lost(t_ms, t.predicted(t_ms)[1])])
 
     def _drop(self, gone: list[KTrack]) -> None:
         for t in gone:
