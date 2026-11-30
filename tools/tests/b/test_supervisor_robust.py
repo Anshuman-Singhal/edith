@@ -121,6 +121,12 @@ def test_emulator_is_a_process(tmp_path):
     assert emu.name == "emulator" and "--mono" in emu.argv
     assert f"ws://127.0.0.1:{port('ws', 0, 300)}/v1/ws" in emu.argv
     assert "--token" not in emu.argv                     # EDITH_TOKEN env, not argv
+    sup = Supervisor(v("--demo", "--emulator", "mono", "--port-base", "300",
+                       "--run-dir", str(tmp_path / "d")))
+    comp = next(p for p in sup.plan() if p.name == "companion").argv
+    env = sup.env()
+    assert "--config" not in comp and "--allow-text-injection" not in comp   # loopback only
+    assert env["EDITH_LOCAL_SAY"] == "1" and env["EDITH_ASR"] == os.environ.get("EDITH_ASR", "off")
 
 
 # ------------------------------------------------------------------ preflight
@@ -417,3 +423,104 @@ def test_feeds_render_and_encode_in_a_child_process(tmp_path):
         for f in feeds:
             f.close()
     assert not any(k.is_running() and k.status() != psutil.STATUS_ZOMBIE for k in kids)
+
+
+# A stand-in for the Kotlin emulator (no window, no Gradle): a glasses client with role
+# `emulator` that emits card_shown from hud.state like the real one's draw pass.
+_EMULATOR_STANDIN = """
+import asyncio, os, sys
+from edith_tools.fake_glasses import FakeGlasses
+
+async def main():
+    while True:
+        g = FakeGlasses(sys.argv[1], os.environ["EDITH_TOKEN"], role="emulator", src="emulator-01")
+        try:
+            await g.connect(3.0)
+        except Exception:
+            await asyncio.sleep(0.3)
+            continue
+        while not g.closed:
+            await asyncio.sleep(0.2)
+
+asyncio.run(main())
+"""
+
+
+@pytest.mark.integration
+def test_demo_emulator_drives_the_companion_through_the_panel(tmp_path, monkeypatch):
+    """SAF-5b: with `--demo --emulator` the supervisor attaches no FakeGlasses: the panel types
+    over `/ui/say` (PanelGlasses), the emulator is the only glasses session, a typed confirm is
+    refused and `/touch` confirms the card the emulator showed."""
+    rd, wr = os.pipe()
+    monkeypatch.setattr(sys, "stdin", os.fdopen(rd, "r"))
+    sup = Supervisor(v("--demo", "--emulator", "mono", "--run-dir", str(tmp_path / "r"),
+                       "--port-base", str(random_base()), "--detector", "gt"))
+    plan = sup.plan
+
+    def standin_plan():
+        out = plan()
+        emu = next(p for p in out if p.name == "emulator")
+        emu.argv = [sys.executable, "-c", _EMULATOR_STANDIN, emu.argv[emu.argv.index(
+            "--connect") + 1]]
+        return out
+    monkeypatch.setattr(sup, "plan", standin_plan)
+    ev = tmp_path / "r" / "events.jsonl"
+
+    def rows():
+        if not ev.exists():
+            return []
+        out = []
+        for line in ev.read_text().splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            out.append({"kind": e.get("kind"), **(e.get("body") or {})})
+        return out
+
+    def until(pred, timeout):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if (hit := pred(rows())) is not None:
+                return hit
+            time.sleep(0.2)
+        raise TimeoutError
+
+    seen: dict = {}
+
+    def drive():
+        try:
+            until(lambda r: next((x for x in r if x["kind"] == "session.open"
+                                  and x.get("role") == "emulator"), None), 90)
+            until(lambda r: next((x for x in r if x["kind"] == "asset.link"
+                                  and x.get("asset_id") == "drone1"), None), 30)
+            time.sleep(3)                                    # telemetry + home
+            os.write(wr, b"drone one scout nai one\n")
+            pid = until(lambda r: next((x["proposal_id"] for x in r
+                                        if x["kind"] == "safety.proposal"
+                                        and x.get("card_shown_ms")), None), 30)
+            os.write(wr, b"confirm\n")                       # typed: refused (L29)
+            time.sleep(1.5)
+            seen["after_typed"] = [x["to"] for x in rows() if x["kind"] ==
+                                   "safety.proposal.transition" and x["proposal_id"] == pid]
+            os.write(wr, b"/touch\n")
+            until(lambda r: next((x for x in r if x["kind"] == "safety.proposal.transition"
+                                  and x["proposal_id"] == pid and x["to"] == "dispatched"),
+                                 None), 20)
+            seen["dispatched"] = True
+        except Exception as e:  # noqa: BLE001 - reported below
+            seen["error"] = repr(e)
+        finally:
+            os.write(wr, b"/quit\n")
+
+    th = threading.Thread(target=drive, daemon=True)
+    th.start()
+    rc = sup.run()
+    th.join(10)
+    log = (tmp_path / "r" / "logs" / "companion.log").read_text()[-3000:]
+    assert "error" not in seen and seen.get("dispatched"), (seen, log)
+    assert "confirmed" not in seen["after_typed"], seen
+    roles = [x.get("role") for x in rows() if x["kind"] == "session.open"]
+    assert roles == ["emulator"], roles                      # the only glasses session
+    s = json.loads((tmp_path / "r" / "summary.json").read_text())
+    assert rc == 0 and s["ok"], s

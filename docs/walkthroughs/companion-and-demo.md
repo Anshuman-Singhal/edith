@@ -37,7 +37,13 @@ so `demo_live`'s `COM_DL_LOSS_T: 8` is what flies. If a child (companion, Mock, 
 mid-run, the run stops within a second with `edith up: companion exited (code N); last lines of
 …companion.log` and exits 1. Ctrl-C, SIGTERM and closing the terminal stop every child; on
 Linux children also die if the supervisor is killed. `--emulator sbs|mono` starts the desktop
-HUD emulator (`./edith hud emulator`, Gradle) against the run. `--detector yolox` makes the
+HUD emulator (`./edith hud emulator`, Gradle) against the run. With a scenario it is the
+presenter path: `./edith up --demo --emulator sbs` works like `--demo --glasses` (typed lines over
+loopback `/ui/say`, a typed `confirm` refused, `/touch` confirms) with the emulator as the only
+glasses session (it has no mic: confirm with its two-finger hold, `H`); closing its window ends
+the demo. A scripted run with the emulator (`--emulator --scenario …` without `--demo`, or
+`--demo --emulator --script`) is refused: the scenario runner's FakeGlasses would be a second
+glasses session (SAF-5b). `--detector yolox` makes the
 companion run tiled YOLOX-Tiny on the RTP video instead of reading simd's ground-truth
 detections (refused up front if `models/yolox_tiny.onnx` is missing: `./edith fetch models`).
 **Video.** simd's RTP video is on when something needs pixels: `--detector yolox`, a scenario
@@ -153,7 +159,8 @@ as a press of the connected glasses session. A typed `confirm` is refused (`type
 refused with --glasses: confirm on the glasses, or /touch`, L29): `/touch` (companion
 touch-confirm of the open card) is the presenter's confirm. `/tap triple` or `/stop` is HOLD ALL
 (`/ui/stop`). Refused combinations: `--glasses` without `--demo`, with
-`--script/--mic/--wav/--headless/--emulator`, `--assets px4`, or `--speed` ≠ 1. Pass `--token T`
+`--script/--mic/--wav/--headless/--emulator`, `--assets px4`, or `--speed` ≠ 1 (the same for
+`--demo --emulator`). Pass `--token T`
 to keep a token across restarts (the glasses remember the last one), `--glasses <ip>` if the
 printed IP is wrong (VPN, several NICs).
 

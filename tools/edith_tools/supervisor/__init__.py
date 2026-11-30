@@ -18,6 +18,9 @@
    SIGTERM/SIGHUP/Ctrl-C all stop them).
 5. Wait on the companion's `/healthz` (it must report this run's dir), then run the scenario
    (FakeGlasses, simd, gt, teammates) or the live demo (`demo.py`), watching the children.
+   With `--demo --glasses` or `--demo --emulator` the panel drives the companion through
+   `PanelGlasses` (loopback `/ui/say`, `/ui/stop`): the real glasses or the emulator are the
+   only glasses session (SAF-5b), so a scenario with `--emulator` needs `--demo`.
 6. Write `runs/<ts>/supervisor.json`, `runs/<ts>/token` (mode 600) and, on exit,
    `summary.json` (expects, CPU peak/p95, loop latencies, exit codes).
 """
@@ -97,7 +100,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "the glasses' drone inset)")
     ap.add_argument("--speed", type=float, default=None, help="ScaledClock speed (default 1)")
     ap.add_argument("--emulator", choices=["sbs", "mono"], default=None,
-                    help="also start the desktop HUD emulator (Gradle; speed 1, not headless)")
+                    help="also start the desktop HUD emulator (Gradle; speed 1, not headless); "
+                         "with a scenario use --demo --emulator: the emulator is the glasses")
     ap.add_argument("--glasses", metavar="IP", nargs="?", const="lan", default=None,
                     help="with --demo: real glasses on the LAN (the presentation path; the "
                          "companion listens on every interface and prints the adb line)")
@@ -155,18 +159,27 @@ def validate(a: argparse.Namespace, registry: Path = LAUNCHER_REGISTRY) -> argpa
     if a.glasses and not demo:
         raise Refusal("edith up: --glasses is the presentation path: use --demo --glasses "
                       "(docs/walkthroughs/companion-and-demo.md §D)")
-    if demo and a.glasses:
-        # Presentation path: real glasses on the LAN drive the HUD and talk through the
-        # VoiceService; typed panel commands reach the companion only over loopback HTTP
-        # (`/ui/say`, token-checked), never over the WS, so text injection stays off (C87).
+    if a.emulator and a.scenario and not demo:
+        raise Refusal("edith up: a scenario with --emulator is presenter-driven: use --demo "
+                      "--emulator (the emulator is the only glasses session; a scripted run "
+                      "would attach FakeGlasses too, SAF-5b). Scripted runs: --headless")
+    if demo and (a.glasses or a.emulator):
+        # Presentation path: real glasses on the LAN (or the desktop emulator) are the only
+        # glasses session and drive the HUD; typed panel commands reach the companion only
+        # over loopback HTTP (`/ui/say`, token-checked, PanelGlasses), never over the WS, so
+        # text injection stays off (C87).
+        what = "--glasses" if a.glasses else "--emulator"
+        if a.glasses and a.emulator:
+            raise Refusal("edith up: --glasses and --emulator are two glasses sessions: "
+                          "pick one")
         if a.script or a.mic or a.wav:
-            raise Refusal("edith up: --demo --glasses takes the operator's voice from the "
-                          "glasses; --script/--mic/--wav are for the headless demo")
-        if a.assets != "mock" or a.emulator:
-            raise Refusal("edith up: --demo --glasses runs only with --assets mock and no "
-                          "emulator (typed commands must never reach a Phase 1 vehicle)")
+            raise Refusal(f"edith up: --demo {what} is presenter-driven (the operator confirms "
+                          "on the glasses); --script/--mic/--wav are for the headless demo")
+        if a.assets != "mock":
+            raise Refusal(f"edith up: --demo {what} runs only with --assets mock (typed "
+                          "commands must never reach a Phase 1 vehicle)")
         if a.headless:
-            raise Refusal("edith up: --demo --glasses is not headless")
+            raise Refusal(f"edith up: --demo {what} is not headless")
         a.demo_glasses = True
         a.scenario = a.scenario or "scenarios/demo_vignette.yaml"
         if a.speed is None:
@@ -338,10 +351,11 @@ class Supervisor:
         e["EDITH_TOKEN"] = self.args.token
         a = self.args
         audio = getattr(a, "mic", False) or getattr(a, "wav", [])
-        if getattr(a, "demo", False) and (audio or getattr(a, "demo_glasses", False)):
+        if getattr(a, "demo", False) and (audio or getattr(a, "demo_glasses", False)) \
+                and not a.emulator:
             e.setdefault("EDITH_ASR", "preload")      # no model load on the first press
-        elif a.headless:
-            e.setdefault("EDITH_ASR", "off")          # typed/scripted: no ASR, no noise
+        elif a.headless or a.emulator:
+            e.setdefault("EDITH_ASR", "off")          # typed/scripted, or no mic: no ASR
         e.pop("EDITH_LOCAL_SAY", None)
         if getattr(a, "demo_glasses", False):
             e["EDITH_LOCAL_SAY"] = "1"                # loopback-only /ui/say for the panel
@@ -376,7 +390,7 @@ class Supervisor:
             comp += ["--tak", a.tak]
         if a.scenario:
             comp += ["--scenario", str(a.scenario), "--profile", str(self.profile_path)]
-        if getattr(a, "demo_glasses", False):
+        if a.glasses:
             cfg = self.run_dir / "companion.yaml"     # the glasses reach the laptop over Wi-Fi
             comp += ["--config", str(cfg)]
         out.append(Proc("companion", comp))
@@ -389,7 +403,7 @@ class Supervisor:
     def write_manifest(self) -> None:
         self.run_dir.mkdir(parents=True, exist_ok=True)
         (self.run_dir / "logs").mkdir(exist_ok=True)
-        if getattr(self.args, "demo_glasses", False):
+        if self.args.glasses:
             (self.run_dir / "companion.yaml").write_text("host: 0.0.0.0\n")
         if (prof := self.profile()) is not None:
             import yaml
@@ -675,12 +689,17 @@ class Supervisor:
         panel = None
         if getattr(self.args, "demo_glasses", False):
             from edith_tools.cli.util import lan_ips
-            from edith_tools.supervisor.demo import PanelGlasses, glasses_banner
+            from edith_tools.supervisor.demo import EMULATOR_BANNER, PanelGlasses, glasses_banner
 
             fg = PanelGlasses(port("http", 0, self.base), self.args.token, self.clock)
             await fg.connect(5.0)
-            ips = [self.args.glasses] if self.args.glasses not in (None, "lan") else lan_ips()
-            print(glasses_banner(ips, port("ws", 0, self.base), self.args.token), flush=True)
+            if self.args.emulator:
+                print(EMULATOR_BANNER, flush=True)
+            else:
+                ips = [self.args.glasses] if self.args.glasses not in (None, "lan") \
+                    else lan_ips()
+                print(glasses_banner(ips, port("ws", 0, self.base), self.args.token),
+                      flush=True)
         else:
             fg = FakeGlasses(f"ws://127.0.0.1:{port('ws', 0, self.base)}/v1/ws",
                              self.args.token, clock=self.clock)
@@ -753,6 +772,8 @@ class Supervisor:
                 if time.monotonic() >= next_check:        # RUN-3: never run blind
                     next_check = time.monotonic() + 0.5
                     if (p := self.dead_child()) is not None:
+                        if p.name == "emulator" and not scripted:
+                            break                         # closing the window ends the demo
                         raise self.child_down(p)
                     if getattr(fg, "closed", False):
                         raise ChildDown(f"companion WebSocket closed: {fg.error}; last lines "

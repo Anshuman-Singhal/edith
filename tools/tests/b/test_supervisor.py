@@ -81,5 +81,21 @@ def test_demo_flags_are_headless_speed_1(tmp_path, capsys):
     a = v("--demo")
     assert a.headless and a.allow_text_injection and a.speed == 1.0
     assert a.scenario.endswith("demo_vignette.yaml")
-    with pytest.raises(Refusal):
-        v("--demo", "--emulator", "sbs")
+
+
+
+def test_emulator_is_the_only_glasses_session():
+    """SAF-5b: `--demo --emulator` is the `--demo --glasses` path (PanelGlasses over loopback
+    `/ui/say`, no text injection, no FakeGlasses) with the emulator as the glasses; a scripted
+    run with the emulator is refused."""
+    a = v("--demo", "--emulator", "sbs")
+    assert a.demo_glasses and not a.headless and not a.allow_text_injection
+    assert a.speed == 1.0 and a.scenario.endswith("demo_vignette.yaml") and not a.glasses
+    for extra, match in [(["--script"], "presenter-driven"), (["--mic"], "presenter-driven"),
+                         (["--glasses"], "two glasses sessions"),
+                         (["--assets", "px4"], "--assets mock"), (["--headless"], "headless")]:
+        with pytest.raises(Refusal, match=match):
+            v("--demo", "--emulator", "sbs", *extra)
+    with pytest.raises(Refusal, match="use --demo --emulator"):
+        v("--emulator", "sbs", "--scenario", "scenarios/demo_vignette.yaml")
+    assert not v("--emulator", "mono").demo_glasses          # no scenario: emulator only
