@@ -103,7 +103,7 @@ class HudActivity : HudHost() {
         val old = session.cfg
         val c = store.applyExtras(intent)
         session.reconfigure(c)
-        if (c.ws != old.ws || c.token != old.token || c.src != old.src) link.restart()
+        link.reprovision(changed = c.ws != old.ws || c.token != old.token || c.src != old.src)
     }
 
     override fun onStart() { super.onStart(); link.start() }

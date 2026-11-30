@@ -168,6 +168,34 @@ class AppConfigTest {
         assertTrue(c.provisioned)
     }
 
+    /** R2-2: only the keys given are stored, so a default retuned later reaches every provisioned device; `k=` drops one. */
+    @Test fun provisioningStoresOnlyTheGivenKeys() {
+        val ws = "ws://a:7400/v1/ws"
+        val s1 = AppConfig.provision(emptyMap(), mapOf("ws" to ws, "token" to "t", "bogus" to "x"))
+        assertEquals(mapOf("ws" to ws, "token" to "t"), s1)
+        val s2 = AppConfig.provision(s1 + ("slide_axes" to "xy"), mapOf("slide_axes" to "", "hold_ms" to "450"))
+        assertEquals(mapOf("ws" to ws, "token" to "t", "hold_ms" to "450"), s2)
+        assertEquals("auto", AppConfig.fromMap(s2).slideAxes)
+        assertEquals(mapOf("fps" to "12"), AppConfig.provision(s2, mapOf("reset" to "true", "fps" to "12")))
+        // an empty value is the default for every key, audio_source_record included (`none` turns it off)
+        assertEquals(AppConfig(), AppConfig.fromMap(AppConfig.KEYS.associateWith { "" }))
+        assertEquals("none", AppConfig.fromMap(mapOf("audio_source_record" to "none")).audioSourceRecord)
+    }
+
+    /** R2-2, GLS-16: an APK before prefs schema 2 froze every default (temple_confirm=true too); the migration drops them. */
+    @Test fun schema1PrefsDropFrozenDefaultsAndTempleConfirm() {
+        val ws = "ws://a:7400/v1/ws"
+        val v0 = mapOf("ws" to ws, "token" to "t", "eyes" to "auto", "dx" to "0.0", "ptt" to "hold", "temple_confirm" to "true",
+            "input_source" to "auto", "slide_invert" to "false", "touch_slop_px" to "", "bt_keys" to "79,85,126,127,139",
+            "mic_source" to "VOICE_RECOGNITION", "audio_source_record" to "voice_recognition", "declination_deg" to "0.0",
+            "pose_remap" to "ar", "fps" to "20", "two_finger_min_ms" to "250", "hold_ms" to "450", "tap_gap_ms" to "300",
+            "src" to "glasses-01", "click_sound_type" to "-1")                    // what the first APK wrote
+        assertEquals(mapOf("ws" to ws, "token" to "t", "hold_ms" to "450"), AppConfig.migrate(v0, from = 1))
+        val v1 = AppConfig(ws = ws, token = "t", slideAxes = "xy").toMap()        // the round-1 APK (temple_confirm=false)
+        assertEquals(mapOf("ws" to ws, "token" to "t", "slide_axes" to "xy"), AppConfig.migrate(v1, from = 1))
+        assertEquals(v1, AppConfig.migrate(v1, from = AppConfig.PREFS_SCHEMA))  // already current: untouched
+    }
+
     /** GLS-16: the hello never advertises temple confirm until provisioning says so (after T7). */
     @Test fun templeConfirmIsOffByDefault() {
         assertFalse(AppConfig().templeConfirm)

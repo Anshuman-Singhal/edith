@@ -58,7 +58,7 @@ from edith_common.models import (
 from ..alerts import row2 as row2_t
 from ..alerts.engine import AlertView
 from . import textfit as tf
-from .world_view import FeedView, WorldView
+from .world_view import FeedView, WorldView, task_active
 
 MAP_RANGES_M = (250, 500, 1000, 2000)
 MAX_SYMBOLS = 12
@@ -410,8 +410,7 @@ class HudProjector:
         else:
             pinned_feed = track_feed(av.pinned.ref.track_id) if av.pinned else None
             tasked = [a for a in sorted(w.assets, key=lambda a: a.chip)
-                      if a.task.proposal_id and (a.task.status or "") not in
-                      ("completed", "failed", "aborted", "cancelled") and w.feed(a.asset_id)]
+                      if task_active(a.task) and w.feed(a.asset_id)]
             if pinned_feed is not None:
                 pick = (pinned_feed, True, None)
             elif alert_feed is not None:

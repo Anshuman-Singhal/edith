@@ -25,6 +25,8 @@ Rates: tracks ≤1 Hz per uid (a how/type change goes out at once) and re-sent a
 lookback → queue → latest live-track states (incl. LKPs), dropping expired. Every flushed event
 is re-checked against the current track state and the scope guard first: nothing describing a
 track that has since become friend-associated, dismissed or retracted is re-sent (C52, C99).
+Rows a previous process left in the same file carry their stored provenance; of those only
+deletes and human rows (MARK, reclassify, NAI) are sent (R2-1).
 """
 
 from __future__ import annotations
@@ -43,7 +45,7 @@ from edith_common.models import AssetState, Feedback, TeammatePosition, Track
 from . import events as E
 from .cot import CotEvent, parse, to_xml
 from .guard import Provenance, ScopeGuard
-from .link import LinkMonitor, Outbox
+from .link import LinkMonitor, Outbox, Queued
 from .transports import Transport, make_transport
 
 __all__ = ["TakConfig", "TakService", "to_teammate"]
@@ -63,7 +65,8 @@ class TakConfig:
     team: str = "Cyan"
     role: str = "Team Lead"
     origin: Origin = SCENARIO_ORIGIN      # geoid N for hae; ground hae for tracks
-    outbox_path: str | None = None        # None → $EDITH_RUN_DIR/tak_outbox.sqlite, else memory
+    outbox_path: str | None = None        # the companion passes <run_dir>/tak_outbox.sqlite;
+                                          # None → $EDITH_RUN_DIR/…, else in memory
     mesh_lost_after_s: float = 12.0
     track_min_interval_s: float = 1.0
     track_heartbeat_s: float = 30.0
@@ -156,7 +159,7 @@ class TakService:
         self._live: dict[str, CotEvent] = {}          # uid → latest live track event
         self._periodic: dict[str, _Periodic] = {}
         self._discs: list[_Disc] = []
-        self._lookback: deque[tuple[int, str, str, int, int, bytes]] = deque()
+        self._lookback: deque[tuple[int, str, str, int, int, bytes, Provenance]] = deque()
         self._last_ping_ms = -(10**15)
         self._tm_cbs: list[Callable[[TeammatePosition], None]] = []
         self._link_cbs: list[Callable[[str, int], None]] = []
@@ -219,7 +222,7 @@ class TakService:
         if self.monitor.state == "ok":
             self.transport.send(data)
             self.stats["sent"] += 1
-            self._lookback.append((now, ev.uid, prov.kind, ev.time_ms, keep, data))
+            self._lookback.append((now, ev.uid, prov.kind, ev.time_ms, keep, data, prov))
             horizon = now - int((self.monitor.lost_after_s + 2.0) * 1000)
             while self._lookback and self._lookback[0][0] < horizon:
                 self._lookback.popleft()
@@ -228,7 +231,7 @@ class TakService:
             self.stats["sent"] += 1
         else:
             self.outbox.enqueue(ev.uid, prov.kind, ev.time_ms, keep, data,
-                                droppable=prov.kind == "track" and ev.how == "m-f")
+                                droppable=prov.kind == "track" and ev.how == "m-f", prov=prov)
             self.stats["queued"] += 1
         return True
 
@@ -253,25 +256,41 @@ class TakService:
 
     def _flush(self, now: int) -> None:
         """Recovery order (C54, C99): lookback → queue → latest live-track states, each event
-        re-checked against what we know *now*. A queued delete keeps its place after the
-        updates it retracts (those are dropped anyway); an undo after it is sent after it."""
+        re-checked against what we know *now*. A track update followed by a delete of its uid
+        is dropped (the delete keeps its place; an undo after it is sent after it). Rows a
+        previous process queued (`restored`, R2-1) have no live state: only retractions and
+        human rows (MARK, reclassify, NAI) go, re-checked against their stored provenance and
+        the last stored association/dismissal of their uid."""
         items = self.outbox.drain(now)
-        items += [(uid, "track", to_xml(ev).encode()) for uid, ev in self._live.items()
-                  if ev.stale_ms > now]
+        items += [Queued(uid, "track", to_xml(ev).encode(), Provenance("track"))
+                  for uid, ev in self._live.items() if ev.stale_ms > now]
         by_uid = {st.uid: st for st in self._tracks.values()}
-        for uid, kind, data in items:
-            if self._still_sendable(uid, kind, data, by_uid.get(uid)):
-                self.transport.send(data)
+        retracted_at = {q.uid: i for i, q in enumerate(items) if q.kind in ("delete", "retract")}
+        stored = {q.uid: q.prov for q in items if q.restored}
+        for i, q in enumerate(items):
+            if not (q.kind == "track" and i < retracted_at.get(q.uid, -1)) and \
+                    self._still_sendable(q, by_uid.get(q.uid), stored.get(q.uid)):
+                self.transport.send(q.data)
                 self.stats["sent"] += 1
             else:
                 self.stats["flush_dropped"] += 1
         self.stats["flushes"] += 1
 
-    def _still_sendable(self, uid: str, kind: str, data: bytes, st: _TrackState | None) -> bool:
-        if kind == "track" and st is not None and (st.assoc or st.dismissed or not st.live):
+    def _still_sendable(self, q: Queued, st: _TrackState | None, last: Provenance | None
+                        ) -> bool:
+        ev = parse(q.data)
+        gone = st is not None and (st.assoc or st.dismissed or not st.live)
+        if q.restored:
+            if q.kind not in ("delete", "retract") and not (
+                    q.prov.affiliation_src == "human" or ev.how == "h-e"):
+                return False  # a machine row nobody can re-check (R2-1)
+            if q.kind == "track" and (gone or last.assoc_friend_uid or last.dismissed):
+                return False
+            return self.guard.check(ev, q.prov) is None
+        if q.kind == "track" and gone:
             return False  # friend-associated, dismissed or retracted since it was queued
-        prov = self._prov(st, kind) if st is not None else Provenance(kind)
-        return self.guard.check(parse(data), prov) is None
+        prov = self._prov(st, q.kind) if st is not None else q.prov
+        return self.guard.check(ev, prov) is None
 
     def _on_transport_down(self) -> None:
         self.monitor.force_lost(self.clock.now_ms())
@@ -397,7 +416,7 @@ class TakService:
                              exercise=self.cfg.exercise)
 
     def _prov(self, st: _TrackState, kind: str = "track") -> Provenance:
-        return Provenance(kind, st.affiliation_src, st.assoc, st.track_id)
+        return Provenance(kind, st.affiliation_src, st.assoc, st.track_id, st.dismissed)
 
     def _refuse_cls(self, st: _TrackState, now: int) -> bool:
         if st.cls in ("person", "vehicle"):

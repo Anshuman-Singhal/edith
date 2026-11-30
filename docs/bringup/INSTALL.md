@@ -153,12 +153,18 @@ input classifications), and read logcat: `adb logcat -s edith.hud edith.input ed
 
 **Device overrides.** Every device guess can be changed without a rebuild, and `bringup.sh`
 remembers them in `runs/bringup/hud_overrides.json` and sends them again on every `--hud`
-(a reinstall wipes the app's own copy):
+(a reinstall wipes the app's own copy). The HUD stores only the keys it is given; every other key
+follows the installed APK's default, so a default retuned in a new build reaches the glasses with
+`adb install -r`:
 
 ```bash
 tools/bringup.sh --hud --token <token> --extra eyes=sbs --extra touch_slop_px=30
-tools/bringup.sh --hud --token <token> --extra touch_slop_px=      # k= removes an override
+tools/bringup.sh --hud --token <token> --extra touch_slop_px=      # k= removes an override, on the glasses too
 ```
+
+A pair provisioned by an older HUD APK (which froze every default into its settings) is cleaned
+up on the first start of the new one: values equal to an old default are dropped, and
+`temple_confirm` goes back to `false`. Set it again with `--extra temple_confirm=true` once T7 passes.
 
 | Key | Default | When to change it |
 |---|---|---|

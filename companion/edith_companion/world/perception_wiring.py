@@ -4,8 +4,9 @@ Per feed: `FrameSource(bind=True)` takes the FrameMeta sidecar (5700+i; RTP 5600
 is on). Detections come from `OffloadDetector` on 5800+i (gt_detector / P3 offload; the
 default) or, with `detector="yolox"`, from tiled YOLOX-Tiny on the decoded frames in a worker
 thread (`perception.detector.FrameDetector`). Each batch is joined to its FrameMeta by
-`frame_id` (a bare `[]` goes to the newest FrameMeta), gated by `scheduler.due` (the newest due
-batch per poll), and run through `Perception.process` — empty batches too, so misses and the
+`frame_id` (a bare `[]` goes to the newest FrameMeta), gated in frame order by
+`scheduler.due` on the frame's capture time (so decimation does not depend on the poll rate or
+`--speed`, R2-2), and run through `Perception.process` — empty batches too, so misses and the
 coast cap run (L31). `Perception.expire` runs every loop: a feed silent for 5 s loses its
 tracks. For every returned track:
 
@@ -32,7 +33,8 @@ tracks reprojected through the newest FrameMeta, C56), and the feed the HUD show
 is streamed to the glasses as `video.down/<asset>` JPEG at ≤10 fps (plus one `video.crop`).
 
 Friendly PLIs (teammates + self) and TAK link state feed friendly association; PTT state and
-asset task state feed the scheduler (1 Hz cap while PTT is down, 4 Hz while tasked).
+asset task state feed the scheduler (1 Hz cap while PTT is down, 4 Hz while tasked:
+`hud.world_view.task_active`, with the proposal's steps from `HudBridge.task_steps`).
 """
 
 from __future__ import annotations
@@ -49,7 +51,7 @@ from edith_common.models import Alert, AlertRef, AlertSignals, Track
 
 from edith_companion.alerts import row2
 from edith_companion.alerts.ranker import TIER_RANK, score
-from edith_companion.hud.world_view import BoxView, FeedView
+from edith_companion.hud.world_view import BoxView, FeedView, task_active
 from edith_companion.perception.frame_source import FrameSource
 from edith_companion.perception.geo import intrinsics_from_meta, latlon_to_enu, pose_from_meta
 from edith_companion.perception.inset import (
@@ -65,6 +67,7 @@ from edith_companion.perception.pipeline import (
     Perception,
     alert_eligible,
     cot_eligible,
+    frame_ms,
     to_wire,
 )
 
@@ -78,7 +81,6 @@ CLOSING_FULL_MPS = 10.0      # closing signal 1.0 at ≥10 m/s toward the operat
 RECENCY_MS = 8_000           # recency 1.0 at a fresh hit, 0 at the coast cap (L31)
 INSET_FPS = 10.0
 HUMAN_STATUS = {"watch": "watched", "mark": "marked", "dismiss": "dismissed"}
-DONE_TASK = ("completed", "failed", "aborted", "cancelled")
 
 
 def track_alert(t: Track, op_lat: float, op_lon: float, now_ms: int, src: str) -> Alert:
@@ -116,7 +118,8 @@ class PerceptionLoop:
         self.alerted: dict[str, str] = {}          # track_id -> tier of its last alert
         self.human: dict[str, str] = {}            # track_id -> watched | marked | dismissed
         self.published: set[str] = set()           # tracks forwarded to TAK as contacts
-        self.stats = {"batches": 0, "processed": 0, "tracks": 0, "alerts": 0, "no_meta": 0}
+        self.stats = {"batches": 0, "processed": 0, "tracks": 0, "alerts": 0, "no_meta": 0,
+                      "detector_errors": 0}
         mode = detector or getattr(comp.cfg, "detector", "offload")
         self.fd = frame_detector
         if mode == "yolox" and self.fd is None:
@@ -159,7 +162,8 @@ class PerceptionLoop:
 
     def _on_asset(self, _t: str, st) -> None:
         if st.asset_id in self.fs:   # PER-14: 4 Hz while the drone runs a confirmed task
-            tasked = bool(st.task.proposal_id) and (st.task.status or "") not in DONE_TASK
+            steps = getattr(self.c.gateway.projector, "task_steps", {})
+            tasked = task_active(st.task, steps.get(st.task.proposal_id))
             self.p.scheduler.set_tasked(st.asset_id, tasked, self.c.clock.now_ms())
 
     # ------------------------------------------------------------------ lifecycle
@@ -223,21 +227,43 @@ class PerceptionLoop:
             (ready if meta is not None else keep).append((fid, meta, dets))
         self.stats["no_meta"] = len(keep)
         self.pending[aid] = [(fid, dets) for fid, _m, dets in keep][-20:]
-        if ready and self.p.scheduler.due(aid, now):   # newest batch of the burst (PER-14)
-            _fid, meta, dets = max(ready, key=lambda r: r[0])
-            self._process(aid, meta, dets, now)
+        for _fid, meta, dets in sorted(ready, key=lambda r: r[0]):
+            if self.p.scheduler.due(aid, frame_ms(meta)):   # on frame time (R2-2)
+                self._process(aid, meta, dets, now)
 
     def _poll_frames(self, aid: str, fs: FrameSource, now: int) -> None:
+        n_err = self.fd.errors
         for meta, dets in self.fd.poll(aid):
             self.stats["batches"] += 1
             self._process(aid, meta, dets, now)
+        if self.fd.errors > n_err:
+            self._detector_failed(aid, now)
         f = fs.latest
         if f is None or f.meta is None or self.fd.busy(aid) or \
                 self._submitted.get(aid) == f.frame_id:
             return
-        if self.p.scheduler.due(aid, now):      # the scheduler gates inference itself
+        if self.p.scheduler.due(aid, frame_ms(f.meta)):   # the scheduler gates inference
             self._submitted[aid] = f.frame_id
             self.fd.submit(aid, f.image, f.meta)
+
+    def _detector_failed(self, aid: str, now: int) -> None:
+        """R2-5: YOLOX failed on a frame (FrameDetector logs it). Counted in the stats
+        (`/healthz`); `perception.error` on the first failure, every 100th and when a streak
+        reaches `ERROR_TOAST_AFTER`, which also raises a WARNING toast on the HUD."""
+        from edith_companion.perception.detector import ERROR_LOG_EVERY, ERROR_TOAST_AFTER
+
+        fd, w = self.fd, self.c.world
+        self.stats["detector_errors"] = fd.errors
+        toast = fd.streak == ERROR_TOAST_AFTER
+        if fd.errors == 1 or fd.errors % ERROR_LOG_EVERY == 0 or toast:
+            self.c.bus.publish("perception.error", {"asset_id": aid, "n": fd.errors,
+                                                    "streak": fd.streak, "error": fd.last_error})
+        if toast:
+            a = w.assets.get(aid)
+            w.toast = {"text": f"{a.chip if a else aid} DETECTOR FAULT · NO DETECTIONS",
+                       "tier": "warning", "until_in_ms": 5_000}
+            w.toast_until_ms = now + 5_000
+            w.changed()
 
     def _process(self, aid: str, meta: dict, dets: list[dict], now: int) -> None:
         self.stats["processed"] += 1

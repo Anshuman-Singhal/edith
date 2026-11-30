@@ -34,13 +34,32 @@ import kotlinx.serialization.json.jsonPrimitive
 
 private const val TAG = "edith.hud"
 
-/** Provisioning store: intent extras → SharedPreferences "hud_config" (C76). */
+/**
+ * Provisioning store: intent extras → SharedPreferences "hud_config" (C76). Only the keys given are
+ * stored (an empty extra removes one), so every other key follows the APK's defaults (R2-2); prefs
+ * from an older schema are migrated once, on open ([AppConfig.migrate]).
+ */
 class ConfigStore(ctx: Context) {
     private val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun load(): AppConfig = AppConfig.fromMap(AppConfig.KEYS.associateWith { prefs.getString(it, null) })
+    init {
+        val from = prefs.getInt(SCHEMA_KEY, 1)
+        if (from < AppConfig.PREFS_SCHEMA) {
+            val old = stored()
+            val kept = AppConfig.migrate(old, from)
+            write(kept)
+            if (old.isNotEmpty()) Log.i(TAG, "prefs schema $from -> ${AppConfig.PREFS_SCHEMA}: kept ${kept.keys}, dropped ${old.keys - kept.keys}")
+        }
+    }
 
-    /** Merges any known extras (any type, stored as strings), persists, and returns the result. */
+    private fun stored(): Map<String, String> = AppConfig.KEYS.mapNotNull { k -> prefs.getString(k, null)?.let { k to it } }.toMap()
+
+    private fun write(m: Map<String, String>) =
+        prefs.edit().clear().apply { m.forEach { (k, v) -> putString(k, v) }; putInt(SCHEMA_KEY, AppConfig.PREFS_SCHEMA) }.apply()
+
+    fun load(): AppConfig = AppConfig.fromMap(stored())
+
+    /** Stores the known extras that were given (any type, as strings) and returns the resulting config. */
     fun applyExtras(intent: Intent?): AppConfig {
         val ex = intent?.extras
         val given = linkedMapOf<String, String?>()
@@ -48,18 +67,17 @@ class ConfigStore(ctx: Context) {
             @Suppress("DEPRECATION") val v = ex.get(k)
             if (v != null) given[k] = v.toString()
         }
-        val cfg = AppConfig.merge(AppConfig.KEYS.associateWith { prefs.getString(it, null) }, given)
-        if (given.isNotEmpty()) {
-            val e = prefs.edit()
-            if (given["reset"] != null) e.clear()
-            cfg.toMap().forEach { (k, v) -> e.putString(k, v) }
-            e.apply()
-            Log.i(TAG, "provisioned ${cfg.redacted()}")
-        }
-        return cfg
+        if (given.isEmpty()) return load()
+        val next = AppConfig.provision(stored(), given)
+        write(next)
+        return AppConfig.fromMap(next).also { Log.i(TAG, "provisioned ${it.redacted()} (stored ${next.keys})") }
     }
 
-    companion object { const val PREFS = "hud_config" }
+    companion object {
+        const val PREFS = "hud_config"
+        /** Int: the [AppConfig.PREFS_SCHEMA] these prefs follow (absent = 1). */
+        const val SCHEMA_KEY = "prefs_schema"
+    }
 }
 
 /** B612 from hud-core's assets (the same TTF the JVM target bundles), measured at Density(1). */
@@ -98,7 +116,8 @@ class AndroidMicControl(
 
     override val isOpen: Boolean get() = wanted
 
-    override fun open() { if (!wanted) { wanted = true; exec.execute(::doOpen) } }
+    /** A new request: [error] is cleared, so it only ever describes this open (R2-3). */
+    override fun open() { if (!wanted) { wanted = true; error = null; exec.execute(::doOpen) } }
     override fun close() { if (wanted) { wanted = false; exec.execute(::doClose) } }
 
     /** Waits for queued opens/closes (tests). */

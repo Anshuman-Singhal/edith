@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
 import socket
 import struct
 import sys
@@ -47,6 +48,7 @@ class UdpMock:
         self.dest = (host, send_port)
         self._t0_ns = clock.now_ns()
         self._stop = threading.Event()
+        self._err_logged = -math.inf
         self.lock = threading.Lock()
 
     def sim_s(self) -> float:
@@ -81,7 +83,9 @@ class UdpMock:
                         self.v.feed(data, at)
                     self.v.advance(now)
                 except Exception:  # never let one bad packet freeze the vehicle
-                    log.exception("UdpMock: vehicle step failed")
+                    if now - self._err_logged >= 5.0:  # first, then at most every 5 s
+                        self._err_logged = now
+                        log.exception("UdpMock: vehicle step failed")
                 out = self.v.drain()
             for b in out:
                 try:

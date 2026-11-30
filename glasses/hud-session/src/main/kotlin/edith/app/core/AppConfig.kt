@@ -2,8 +2,10 @@ package edith.app.core
 
 /**
  * Provisioning (C76, PLAN §3.8): everything comes from adb intent extras, is persisted in
- * SharedPreferences, and survives restarts. Every device-specific default is UNVERIFIED and
- * overridable:
+ * SharedPreferences, and survives restarts. Only the keys given are stored; every other key takes
+ * its default from this class, so a default retuned later reaches devices already provisioned
+ * (R2-2). An empty value (`--es k ""`) removes that key. Every device-specific default is
+ * UNVERIFIED and overridable:
  *
  *   adb shell am start -n edith.glasses/edith.app.HudActivity \
  *     --es ws ws://<laptop>:7400/v1/ws --es token <T> [--es eyes auto|sbs|mono] [--es dx 0]
@@ -16,7 +18,9 @@ package edith.app.core
  *
  * Values may be given with --es, --ei, --ef or --ez; they are stored as strings. `tools/bringup.sh
  * --hud --extra k=v` keeps overrides in runs/bringup/hud_overrides.json and re-sends them on every
- * provisioning, so a reinstall that wipes SharedPreferences gets them back (GLS-10).
+ * provisioning, so a reinstall that wipes SharedPreferences gets them back; `--extra k=` drops one
+ * there and on the device (GLS-10). Prefs written before [PREFS_SCHEMA] 2 held every default
+ * frozen; [migrate] drops those, and `temple_confirm` (GLS-16).
  *
  * Device-dependent defaults ([DeviceDefaults]): `touch_slop_px` unset = max(ViewConfiguration slop,
  * the vendor SDK's tap/slide threshold); `slide_axes=auto` = `x` on the RayNeo X3 (its temple pad
@@ -61,7 +65,7 @@ data class AppConfig(
     fun fsm(slopDefault: Float, xOnlyPad: Boolean = false): FsmConfig = FsmConfig(
         pttMode = ptt, holdMs = holdMs, tapGapMs = tapGapMs, slopPx = touchSlopPx ?: slopDefault,
         slideInvertX = slideInvert, twoFingerMinMs = twoFingerMinMs, classifyTaps = inputSource != "sdk", btKeys = btKeys,
-        rawVerticalSlides = when (slideAxes) { "x" -> false; "xy" -> true; else -> !xOnlyPad },
+        rawVerticalSlides = FsmConfig.rawVertical(slideAxes, xOnlyPad),
         maxPressMs = maxPressMs, toggleCapMs = maxPressMs,
     )
 
@@ -84,7 +88,7 @@ data class AppConfig(
 
         fun fromMap(m: Map<String, String?>): AppConfig {
             val d = AppConfig()
-            fun s(k: String) = m[k]?.trim()
+            fun s(k: String) = m[k]?.trim()?.takeIf { it.isNotEmpty() }   // empty = default
             fun b(k: String, def: Boolean) = s(k)?.lowercase()?.let { it == "true" || it == "1" || it == "yes" } ?: def
             return AppConfig(
                 ws = s("ws") ?: d.ws,
@@ -123,10 +127,37 @@ data class AppConfig(
             return p.size == 2 && p.all { it in AXES } && p[0].trimStart('-') != p[1].trimStart('-')
         }
 
-        /** Stored values overlaid with any provided extras (only keys that are present change). */
-        fun merge(stored: Map<String, String?>, extras: Map<String, String?>): AppConfig {
-            if (extras["reset"]?.lowercase() in setOf("true", "1", "yes")) return fromMap(extras.filterKeys { it in KEYS })
-            return fromMap(stored + extras.filterKeys { it in KEYS })
+        /** 1 (or absent): every APK before R2-2, which stored the whole merged config; 2: only given keys. */
+        const val PREFS_SCHEMA = 2
+
+        /** What schema-1 APKs stored for a key they were not given: the defaults of every build that wrote it. */
+        private val SCHEMA1_DEFAULTS: Map<String, Set<String>> = mapOf(
+            "eyes" to setOf("auto"), "dx" to setOf("0.0"), "ptt" to setOf("hold"), "input_source" to setOf("auto"),
+            "slide_invert" to setOf("false"), "slide_axes" to setOf("auto"), "bt_keys" to setOf("79,85,126,127,139"),
+            "mic_source" to setOf("VOICE_RECOGNITION"), "audio_source_record" to setOf("voice_recognition"),
+            "declination_deg" to setOf("0.0"), "pose_remap" to setOf("ar"), "fps" to setOf("20"), "two_finger_min_ms" to setOf("250"),
+            "hold_ms" to setOf("300"), "tap_gap_ms" to setOf("300"), "max_press_ms" to setOf("8000"), "src" to setOf("glasses-01"),
+            "click_sound_type" to setOf("-1"), "key_gestures" to setOf("false"), "debug" to setOf("false"),
+        )
+
+        /**
+         * Stored prefs of schema [from] → schema [PREFS_SCHEMA]: drop empty values and values equal to a
+         * schema-1 default (they were frozen, not chosen), and `temple_confirm`, which the first APK
+         * stored as `true`: it goes back to the default `false` until provisioning sets it after T7 (GLS-16).
+         */
+        fun migrate(stored: Map<String, String>, from: Int): Map<String, String> = if (from >= PREFS_SCHEMA) stored else
+            stored.filter { (k, v) -> k != "temple_confirm" && v.isNotBlank() && v !in SCHEMA1_DEFAULTS[k].orEmpty() }
+
+        /** The stored keys after a provisioning: [stored] (none on `reset`) plus the given known keys; an empty value removes one. */
+        fun provision(stored: Map<String, String>, extras: Map<String, String?>): Map<String, String> {
+            val reset = extras["reset"]?.trim()?.lowercase() in setOf("true", "1", "yes")
+            val out = LinkedHashMap(if (reset) emptyMap() else stored)
+            for ((k, v) in extras) if (k in KEYS && v != null) { if (v.isBlank()) out.remove(k) else out[k] = v }
+            return out
         }
+
+        /** Stored values overlaid with any provided extras (only keys that are present change). */
+        fun merge(stored: Map<String, String?>, extras: Map<String, String?>): AppConfig =
+            fromMap(provision(stored.filterValues { it != null }.mapValues { it.value!! }, extras))
     }
 }
