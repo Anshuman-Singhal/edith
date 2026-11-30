@@ -1,13 +1,22 @@
 """Every port in interfaces §5 (C77). `port(name, i)` adds the per-instance offset `i` and
-`EDITH_PORT_BASE` (int env, default 0) so parallel test runs don't collide."""
+`EDITH_PORT_BASE` (int env, default 0) so parallel test runs don't collide.
+
+`random_base()` hands a test run one of `TEST_BASES`, reserved for the calling process with an
+exclusive `flock` under the user's temp dir (released when the process exits, even on a crash).
+The bases are multiples of `BASE_STRIDE` chosen so no two of them (nor base 0) have a port in
+common, so concurrent runs on one machine never share a port."""
 
 from __future__ import annotations
 
+import fcntl
 import os
 import random
+import tempfile
+from pathlib import Path
+from typing import IO
 
-__all__ = ["PORTS", "PER_INSTANCE", "TAK_MCAST_GROUP", "MAX_BASE", "port", "port_base",
-           "random_base"]
+__all__ = ["PORTS", "PER_INSTANCE", "TAK_MCAST_GROUP", "MAX_BASE", "TEST_BASES", "footprint",
+           "lock_dir", "port", "port_base", "random_base"]
 
 WS = 7400                  # TCP/WS companion /v1/ws
 HTTP = 7401                # TCP/HTTP companion /healthz /metrics god-view /ui/touch
@@ -82,8 +91,55 @@ def port(name: str, i: int = 0, base: int | None = None) -> int:
     return p + i + b
 
 
+def footprint(base: int = 0) -> frozenset[int]:
+    """Every port a run at `base` may bind or send to."""
+    return frozenset(p + i + base for name, p in PORTS.items()
+                     for i in range(MAX_INSTANCES if name in PER_INSTANCE else 1))
+
+
+BASE_STRIDE = 87  # found by search: the longest run of multiples that are no port difference
+
+
+def _test_bases() -> tuple[int, ...]:
+    """Multiples k·BASE_STRIDE >= 1000, for k = 1, 2, ... while k·BASE_STRIDE is not the
+    difference of two of our ports (so the sets of any two bases, and of base 0, are disjoint)
+    and the highest port stays below the Linux ephemeral range (an outgoing connection never
+    holds one of ours)."""
+    fp = footprint()
+    deltas = {a - b for a in fp for b in fp if a > b}
+    hi = min(MAX_BASE, _EPHEMERAL_LO - 1 - max(fp))
+    out, b = [], BASE_STRIDE
+    while b <= hi and b not in deltas:
+        if b >= 1000:
+            out.append(b)
+        b += BASE_STRIDE
+    return tuple(out)
+
+
+TEST_BASES = _test_bases()
+_held: dict[int, IO] = {}  # base -> its open, flocked lock file (this process holds the base)
+
+
+def lock_dir() -> Path:
+    d = Path(tempfile.gettempdir()) / f"edith-ports-{os.getuid()}"
+    d.mkdir(mode=0o700, exist_ok=True)
+    return d
+
+
 def random_base(rng: random.Random | None = None) -> int:
-    """A random port base for a test run: a multiple of 100 >= 1000 whose highest port stays
-    below the Linux ephemeral range (so an outgoing connection never holds one of ours)."""
-    hi = min(MAX_BASE, _EPHEMERAL_LO - 1 - max(PORTS.values()) - MAX_INSTANCES)
-    return (rng or random).randrange(1000, hi + 1, 100)
+    """A port base for one test run, reserved for this process until it exits. Bases from
+    concurrent calls (any process of this user) never share a port; raises RuntimeError when
+    every base is held."""
+    d = lock_dir()
+    order = [b for b in TEST_BASES if b not in _held]
+    (rng or random).shuffle(order)
+    for b in order:
+        f = open(d / f"{b}.lock", "a")  # noqa: SIM115 - held open until the process exits
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            continue
+        _held[b] = f
+        return b
+    raise RuntimeError(f"all {len(TEST_BASES)} test port bases are held (locks in {d})")

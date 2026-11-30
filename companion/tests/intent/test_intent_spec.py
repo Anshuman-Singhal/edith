@@ -36,7 +36,7 @@ def test_rejected_lexicon(word, profile):
 def test_repeat_is_not_say_again(text, profile):
     intent = interpret(text, profile, parse_ctx())
     assert intent.result != "ok"
-    assert intent.parsed.verb != "say_again"
+    assert intent.parsed is None                     # nullable for non-ok results
 
 
 def test_say_again_response():

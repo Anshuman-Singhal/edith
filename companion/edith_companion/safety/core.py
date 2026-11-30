@@ -511,7 +511,7 @@ class SafetyCore:
     def on_intent(self, intent: CommandIntent, draft: Draft | None = None) -> None:
         """The parsed result of a press (D4). `draft` overrides the configured resolver."""
         sid = intent.session_id
-        kind = intent.parsed.kind
+        kind = intent.kind                         # None: say_again/rejected with parsed null
         if kind == "safety_stop":                  # stops always apply (C101, L1), timers after
             ref = intent.parsed.asset_ref
             scope = "all"
@@ -552,7 +552,7 @@ class SafetyCore:
             self._outcome(sid, "REJECTED", intent.reject_reason or "")
             return
         if intent.result == "say_again":
-            self._outcome(sid, "SAY_AGAIN" if kind == "command" else "NOOP", "unparsed")
+            self._outcome(sid, "SAY_AGAIN" if kind in ("command", None) else "NOOP", "unparsed")
             return
         if kind == "response":
             self._on_response(pr, intent)
@@ -574,7 +574,7 @@ class SafetyCore:
         a typed confirm is refused (the presenter confirms on the glasses or with `/touch`).
         The press has its own slot, so it never ends an open glasses press. Returns False when
         refused."""
-        if intent.parsed.kind == "safety_stop":
+        if intent.kind == "safety_stop":
             self.on_intent(intent, draft)
             return True
         if cr.is_confirm_text(text) or cr.is_confirm_text(intent.utterance.text):

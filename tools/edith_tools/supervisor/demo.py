@@ -1,12 +1,13 @@
 """Live terminal demo panel (`./edith up --demo [--mic] [--wav F]`, `--demo --script`,
-`--demo --glasses`). Presenter guide: docs/walkthroughs/companion-and-demo.md.
+`--demo --glasses`, `--demo --emulator`). Presenter guide: docs/walkthroughs/companion-and-demo.md.
 
 The presenter types what the operator would say; FakeGlasses sends it over the real WebSocket
 as a PTT press (`say`), exactly like the headless runner. With `--mic` the laptop microphone
 is a PTT press over the same WebSocket (binary `audio.up` → the companion's VoiceService →
 Moonshine); `--wav` injects a WAV the same way. With `--glasses` the real glasses are the
 operator's HUD and microphone; typed commands go to the companion over loopback HTTP only
-(`/ui/say`). The panel prints, as they happen: the read-back card, proposal state changes,
+(`/ui/say`). `--emulator` is the same path with the desktop HUD emulator as the glasses (no
+mic: confirm with its two-finger hold, H, or /touch). The panel prints, as they happen: the read-back card, proposal state changes,
 what the ASR heard (with the press SNR), voice outcomes, alerts, toasts, safety stops, drone
 mode and link changes, plus a status line for every drone.
 
@@ -431,6 +432,14 @@ class AudioPresser:
 def lan_ip() -> str:
     """This laptop's address on the LAN (best guess; `--glasses <ip>` overrides it)."""
     return lan_ips()[0]
+
+
+EMULATOR_BANNER = "\n".join([
+    "  +--------------------------- HUD EMULATOR ---------------------------+",
+    "  | the desktop emulator is the glasses (the only glasses session)",
+    "  | type commands at say>; confirm on the emulator (hold H) or /touch",
+    "  | typed confirm is refused; closing the emulator window ends the demo",
+    "  +-------------------------------------------------------------------+"])
 
 
 def glasses_banner(ips: list[str] | str, ws_port: int, token: str,

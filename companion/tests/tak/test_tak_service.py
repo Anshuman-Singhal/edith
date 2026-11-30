@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 from _tak_helpers import T0, ManualClock, make_track
 from edith_common.models import Feedback
 from edith_companion.tak import TakConfig, TakService, cot
@@ -455,7 +456,7 @@ def test_outbox_survives_restart_caps_and_drops_expired(tmp_path, monkeypatch):
     path = tmp_path / "tak_outbox.sqlite"
     assert path.exists()
     ob = Outbox(str(path), now_ms=clk.now_ms() + 301_000)     # m-f row stale, h-e row not
-    rows = ob.drain(clk.now_ms() + 301_000)
+    rows = ob.take(clk.now_ms() + 301_000)
     assert [cot.parse_xml(q.data).how for q in rows] == ["h-e"]
     assert all(q.restored for q in rows) and rows[0].prov.track_id == "1"
     assert ob.stats["dropped_expired"] == 1
@@ -464,9 +465,90 @@ def test_outbox_survives_restart_caps_and_drops_expired(tmp_path, monkeypatch):
     for k in range(4):
         capped.enqueue(f"u{k}", "track", T0, T0 + 9e9, f"mf{k}".encode(), droppable=True)
     assert len(capped) == 3
-    assert [q.data for q in capped.drain(T0)] == [b"mark", b"mf2", b"mf3"]
+    rows = capped.take(T0)
+    assert [q.data for q in rows] == [b"mark", b"mf2", b"mf3"]
+    capped.done([q.seq for q in rows])
     assert capped.stats["dropped_cap"] == 2 and len(capped) == 0
 
+
+def test_outbox_rows_survive_a_crash_mid_flush(tmp_path):
+    """Rows leave the outbox only after they were sent. A process killed mid-flush (a batch
+    taken and in flight, never acknowledged) leaves every row queued for the next open; a
+    flush that dies inside a send keeps the unsent rows, and the restarted service still
+    applies the R2-1 rules to them."""
+    from edith_companion.tak.link import Outbox
+
+    path = str(tmp_path / "ob.sqlite")
+    ob = Outbox(path)
+    for k in range(5):
+        ob.enqueue(f"u{k}", "point", T0, T0 + 10**9, f"r{k}".encode())
+    assert [q.data for q in ob.take(T0, 2)] == [b"r0", b"r1"]   # in flight, then kill -9
+    ob.close()
+    ob = Outbox(path)
+    assert len(ob) == 5 and [q.data for q in ob.take(T0, 10)] == [b"r0", b"r1", b"r2", b"r3",
+                                                                   b"r4"]
+    ob.close()
+
+    path = str(tmp_path / "tak_outbox.sqlite")
+    clk, tr = ManualClock(), EmuMemory()
+    a = TakService(TakConfig(transport="mesh-emu", outbox_path=path), clk, transport=tr)
+    a.FLUSH_BATCH = 2
+    for k in range(5):
+        a.publish_track(make_track(str(k), e=100 + 50 * k))   # machine row, queued
+        a.on_feedback(_fb(str(k), "mark", clk))                # human MARK, queued
+    assert tr.out == [] and len(a.outbox) == 10
+
+    def dying_send(data):
+        if len(tr.out) == 3:
+            raise SystemExit("power cut")                      # inside the second batch
+        tr.out.append(data)
+    tr.send = dying_send
+    with pytest.raises(SystemExit):
+        _pong(tr, clk)
+    assert [(e.uid[-1], e.how) for e in _sent(tr)] == [("0", "m-f"), ("0", "h-e"), ("1", "m-f")]
+    assert len(a.outbox) == 7                                  # only the sent rows are gone
+    a.outbox.close()
+
+    tr2 = EmuMemory()
+    b = TakService(TakConfig(transport="mesh-emu", outbox_path=path), clk, transport=tr2)
+    _pong(tr2, clk)
+    again = [(e.uid[-1], e.how) for e in _sent(tr2) if not e.type.startswith("t-x-c-t")]
+    assert again == [(str(k), "h-e") for k in range(1, 5)], again   # R2-1: no machine rows
+    assert len(b.outbox) == 0 and b.guard.refusals == []
+
+
+def test_recovery_flush_yields_to_the_loop_in_batches():
+    """A 2 000-row recovery runs as a task, `FLUSH_BATCH` rows per loop turn; an event built
+    meanwhile queues behind it, so the recovery order holds."""
+    import asyncio
+
+    async def main():
+        clk, tr = ManualClock(), EmuMemory()
+        svc = TakService(TakConfig(transport="mesh-emu"), clk, transport=tr)
+        svc.FLUSH_BATCH = 100
+        for k in range(2000):
+            svc.publish_track(make_track(str(k), e=k % 500))      # queued (link never ok)
+        turns = []
+
+        async def other():
+            while True:
+                turns.append(len(tr.out))
+                await asyncio.sleep(0)
+        t = asyncio.create_task(other())
+        await asyncio.sleep(0)
+        _pong(tr, clk)
+        assert tr.out == [] and svc._flushing is not None        # a task, not inline
+        svc.publish_track(make_track("late", e=1))                # mid-flush: queued behind
+        while svc._flushing is not None:
+            await asyncio.sleep(0)
+        t.cancel()
+        return svc, tr, turns
+
+    svc, tr, turns = asyncio.run(main())
+    uids = [ev.uid.rsplit("-", 1)[-1] for ev in _sent(tr) if ev.type.startswith("a-")]
+    assert uids[:2001] == [str(k) for k in range(2000)] + ["late"]
+    assert len(set(turns)) >= 20, turns[:30]                      # other tasks ran in between
+    assert len(svc.outbox) == 0 and svc.stats["flushes"] == 1
 
 def test_outbox_enqueue_stays_cheap_at_the_cap(tmp_path):
     """R2-6: a full file outbox (20k rows of ~900 B) costs < 1 ms per enqueue on the loop, and

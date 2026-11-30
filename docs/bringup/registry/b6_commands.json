@@ -175,7 +175,10 @@
    "expect": {
     "kind": "hud",
     "result": "ok",
-    "verb": "map_1000"
+    "verb": "map",
+    "params": {
+     "range_m": 1000
+    }
    }
   },
   {
@@ -185,7 +188,10 @@
    "expect": {
     "kind": "hud",
     "result": "ok",
-    "verb": "map_2000"
+    "verb": "map",
+    "params": {
+     "range_m": 2000
+    }
    }
   },
   {
@@ -195,7 +201,10 @@
    "expect": {
     "kind": "hud",
     "result": "ok",
-    "verb": "map_250"
+    "verb": "map",
+    "params": {
+     "range_m": 250
+    }
    }
   },
   {
@@ -205,7 +214,10 @@
    "expect": {
     "kind": "hud",
     "result": "ok",
-    "verb": "map_500"
+    "verb": "map",
+    "params": {
+     "range_m": 500
+    }
    }
   },
   {

@@ -272,6 +272,42 @@ def test_asr_load_failure_is_reported(tmp_path, monkeypatch):
     assert comp.world.toast["text"] == "VOICE DOWN · USE TOUCH"
 
 
+def test_hud_map_range_and_unparsed_presses(tmp_path):
+    """`map one k` is `{kind: hud, verb: map, params: {range_m: 1000}}` and reaches the
+    projector's map range; a say_again press (`parsed: null`) is SAY_AGAIN from the active
+    session and ignored, without a core error, from a non-active one."""
+    pytest.importorskip("edith_sim.mock.vehicle")
+
+    async def go():
+        async with Rig(tmp_path) as r:
+            seen = {"intent": [], "outcome": [], "ignored": [], "error": []}
+            r.comp.bus.subscribe("intent.parsed", lambda _t, m: seen["intent"].append(m))
+            r.comp.bus.subscribe("safety.voice.outcome", lambda _t, m: seen["outcome"].append(m))
+            r.comp.bus.subscribe("voice.ignored", lambda _t, m: seen["ignored"].append(m))
+            for t in ("safety.error", "wiring.error"):
+                r.comp.bus.subscribe(t, lambda _t, m: seen["error"].append(m))
+            fg = await r.glasses()
+            fg.say("map one k")
+            await fg.flush()
+            await fg.wait_state(lambda st: st.minimap.range_m == 1000, 5, include_existing=True)
+            hud = seen["intent"][-1].parsed
+            assert (hud.kind, hud.verb, hud.params.range_m) == ("hud", "map", 1000)
+            fg.say("drone one scout")                              # no target: say_again
+            await fg.flush()
+            await _until(lambda: any(o["outcome"] == "SAY_AGAIN" for o in seen["outcome"]), 3,
+                         "SAY_AGAIN")
+            assert seen["intent"][-1].parsed is None
+            fg2 = await r.glasses()                                # fg is no longer active
+            fg.say("drone one scout")
+            await fg.flush()
+            await _until(lambda: seen["ignored"], 3, "ignored")
+            assert seen["ignored"][-1]["kind"] is None and not seen["error"], seen
+            await fg2.close()
+            await fg.close()
+
+    run(go())
+
+
 def test_stops_from_any_session_promotion_and_replacement(tmp_path):
     """R2-1 / L33 (`scratchpad/review/safety/r2/latency.py`): the original glasses keep their
     stops while a newer session is active; a confirm or command from them never applies; when

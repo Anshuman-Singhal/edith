@@ -714,14 +714,14 @@
 {"expect": {"kind": "hud", "result": "ok", "verb": "brighter"}, "id": "hud-0713", "profile": "written", "text": "Brighter."}
 {"expect": {"kind": "hud", "result": "ok", "verb": "dimmer"}, "id": "hud-0714", "profile": "spoken", "text": "dimmer"}
 {"expect": {"kind": "hud", "result": "ok", "verb": "dimmer"}, "id": "hud-0715", "profile": "written", "text": "Dimmer."}
-{"expect": {"kind": "hud", "result": "ok", "verb": "map_250"}, "id": "hud-0716", "profile": "spoken", "text": "map two fifty"}
-{"expect": {"kind": "hud", "result": "ok", "verb": "map_250"}, "id": "hud-0717", "profile": "written", "text": "Map 250."}
-{"expect": {"kind": "hud", "result": "ok", "verb": "map_500"}, "id": "hud-0718", "profile": "spoken", "text": "map five hundred"}
-{"expect": {"kind": "hud", "result": "ok", "verb": "map_500"}, "id": "hud-0719", "profile": "written", "text": "Map 500"}
-{"expect": {"kind": "hud", "result": "ok", "verb": "map_1000"}, "id": "hud-0720", "profile": "spoken", "text": "map one k"}
-{"expect": {"kind": "hud", "result": "ok", "verb": "map_1000"}, "id": "hud-0721", "profile": "written", "text": "Map 1k."}
-{"expect": {"kind": "hud", "result": "ok", "verb": "map_2000"}, "id": "hud-0722", "profile": "spoken", "text": "map two k"}
-{"expect": {"kind": "hud", "result": "ok", "verb": "map_2000"}, "id": "hud-0723", "profile": "written", "text": "Map 2 km"}
+{"expect": {"kind": "hud", "params": {"range_m": 250}, "result": "ok", "verb": "map"}, "id": "hud-0716", "profile": "spoken", "text": "map two fifty"}
+{"expect": {"kind": "hud", "params": {"range_m": 250}, "result": "ok", "verb": "map"}, "id": "hud-0717", "profile": "written", "text": "Map 250."}
+{"expect": {"kind": "hud", "params": {"range_m": 500}, "result": "ok", "verb": "map"}, "id": "hud-0718", "profile": "spoken", "text": "map five hundred"}
+{"expect": {"kind": "hud", "params": {"range_m": 500}, "result": "ok", "verb": "map"}, "id": "hud-0719", "profile": "written", "text": "Map 500"}
+{"expect": {"kind": "hud", "params": {"range_m": 1000}, "result": "ok", "verb": "map"}, "id": "hud-0720", "profile": "spoken", "text": "map one k"}
+{"expect": {"kind": "hud", "params": {"range_m": 1000}, "result": "ok", "verb": "map"}, "id": "hud-0721", "profile": "written", "text": "Map 1k."}
+{"expect": {"kind": "hud", "params": {"range_m": 2000}, "result": "ok", "verb": "map"}, "id": "hud-0722", "profile": "spoken", "text": "map two k"}
+{"expect": {"kind": "hud", "params": {"range_m": 2000}, "result": "ok", "verb": "map"}, "id": "hud-0723", "profile": "written", "text": "Map 2 km"}
 {"expect": {"asset_ref": "drone1", "kind": "hud", "result": "ok", "verb": "show"}, "id": "hud-0724", "profile": "spoken", "text": "show drone one"}
 {"expect": {"asset_ref": "drone1", "kind": "hud", "result": "ok", "verb": "show"}, "id": "hud-0725", "profile": "written", "text": "Show Drone 1."}
 {"expect": {"asset_ref": "drone1", "kind": "query", "result": "ok", "verb": "status"}, "id": "qry-0726", "profile": "spoken", "text": "drone one status"}

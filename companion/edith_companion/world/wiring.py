@@ -348,7 +348,7 @@ class SafetyWiring:
         why = "press aborted (L32)" if getattr(res, "aborted", False) else \
             "not the active glasses session (L33)"
         self.c.bus.publish("voice.ignored", {"session_id": res.session_id,
-                                             "kind": intent.parsed.kind, "reason": why})
+                                             "kind": intent.kind, "reason": why})
 
     def _on_ui_say(self, _t: str, r: dict) -> None:
         """Presenter panel (gateway `/ui/say`, loopback + token + `--demo --glasses` only): the
@@ -430,11 +430,11 @@ class SafetyWiring:
         if intent is None:
             return
         self.c.bus.publish("intent.parsed", intent)
-        if active or intent.parsed.kind == "safety_stop":    # a stop from any session (L33)
+        if active or intent.kind == "safety_stop":    # a stop from any session (L33)
             self._call(self.core.on_intent, intent)
         else:
             self.c.bus.publish("voice.ignored", {"session_id": body.session_id,
-                                                 "kind": intent.parsed.kind,
+                                                 "kind": intent.kind,
                                                  "reason": "not the active glasses session"})
 
     def _from_active(self, handler):
@@ -483,6 +483,12 @@ class SafetyWiring:
                     # (a flood alert's members) and its shown/invalidate effects (RUN-13)
                     eff.feedback = [f for f in eff.feedback if f.track_id != payload.track_id]
                     self._guard("bridge.apply", bridge.apply, eff)
+                self.c.world.changed()
+        elif kind == "hud_cmd" and payload.parsed is not None:
+            proj = self.c.modules.get("hud")
+            if proj is not None and self._guard("hud.apply_cmd", proj.settings.apply_cmd,
+                                                payload.parsed.verb or "",
+                                                payload.parsed.params.model_dump(exclude_none=True)):
                 self.c.world.changed()
         elif kind == "voice.outcome" and isinstance(payload, dict):
             self.c.world.voice = {"state": "idle", "last_heard": payload.get("outcome")}

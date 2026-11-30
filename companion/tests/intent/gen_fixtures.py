@@ -335,8 +335,8 @@ class Gen:
             self.add("written", t.capitalize() + ".", {"result": "ok", "kind": "hud", "verb": v}, "hud")
         for sp, wr, m in [("map two fifty", "Map 250.", 250), ("map five hundred", "Map 500", 500),
                           ("map one k", "Map 1k.", 1000), ("map two k", "Map 2 km", 2000)]:
-            self.add("spoken", sp, {"result": "ok", "kind": "hud", "verb": f"map_{m}"}, "hud")
-            self.add("written", wr, {"result": "ok", "kind": "hud", "verb": f"map_{m}"}, "hud")
+            self.add("spoken", sp, {"result": "ok", "kind": "hud", "verb": "map", "params": {"range_m": m}}, "hud")
+            self.add("written", wr, {"result": "ok", "kind": "hud", "verb": "map", "params": {"range_m": m}}, "hud")
         for n in range(1, 5):
             self.add("spoken", f"show drone {DIG[n]}", {"result": "ok", "kind": "hud", "verb": "show",
                                                         "asset_ref": f"drone{n}"}, "hud")

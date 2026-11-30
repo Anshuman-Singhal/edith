@@ -218,7 +218,7 @@ def test_safety_sink_feeds_lines_then_intent():
 
         def on_intent(self, intent):
             calls.append(("intent", intent.session_id, intent.utterance.text,
-                          intent.utterance.engine, intent.parsed.kind))
+                          intent.utterance.engine, intent.kind))
 
     async def go():
         svc, rec = make([["And then you confirm it.", "Confirm."]],

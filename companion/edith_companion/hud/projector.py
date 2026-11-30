@@ -101,6 +101,16 @@ class HudSettings:
             raise ValueError(f"map range must be one of {MAP_RANGES_M}")
         self.map_range_m = range_m
 
+    def apply_cmd(self, verb: str, params: dict) -> bool:
+        """A voice `hud_cmd` (voice.md §1). Only `map` changes a setting here; returns whether it
+        applied. The older `map_<m>` verb form is still accepted."""
+        if verb.startswith("map_") and verb[4:].isdigit():
+            verb, params = "map", {"range_m": int(verb[4:])}
+        if verb == "map":
+            self.set_map_range(int(params["range_m"]))
+            return True
+        return False
+
 
 def track_kind(t: Track) -> Literal["unknown", "hostile", "friend"]:
     """I6: a machine source is only ever `unknown`; only a human reclassifies."""

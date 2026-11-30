@@ -534,6 +534,7 @@ class Params(Model):
     alt_agl_m: NonNeg | None = None
     radius_m: NonNeg | None = None
     standoff_m: NonNeg | None = None
+    range_m: NonNeg | None = None      # HUD `map` range (voice.md §1)
 
 
 class Utterance(Model):
@@ -572,11 +573,22 @@ class CommandIntent(Model):
     utterance: Utterance
     heading_snapshot_deg: Deg360
     operator_pos: LatLon
-    parsed: Parsed
+    parsed: Parsed | None              # null unless result == "ok" (old emitters: a placeholder)
     slots: list[Slot]
     parser: ParserInfo
     result: Literal["ok", "say_again", "rejected"]
     reject_reason: Str1 | None = None
+
+    @model_validator(mode="after")
+    def _ok_has_parsed(self):
+        if self.result == "ok" and self.parsed is None:
+            raise ValueError("result ok requires parsed")
+        return self
+
+    @property
+    def kind(self) -> str | None:
+        """`parsed.kind`, or None for a say_again/rejected intent with `parsed: null`."""
+        return self.parsed.kind if self.parsed is not None else None
 
 
 class Step(Model):

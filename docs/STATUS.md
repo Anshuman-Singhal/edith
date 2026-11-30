@@ -103,6 +103,7 @@ Rulings from it are [DECISIONS.md](council/DECISIONS.md) L29–L31. Fixed and me
   pytak dropped); the five-owner lane process, request files and ownership lint are gone in
   favour of [CONTRIBUTING.md](../CONTRIBUTING.md) and [BACKLOG.md](BACKLOG.md); docs match the
   code.
+- **Backlog 5, 6, 10, 12, 13 (2026-11-29):** `CommandIntent.parsed` is null for non-`ok` results and the HUD map range is `params.range_m` (applied to the projector); `--demo --emulator` drives the companion through `PanelGlasses` with the emulator as the only glasses session (scripted emulator runs refused); the TAK outbox deletes rows only after sending and flushes in batches that yield to the loop; concurrent runs get flock-reserved port bases that never share a port.
 - **Simplifications:** one text-fit module, one camera model, one bearing helper, shared
   `edith_common` helpers (`ports.random_base`, `paths.repo_root`, `io` JSONL reader and YAML 1.2
   loader).
