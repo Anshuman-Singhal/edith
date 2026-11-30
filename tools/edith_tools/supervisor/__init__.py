@@ -492,13 +492,17 @@ class Supervisor:
         me = psutil.Process()
         procs: dict[int, psutil.Process] = {}
 
-        def tree() -> list[psutil.Process]:   # the supervisor, its children, simd video procs
+        def tree() -> list[psutil.Process]:
+            """The supervisor, its children and simd video processes known since the last
+            sample; a new one is primed now and counted from the next sample on."""
+            known = list(procs.values())
             with contextlib.suppress(psutil.Error):
                 for pr in [me, *me.children(recursive=True)]:
                     if pr.pid not in procs:
                         procs[pr.pid] = pr
-                        pr.cpu_percent(None)      # primes it: counted from the next sample
-            return list(procs.values())
+                        with contextlib.suppress(psutil.Error):
+                            pr.cpu_percent(None)
+            return known
 
         def run() -> None:
             tree()

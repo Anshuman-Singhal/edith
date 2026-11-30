@@ -3,7 +3,7 @@
 - `--demo --glasses --video on` with a simulated glasses client: every `/status` the presenter
   types in the first 20 s of the run is answered within 200 ms, and a typed proposal plus
   `/touch` dispatches (simd renders and encodes off the supervisor's loop).
-- A `video: on` headless run keeps its FakeGlasses session through 20 s of scenario time and
+- A `video: on` headless run keeps its FakeGlasses session through 32 s of scenario time and
   really streams video (before B1/R2-1 the WS heartbeat closed it ~3 s after T0).
 """
 
@@ -15,7 +15,6 @@ import time
 
 import pytest
 from edith_common.ports import port, random_base
-
 from up_driver import Glasses, Up
 
 LATENCY_S = 0.2
@@ -57,7 +56,7 @@ def test_demo_glasses_panel_stays_responsive_with_video_on(tmp_path):
 
 @pytest.mark.e2e
 def test_video_on_headless_run_keeps_its_fake_glasses(tmp_path):
-    up = Up(["--headless", "--scenario", "scenarios/demo_live.yaml", "--duration", "20",
+    up = Up(["--headless", "--scenario", "scenarios/demo_live.yaml", "--duration", "32",
              "--port-base", str(random_base()), "--run-dir", str(tmp_path)],
             env=dict(os.environ))
     rc = up.stop(timeout=120)
@@ -67,5 +66,5 @@ def test_video_on_headless_run_keeps_its_fake_glasses(tmp_path):
     video = s["scenario"]["video"]
     assert set(video) == {"drone1", "drone2"} and all(v["encoded"] > 50 for v in video.values()), \
         video
-    assert rc in (0, 1), up.text()[-3000:]          # 1: expects after t=20 s never ran
+    assert rc in (0, 1), up.text()[-3000:]          # 1: expects after t=32 s never ran
     assert "events fired" in up.text()                # the headless progress tick (N10)
