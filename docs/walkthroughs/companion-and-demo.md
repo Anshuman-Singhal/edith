@@ -202,6 +202,7 @@ TOK=$(openssl rand -hex 12); echo $TOK > ~/edith-demo-token   # one token for th
 #   operator triple-tap, or presenter: /stop      -> SAFETY STOP / ALL HOLD (answers at once)
 #   operator: "abort abort"
 #   presenter: /status, then /quit
+#   HOLD ALL from a second terminal at any time:  ./edith stop
 # --- if the glasses drop and won't reconnect ---
 #   Ctrl-C, then:  ./edith up --demo     (typed Mode A: type the same lines, typed "confirm" works)
 ```
