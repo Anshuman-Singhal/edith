@@ -1,14 +1,16 @@
 # Build status
 
-_Last updated 2026-11-29, after code review round 1. Maintained by Anshuman and Claude; update it
+_Last updated 2026-11-29, after code review rounds 1 and 2. Maintained by Anshuman and Claude; update it
 in the commit that changes a deliverable or a known issue._
 
 ## Summary
 
 The plan is finished: [PLAN.md](PLAN.md) v3, signed off by all eight reviewers in
 [council/](council/). **Every P0 deliverable is built** and the demo scenario passes end to end
-in simulation. A full code review (round 1) found 103 issues across six areas; all fixes are
-merged (see [Review round 1](#review-round-1)); a second review pass is next.
+in simulation. A full code review (round 1, six reviewers) found 103 issues; a second round verified the fixes,
+found ~30 regressions and gaps, and those are fixed too (see [Review round 1](#review-round-1) and
+[Review round 2](#review-round-2)). Final run: every tier green, the e2e tier 3 times in a row,
+and `./edith glasses test` green.
 Nothing has run on the real glasses yet: the **self-test APK is ready for session 1**
 ([bringup/INSTALL.md](bringup/INSTALL.md), [bringup/CHECKLIST.md](bringup/CHECKLIST.md); build it
 with `./edith glasses dist --selftest` or ask Anshuman for the copy whose hash has been checked).
@@ -19,7 +21,7 @@ Tests on `main` (counts from the 2026-11-29 runs on the 2-CPU build box):
 |---|---|---|
 | `./edith test lint` | ruff + 15 | no binaries, truth import, NC artifacts, schemas, layout |
 | `./edith test unit` | 1,719 passed, 6 skipped | ≈120 s here; skips need `./edith fetch voice` or `models/` |
-| `./edith test contract` | 157 | 153 schema/fixture/pydantic + 4 adapter-vs-Mock |
+| `./edith test contract` | 163 | schema/fixture/pydantic + adapter-vs-Mock |
 | `./edith test integration` | 10 | TAK partition/TCP/multicast, gateway heartbeat rate, linkshaper UDP, supervisor skeleton, demo voice paths, WAV → Mock |
 | `./edith test e2e` | 3 | the demo vignette, 19 expects, ≈100 s; `--demo --glasses --video on` with a simulated glasses client (panel input < 200 ms for the first 20 s, typed card + `/touch` dispatches); a `video: on` headless run keeps its FakeGlasses session; ≈165 s in all |
 | `./edith test voice` | 11 | `slow` / `needs_data` voice suites: audio lure suite (the L28 bar), gazetteer, ASR, demo voice; needs `./edith fetch voice` (fails without it); CI runs it weekly and on `workflow_dispatch` (job `voice`). The perception/render latency `slow` tests are for a quiet box and are in no tier |
@@ -114,6 +116,33 @@ Rulings from it are [DECISIONS.md](council/DECISIONS.md) L29–L31. Fixed and me
   show SENT/ACK/NO ACK/NOT SENT/CANCELLED; digital silence can't fake a quiet press; one MAVLink
   classifier table; an in-process wiring test runs the real companion against Mock in ~3 s.
 - **Safety round 2 (R2-1..6, L32/L33):** stops work from every glasses session (a reconnecting device replaces its old session; the newest remaining is promoted), an aborted press can still stop, silence anywhere in a press is not noise, no fixed token, `./edith stop` is HOLD ALL from any terminal, a WARNING toast kills the open card, and the safety core is the one MOTION authority.
+
+## Review round 2
+
+Four reviewers re-checked every round-1 finding (≈150 IDs: ~140 verified, the rest finished in
+round 2) and a presenter dry run walked every demo mode from a fresh clone. New rulings L32
+(an aborted press can still stop, never confirm) and L33 (stops from any authenticated glasses
+session; a newer glasses session closes the one it replaces) are in
+[DECISIONS](council/DECISIONS.md). Fixed in round 2:
+
+- **Safety:** stops from every glasses session; aborted presses still stop; the L28 SNR gate
+  ignores digital silence anywhere in a press; any WARNING (alert or toast, e.g. HOLD FAILED)
+  invalidates an open card; no default token; `ui.*` results logged after the verdict;
+  `./edith stop` holds everything from any terminal; HUD/control frames go before video.
+- **Demo:** simd renders and encodes in child processes, so the supervisor loop never stalls
+  (panel input < 200 ms; video-on runs no longer drop the glasses session); the panel never
+  scribbles over the presenter's typing; the banner gives `bringup.sh --hud --peer-ip --port
+  --token`; video is off in `--demo --glasses` unless asked (`--video on` for the drone inset).
+- **Perception:** the scheduler decides on frame time (no dropped batches at speed 4; the deer
+  is alerted on its first pass); tasked mode follows the real task status; detector errors are
+  surfaced.
+- **TAK and sim:** the durable outbox keeps provenance, so a restarted companion never re-sends a
+  friend's track and never drops a human MARK; enqueue is ~0.05 ms at the cap; the Mock denies
+  non-finite/absurd commands and never goes NaN.
+- **Glasses:** prefs store only provisioned keys (old devices drop the stale `temple_confirm`);
+  BT PTT recovers after a mic failure; link shutdown and re-provisioning are safe; a WARNING
+  toast over a card takes the banner.
+- **Test flakes:** the e2e TAK-flush expect anchors on the link change's own time.
 
 ## Known issues
 
