@@ -11,6 +11,9 @@
 - `offer` logs `alert.created` only when the engine made a new alert; producers re-offer a
   live ref on every update (position, range, escalation), which is not a new alert.
 - `last_state` is the last projected `HudState` (perception streams the inset's video).
+- `task_steps`: each proposal's verbs from `safety.proposal`; the HUD view fills an asset's
+  `task.steps` from it (AssetPorts reports only `step_idx` and `"<verb> <status>"`), so
+  `task_active` can tell a finished task from a sub-step finishing (R2-3).
 """
 
 from __future__ import annotations
@@ -36,7 +39,18 @@ __all__ = ["HudBridge", "LinkAlerts", "world_view"]
 ALERT_TTL_MS = 10 * 60_000
 
 
-def world_view(world, now_ms: int) -> WorldView:
+TASK_STEPS_KEEP = 64
+
+
+def _with_steps(a, steps: dict[str, tuple[str, ...]]):
+    t = a.task
+    if t.steps or t.proposal_id not in steps:
+        return a
+    return a.model_copy(update={"task": t.model_copy(update={"steps": list(steps[t.proposal_id])})})
+
+
+def world_view(world, now_ms: int, task_steps: dict[str, tuple[str, ...]] | None = None
+               ) -> WorldView:
     op = world.operator
     v = world.voice or {}
     toast = None
@@ -48,7 +62,7 @@ def world_view(world, now_ms: int) -> WorldView:
         ts_ms=now_ms,
         operator=OperatorView(op.lat, op.lon, op.heading_deg, op.heading_unc_deg),
         links=LinksView(tak=world.tak, gps="sim", rec=True),
-        assets=tuple(world.assets.values()),
+        assets=tuple(_with_steps(a, task_steps or {}) for a in world.assets.values()),
         tracks=tuple(t for t in world.tracks.values() if not isinstance(t, dict)),
         teammates=tuple(t for t in world.teammates.values() if not isinstance(t, dict)),
         proposal=getattr(world, "proposal", None),
@@ -69,7 +83,14 @@ class HudBridge:
         self.world = None
         self.safety = None  # SafetyCore: its hud_proposal() is the card block (D3b owns timing)
         self.last_state: HudState | None = None
+        self.task_steps: dict[str, tuple[str, ...]] = {}
         bus.subscribe("glasses.hud.event", self._on_hud_event)
+        bus.subscribe("safety.proposal", self._on_proposal)
+
+    def _on_proposal(self, _topic: str, p) -> None:
+        self.task_steps[p.proposal_id] = tuple(s.verb for s in p.steps)
+        while len(self.task_steps) > TASK_STEPS_KEEP:
+            del self.task_steps[next(iter(self.task_steps))]
 
     def apply(self, eff: Effects) -> Effects:
         for fb in eff.feedback:
@@ -101,7 +122,7 @@ class HudBridge:
         self.now_ms = now_ms
         self.apply(self.engine.tick(now_ms))
         self.world = world
-        wv, av = world_view(world, now_ms), self.engine.view(now_ms)
+        wv, av = world_view(world, now_ms, self.task_steps), self.engine.view(now_ms)
         hs = self.projector.project(wv, av)
         if self.safety is not None:          # the core owns the card state (RUN-7)
             hp = self.safety.hud_proposal()

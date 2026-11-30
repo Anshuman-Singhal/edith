@@ -12,7 +12,7 @@ Field sources (who fills what):
 | `ts_ms` | `ScaledClock.now_ms()` at snapshot time |
 | `operator` | self PLI (GPS / sim) + latest `head.pose` (`heading_deg`, `heading_unc_deg`) |
 | `links` | TAK `LinkMonitor` state, GPS source, companion battery, data age, recorder flag |
-| `assets` | `AssetState` per drone (assets adapter / MockVehicle telemetry) |
+| `assets` | `AssetState` per drone (assets adapter / MockVehicle telemetry); `task.steps` filled from the proposal when the producer leaves it out |
 | `tracks` | perception `Track`s (fused). Dismissed / friend-associated ones may be included; the projector filters them |
 | `teammates` | inbound TAK `TeammatePosition`s |
 | `points` | scenario named points (NAI 1, checkpoints) |
@@ -27,13 +27,37 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-from edith_common.models import AssetState, CommandProposal, TeammatePosition, Track
+from edith_common.models import AssetState, AssetTask, CommandProposal, TeammatePosition, Track
 
 Tier = Literal["advisory", "caution", "warning"]
 VoiceState = Literal["idle", "listening", "processing", "await_confirm", "say_again", "muted",
                      "offline"]
 ProposalPhase = Literal["await_confirm", "lockout", "sent", "acked", "no_ack",
                         "not_sent_timeout", "cancelled"]
+TASK_OVER = ("rejected", "failed", "aborted", "cancelled")
+
+
+def task_active(task: AssetTask | None, steps: list[str] | tuple[str, ...] | None = None) -> bool:
+    """Is the asset running a confirmed task (4 Hz detection, the HUD inset)? R2-3.
+
+    ``task.status`` is ``"<verb> <status>"`` from ``AssetPorts`` (the runtime) or a bare status
+    from ``AssetAdapter.execute``, and a sub-step (``arm``) or an earlier step can report after a
+    later one. The task is over once any step is rejected, failed or aborted, or once its last
+    step (``steps``, default ``task.steps``) completes; with no steps known, any completion but
+    ``arm``'s ends it. A stop's ``hold`` carries no proposal, so it is never a task.
+    """
+    if task is None or not task.proposal_id:
+        return False
+    verb, _, status = (task.status or "").rpartition(" ")
+    if status in TASK_OVER:
+        return False
+    if status != "completed":
+        return True
+    steps = steps or task.steps
+    if not steps:
+        return verb == "arm"
+    last = task.step_idx is None or task.step_idx >= len(steps) - 1
+    return not (last and verb in ("", steps[-1]))
 
 
 @dataclass(frozen=True)
