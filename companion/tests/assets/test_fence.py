@@ -7,7 +7,7 @@ import asyncio
 import pytest
 from edith_companion.assets import ConfigureAborted
 
-from .contract.rig import ll, rig
+from .contract.rig import authorise, ll, rig
 
 FENCE = [ll(-300, -300), ll(300, -300), ll(300, 300), ll(-300, 300)]
 GF = {"GF_ACTION": 1, "GF_MAX_VER_DIST": 120}
@@ -53,7 +53,7 @@ async def _param_mismatch():
 
 async def _armed_refused():
     async with rig(7, "drone8") as ad:
-        ad.dispatch("a1", ad.clock.now_ms() + 1)
+        authorise(ad, "a1")
         await ad.arm("a1")
         await ad.until(lambda: ad.armed, 3)
         with pytest.raises(ConfigureAborted, match="disarmed"):

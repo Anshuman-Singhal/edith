@@ -83,8 +83,9 @@ class Companion:
     def _make_tak(self):
         from edith_companion.tak.service import TakConfig, TakService
 
-        tak = TakService(TakConfig(companion_id=self.cfg.companion_id, transport=self.cfg.tak),
-                         self.clock)
+        tak = TakService(TakConfig(companion_id=self.cfg.companion_id, transport=self.cfg.tak,
+                                   outbox_path=str(self.run_dir / "tak_outbox.sqlite")),
+                         self.clock)                  # the outbox follows --run-dir (R2-10)
 
         def on_link(state: str, t_ms: int) -> None:
             self.world.set(tak=state)
@@ -146,17 +147,25 @@ class Companion:
                             assets=[a.asset_id for a in self.cfg.assets])
 
     async def stop(self) -> None:
-        if self.safety is not None:
-            await self.safety.stop()
-        if self.perception is not None:
-            await self.perception.stop()
-        for a in self.adapters.values():
-            await a.close()
-        if self.tak is not None:
-            await self.tak.stop()
-        await self.gateway.stop()
-        self.eventlog.write("companion.stopped")
-        self.eventlog.close()
+        """Stop every part; one failing part never leaves the others (sockets, the gateway, the
+        event log) running or unflushed (RUN-1)."""
+        steps = [("safety", self.safety and self.safety.stop),
+                 ("perception", self.perception and self.perception.stop),
+                 *((f"adapter {k}", a.close) for k, a in self.adapters.items()),
+                 ("tak", self.tak and self.tak.stop), ("gateway", self.gateway.stop)]
+        failed = []
+        for name, stop in steps:
+            if not stop:
+                continue
+            try:
+                await stop()
+            except Exception as e:  # noqa: BLE001 - keep stopping the rest
+                log.exception("stopping %s failed", name)
+                failed.append(f"{name}: {e!r}"[:200])
+        try:
+            self.eventlog.write("companion.stopped", errors=failed)
+        finally:
+            self.eventlog.close()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -218,6 +227,9 @@ async def amain(cfg: CompanionConfig, scenario: dict | None = None) -> int:
             loop.add_signal_handler(sig, stop.set)
     print(f"edith_companion up: ws {comp.gateway.ws_url} http :{comp.gateway.http_port} "
           f"run_dir {comp.run_dir}", flush=True)
+    if comp.gateway.token_generated:           # R2-4: a given token is never echoed to a log
+        print(f"edith_companion token {cfg.token} (also in {comp.gateway.token_path})",
+              flush=True)
     await stop.wait()
     await comp.stop()
     return 0

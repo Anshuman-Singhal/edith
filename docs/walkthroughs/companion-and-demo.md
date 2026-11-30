@@ -100,7 +100,13 @@ the install line, and `Falling back to typed input.`
 ```
 Prints `>> WAV press sent: <path>` and then the same `heard:`/card lines. At the prompt,
 `/wav <path>` injects another (e.g. a "confirm" WAV). 16-bit PCM WAV, any rate/channels. Make
-WAVs with `mic_demo --save runs/voice/take.wav` or Kokoro (`edith_companion.voice.synth`).
+WAVs with `mic_demo --save runs/voice/take.wav` or Kokoro (after `./edith fetch voice`):
+```bash
+uv run python -m edith_companion.voice.synth "drone one scout nai one" -o runs/voice/scout.wav --voice am_michael
+uv run python -m edith_companion.voice.synth "confirm" -o runs/voice/confirm.wav --voice am_michael
+```
+(`--snr-db N` mixes pink + babble noise at N dB; below 10 dB a voice "confirm" is refused as
+TOO LOUD, L28).
 
 ### D. Real glasses (the presentation)
 ```bash
@@ -122,6 +128,16 @@ touch-confirm of the open card) is the presenter's confirm. `/tap triple` or `/s
 `--script/--mic/--wav/--headless/--emulator`, `--assets px4`, or `--speed` ≠ 1. Pass `--token T`
 to keep a token across restarts (the glasses remember the last one), `--glasses <ip>` if the
 printed IP is wrong (VPN, several NICs).
+
+### HOLD ALL from another terminal (every mode)
+```bash
+./edith stop                        # newest runs/<ts>/token, port base from its supervisor.json
+./edith stop --run-dir runs/<ts>    # a given run;  or: --port-base N --token T
+```
+POSTs `/ui/stop` (loopback, Bearer token) to the running companion: a safety stop of every
+drone (`source: companion`), the same as `/stop` at the prompt or a temple triple tap. Prints
+`HOLD ALL sent to [...]` (and any asset it could not reach) and exits 0; exits 1 when no
+companion answers or the stop was not issued.
 
 ### If something hangs
 | symptom | fix |

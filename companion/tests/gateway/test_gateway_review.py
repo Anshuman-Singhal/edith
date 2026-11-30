@@ -201,6 +201,18 @@ def test_token_file_written_mode_600(tmp_path):
     assert not auth.token_ok(None, "tok") and not auth.token_ok("", "")
 
 
+def test_default_config_has_no_fixed_token(tmp_path, monkeypatch):
+    """R2-4: no well-known default token; the companion generates one (or takes EDITH_TOKEN)."""
+    monkeypatch.delenv("EDITH_TOKEN", raising=False)
+    assert CompanionConfig().token == ""
+    a, *_ = _gw(tmp_path / "a")
+    b, *_ = _gw(tmp_path / "b")
+    assert a.token and b.token and a.token != b.token and "edith-dev" not in (a.token, b.token)
+    monkeypatch.setenv("EDITH_TOKEN", "from-env-123")
+    c, _bus, _w, gw = _gw(tmp_path / "c")
+    assert c.token == "from-env-123" and not gw.token_generated
+
+
 def test_empty_token_is_generated_and_written(tmp_path):
     cfg, _bus, _w, gw = _gw(tmp_path, token="")
 
@@ -236,3 +248,109 @@ def test_bt_ptt_window_survives_a_temple_ptt_up(tmp_path):
 
     run(go())
     assert [f["text"] for f in finals] == ["drone one return"]
+
+
+# ------------------------------------------------------------------ R2-1 / L33
+def test_a_reconnect_of_the_same_device_closes_the_replaced_session(tmp_path):
+    """A new `glasses` session closes the older `glasses` one (4409 replaced), so it never sits
+    as a silent HUD; a `fake` client next to it is never replaced."""
+    from edith_companion.gateway import CLOSE_REPLACED
+
+    cfg, bus, _w, gw = _gw(tmp_path, token="tok-" + "a" * 20)
+    opened, closed, replaced = [], [], []
+    bus.subscribe("session.open", lambda _t, m: opened.append(m))
+    bus.subscribe("session.closed", lambda _t, m: closed.append(m))
+    bus.subscribe("gateway.replaced", lambda _t, m: replaced.append(m))
+
+    async def go():
+        await gw.start()
+        old = FakeGlasses(gw.ws_url, cfg.token, role="glasses")
+        await old.connect(3.0)
+        dev = FakeGlasses(gw.ws_url, cfg.token)                    # role fake
+        await dev.connect(3.0)
+        new = FakeGlasses(gw.ws_url, cfg.token, role="glasses")
+        await new.connect(3.0)
+        t0 = time.monotonic()
+        while not old.closed and time.monotonic() - t0 < 3:
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.2)
+        try:
+            assert old.closed and old.close_code == CLOSE_REPLACED
+            assert not dev.closed and not new.closed
+            assert [m["session_id"] for m in closed] == [opened[0]["session_id"]]
+            assert replaced[0]["by"] == opened[2]["session_id"]
+            assert sorted(s.role for s in gw.sessions.values()) == ["fake", "glasses"]
+        finally:
+            await dev.close()
+            await new.close()
+            await gw.stop()
+
+    run(go())
+
+
+# ------------------------------------------------------------------ runtime R2-4
+class _SlowWs:
+    """A WebSocket on a ~20 KiB/s link: every send takes len/20 KiB seconds."""
+
+    closed = False
+
+    def __init__(self):
+        self.sent: list[str | bytes] = []
+
+    async def _wire(self, frame):
+        await asyncio.sleep(len(frame) / 20_480)
+        self.sent.append(frame)
+
+    send_str = send_bytes = _wire
+
+
+def test_video_never_starves_hud_state_on_a_slow_link(tmp_path):
+    """`video.down` at 10 fps × 6.6 KiB on a 20 KiB/s link: hud.state keeps flowing (≥2 Hz
+    target, checked with a wide margin), video is coalesced, the session is never killed."""
+    from edith_companion.gateway import Session
+
+    cfg, _bus, _w, gw = _gw(tmp_path, token="tok-" + "b" * 20)
+
+    async def go():
+        ws = _SlowWs()
+        s = Session("s1", "glasses", ws, None)
+        gw.sessions["s1"] = s
+        s.writer = asyncio.create_task(gw._writer(s))
+        jpg = bytes(6_600)
+        t0 = time.monotonic()
+        i = 0
+        while time.monotonic() - t0 < 2.0:
+            await gw.send_binary({"stream": "video.down/drone1", "seq": i, "ts_ms": 0,
+                                  "codec": "jpeg"}, jpg)
+            if i % 5 == 0:
+                await gw.push_hud()                       # the 2 Hz heartbeat
+            i += 1
+            await asyncio.sleep(0.1)
+        await asyncio.sleep(0.4)
+        s.writer.cancel()
+        return ws, s, i
+
+    ws, s, n_video = asyncio.run(go())
+    huds = [f for f in ws.sent if isinstance(f, str)]
+    vids = [f for f in ws.sent if isinstance(f, bytes)]
+    assert len(huds) >= 3, (len(huds), len(vids))         # every heartbeat got out (4 sent)
+    assert len(vids) < n_video and not s.dead and not s.outq
+    assert gw.stats["slow_closed"] == 0
+
+
+def test_video_goes_only_to_sessions_that_draw_it(tmp_path):
+    from edith_companion.gateway import Session
+
+    _cfg, _bus, _w, gw = _gw(tmp_path, token="tok-" + "c" * 20)
+
+    async def go():
+        for sid, role in (("a", "glasses"), ("b", "fake")):
+            gw.sessions[sid] = Session(sid, role, _SlowWs(), None)
+        await gw.send_binary({"stream": "video.down/drone1", "seq": 0, "ts_ms": 0,
+                              "codec": "jpeg"}, b"x")
+        await gw.send_binary({"stream": "video.down/drone1", "seq": 1, "ts_ms": 0,
+                              "codec": "jpeg"}, b"y")
+        return gw.sessions
+
+    ss = asyncio.run(go())
+    assert list(ss["a"].video) == ["video.down/drone1"] and not ss["b"].video

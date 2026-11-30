@@ -153,8 +153,8 @@ class SafetyCore:
         self._stop_seq: dict[str, int] = {}
         self.displayed_alert: str | None = None
         self.pinned_alert: str | None = None
-        self._tap_count: dict[int, int] = {}
-        self._stopped_seqs: set[int] = set()
+        self._tap_count: dict[tuple[str, int], int] = {}      # (session, gesture_seq) -> taps
+        self._stopped_seqs: set[tuple[str, int]] = set()
         self._pending_double: tuple[int, int] | None = None     # (gesture_seq, due_ms)
         self._pending_dismiss: tuple[str, int] | None = None    # (alert_id, due_ms)
         # The card after it stops being confirmable (RUN-7): [pid, hud state, since_ms]
@@ -170,8 +170,19 @@ class SafetyCore:
             self.monitor.feed(kind, payload)
         self._emit_cb(kind, payload)
 
-    def _toast(self, text: str, tier: str = "advisory") -> None:
-        self._emit("toast", {"text": text, "tier": tier, "until_in_ms": self.cfg.toast_ms})
+    def toast(self, text: str, tier: str = "advisory", until_in_ms: int | None = None) -> None:
+        """A HUD toast. A WARNING toast holds the banner and the glasses hide an open card
+        under it, so it also invalidates the live card (C47, glasses R2-8): a confirm can never
+        land on a card the operator cannot see."""
+        self._emit("toast", {"text": text, "tier": tier,
+                             "until_in_ms": self.cfg.toast_ms if until_in_ms is None
+                             else int(until_in_ms)})
+        if tier == "warning":
+            p = self.live
+            if p is not None and p.state != "confirmed":   # a dispatch in progress is not a card
+                self._transition(p, "invalidated", f"warning: {text}"[:80])
+
+    _toast = toast
 
     def _outcome(self, session_id: str | None, outcome: str, detail: str = "") -> None:
         self._emit("voice.outcome", {"session_id": session_id, "outcome": outcome,
@@ -276,8 +287,9 @@ class SafetyCore:
 
     # ------------------------------------------------------------------ glasses session
     def on_glasses_connect(self, session_id: str | None = None) -> None:
-        """A glasses session opened: it becomes the active one (a reconnect replaces the old
-        session, whose card dies with it, I4)."""
+        """A glasses session opened (or was promoted): it becomes the active one, the single
+        source of truth for which session may confirm or command (SAF-5, L33). The previous
+        session's card dies with it (I4). Stops come from any session (`on_input`, L33)."""
         self._poll()
         if self.connected:
             self._drop_glasses("glasses session replaced")
@@ -349,11 +361,19 @@ class SafetyCore:
             self._transition(p, "invalidated", f"warning {alert_id or ''}".strip())
 
     # ------------------------------------------------------------------ inputs
+    def is_active(self, session_id: str | None) -> bool:
+        """`None` (in-process callers and tests) means the active session."""
+        return session_id is None or session_id == self.active_session
+
     def on_input(self, ev: InputEvent, t_recv_ms: int | None = None,
-                 rtt_ms: float | None = None) -> None:
+                 rtt_ms: float | None = None, *, session_id: str | None = None) -> None:
+        """A glasses input. Taps count from every authenticated glasses session, so a triple
+        tap stops from any of them (L33, L1); everything else only from the active session."""
         k = ev.kind
         if k in TAPS:
-            self._on_tap(ev)
+            self._on_tap(ev, session_id)
+            return
+        if not self.is_active(session_id):
             return
         self._poll()
         now = self._now() if t_recv_ms is None else int(t_recv_ms)
@@ -391,27 +411,27 @@ class SafetyCore:
             intent, pr.pending_confirm = pr.pending_confirm, None
             self._try_confirm(pr, intent)
 
-    def _on_tap(self, ev: InputEvent) -> None:
-        seq = ev.gesture_seq
-        n = self._tap_count.get(seq, 0)
+    def _on_tap(self, ev: InputEvent, session_id: str | None = None) -> None:
+        key = (session_id or "", ev.gesture_seq)     # gesture_seq is per glasses session
+        n = self._tap_count.get(key, 0)
         n = max(n + 1 if ev.kind == "tap" else n, 2 if ev.kind == "double_tap" else 0,
                 3 if ev.kind == "triple_tap" else 0)
-        self._tap_count[seq] = n
+        self._tap_count[key] = n
         if len(self._tap_count) > 32:
-            for s in sorted(self._tap_count)[:-16]:
+            for s in list(self._tap_count)[:-16]:            # insertion order: oldest first
                 self._tap_count.pop(s, None)
         if n >= 3:                               # STOP first: it never waits on timers (SAF-2)
             self._pending_double = None          # double-tap dropped (C47)
-            if seq not in self._stopped_seqs:
-                self._stopped_seqs.add(seq)
+            if key not in self._stopped_seqs:
+                self._stopped_seqs.add(key)
                 if len(self._stopped_seqs) > 64:
                     self._stopped_seqs = set(sorted(self._stopped_seqs)[-32:])
                 self.stop("all", "temple")
             self._poll()
             return
         self._poll()
-        if ev.kind == "double_tap" and self.connected:
-            self._pending_double = (seq, self._now() + self.cfg.double_tap_hold_ms)
+        if ev.kind == "double_tap" and self.connected and self.is_active(session_id):
+            self._pending_double = (ev.gesture_seq, self._now() + self.cfg.double_tap_hold_ms)
 
     def _do_double_tap(self) -> None:
         p = self.live
@@ -752,6 +772,7 @@ class SafetyCore:
         if t is not None and t.proposal_id == p.id:
             t.cancelled = True                     # authorize_motion is False from here on
         sent = p.state == "dispatched"             # some steps may have gone out
+        self._settle_failed(p.id)
         if p.state == "confirmed":
             self._transition(p, "invalidated", f"dispatch error: {type(e).__name__}")
         try:
@@ -821,6 +842,12 @@ class SafetyCore:
         self._transition(p, "dispatched", "gate re-check passed")
         t = _Task(p.id, aid, self._plan(p), confirm_seq=self._seq)
         self._tasks[aid] = t
+        begin = getattr(self.adapter, "begin_task", None)      # optional (AssetPort)
+        if begin is not None:
+            try:
+                begin(aid, p.id, [s.verb for s in p.f["steps"]])
+            except Exception:  # noqa: BLE001 - display bookkeeping never blocks a dispatch
+                log.exception("begin_task(%s) failed", aid)
         self._run_task(t)
 
     def _run_task_safe(self, t: _Task) -> None:
@@ -829,6 +856,7 @@ class SafetyCore:
         except Exception:  # noqa: BLE001 - a failing step cancels its task, nothing else
             log.exception("task %s on %s failed", t.proposal_id, t.asset_id)
             t.cancelled = True
+            self._settle_failed(t.proposal_id)
             try:
                 self.adapter.cancel_tasks(t.asset_id)
             except Exception:  # noqa: BLE001
@@ -887,11 +915,11 @@ class SafetyCore:
                 self._toast(f"{self._chip(e.asset_id)} HOLD FAILED · {e.detail}"[:60], "warning")
             return
         st = self._settled
-        if st is not None and st[0] == e.proposal_id and st[1] == "sent":
-            if e.status in ("accepted", "in_progress", "completed"):
+        if st is not None and st[0] == e.proposal_id:
+            if e.status in ("rejected", "failed"):       # whatever it showed before (R2-6)
+                self._settle_failed(e.proposal_id)
+            elif st[1] == "sent" and e.status in ("accepted", "in_progress", "completed"):
                 st[1], st[2] = "acked", self._now()
-            elif e.status in ("rejected", "failed"):
-                st[1], st[2] = "no_ack", self._now()
         t = self._tasks.get(e.asset_id)
         if t is None or e.proposal_id != t.proposal_id:
             return
@@ -901,6 +929,12 @@ class SafetyCore:
             t.cancelled = True
             self.adapter.cancel_tasks(e.asset_id)
             self._toast(f"{self._chip(e.asset_id)} TASK FAILED", "caution")
+
+    def _settle_failed(self, proposal_id: str) -> None:
+        """The settled card of a task that failed shows NO ACK, never a stale ACK (R2-6)."""
+        st = self._settled
+        if st is not None and st[0] == proposal_id:
+            st[1], st[2] = "no_ack", self._now()
 
     def authorize_motion(self, asset_id: str, proposal_id: str | None) -> bool:
         """For the outbound classifier: may a MOTION message for `proposal_id` go to

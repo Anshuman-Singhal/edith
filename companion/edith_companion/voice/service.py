@@ -25,7 +25,10 @@ downlink `voice.final`/`voice.partial` are sent fire-and-forget, so a client tha
 never delays a spoken STOP (review SAF-4).
 A `voice.session.stop` whose `reason` is not a submitting one (`confirm_rule.SUBMIT_REASONS`:
 second finger, slide, system cancel, wear change, pause, ...) aborts the press: the ASR session
-is dropped and no final is produced (review GLS-2).
+is finalized at once and its result is marked `aborted` (GLS-2, L32). The safety sink applies
+only a safety stop from an aborted press, never its lines, a confirm or a command: an aborted
+press can stop, never confirm or command. `abort_open()` does the same for every open press
+when the glasses session drops; `reset()` abandons them with no final (shutdown).
 `trigger: text` sessions have no audio and are ignored here (headless `voice.text` goes to the
 safety core directly). The ASR runs on one worker thread so the event loop never waits on it.
 """
@@ -33,6 +36,7 @@ safety core directly). The ASR runs on one worker thread so the event loop never
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import logging
 import time
@@ -76,6 +80,7 @@ class SessionResult:
     finalize_ms: float                # wall ms inside the engine's finish()
     partials_sent: int
     snr_db: float | None = None       # press SNR estimate (L28 gate), None without audio
+    aborted: bool = False             # GLS-2/L32: the press was aborted; it may only stop
 
     @property
     def text(self) -> str:
@@ -103,6 +108,7 @@ class _Sess:
     done: asyncio.Event = field(default_factory=asyncio.Event)
     result: SessionResult | None = None
     snr: SnrMeter = field(default_factory=SnrMeter)
+    aborted: bool = False
 
 
 _END = object()
@@ -128,6 +134,7 @@ class VoiceService:
         self.max_gap_frames = max_gap_frames
         self.max_session_ms = max_session_ms
         self.orphan_ms = orphan_ms
+        self._own_pool = executor is None
         self._pool = executor or ThreadPoolExecutor(1, thread_name_prefix="edith-asr")
         self._sess: dict[str, _Sess] = {}
         self._open: str | None = None             # the session audio frames go to
@@ -261,11 +268,31 @@ class VoiceService:
         if s is None:
             return
         if press_aborted(msg.reason):
-            self._abandon(s)
-            self.stats["aborted"] += 1
-            log.info("voice press %s aborted (%s): no final", s.sid, msg.reason)
+            self._abort(s)
+            log.info("voice press %s aborted (%s): stop-only final", s.sid, msg.reason)
             return
         self._end(msg.session_id, tail=True)
+
+    def _abort(self, s: _Sess) -> None:
+        if not s.aborted and not s.done.is_set():
+            s.aborted = True
+            self.stats["aborted"] += 1
+        self._end(s.sid, tail=False)
+
+    def abort_open(self) -> None:
+        """The glasses session dropped: finalize every open press as aborted (L32: it may still
+        carry a spoken stop)."""
+        self._orphans.clear()
+        for s in list(self._sess.values()):
+            if not s.done.is_set():
+                self._abort(s)
+
+    async def drain(self, timeout: float = 10.0) -> None:
+        """Wait for every session's final (or abandonment)."""
+        pending = [s.done.wait() for s in self._sess.values() if not s.done.is_set()]
+        if pending:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(asyncio.gather(*pending), timeout)
 
     def _abandon(self, s: _Sess) -> None:
         if self._open == s.sid:
@@ -289,7 +316,8 @@ class VoiceService:
     async def close(self) -> None:
         self.reset()
         await asyncio.sleep(0)
-        self._pool.shutdown(wait=False)
+        if self._own_pool:
+            self._pool.shutdown(wait=False)
 
     # ------------------------------------------------------------------ the session loop
     def _end(self, sid: str, *, tail: bool) -> None:
@@ -350,7 +378,8 @@ class VoiceService:
         s.result = SessionResult(
             s.sid, s.trigger, list(res.lines), res.conf, self.engine.name, self.engine.profile,
             self.engine.model_sha, s.audio_bytes / (2 * SR) * 1000, s.frames, s.preroll,
-            s.dropped, s.gap_filled, e2f, res.finalize_ms, s.partials_sent, s.snr.snr_db)
+            s.dropped, s.gap_filled, e2f, res.finalize_ms, s.partials_sent, s.snr.snr_db,
+            s.aborted)
         if self._open == s.sid:
             self._open = None
         if self.on_final is not None:              # the safety core first (a STOP, SAF-4)
@@ -362,27 +391,47 @@ class VoiceService:
                 log.exception("on_final failed for %s", s.sid)
         self._emit_soon("voice.final", VoiceFinal(session_id=s.sid, text=s.result.text,
                                                   conf=res.conf))
-        log.info("voice final %s lines=%d frames=%d preroll=%d dropped=%d e2f=%.0fms snr=%s",
+        log.info("voice final %s lines=%d frames=%d preroll=%d dropped=%d e2f=%.0fms snr=%s%s",
                  s.sid, len(res.lines), s.frames, s.preroll, s.dropped, e2f or -1,
-                 None if s.result.snr_db is None else round(s.result.snr_db, 1))
+                 None if s.result.snr_db is None else round(s.result.snr_db, 1),
+                 " ABORTED" if s.aborted else "")
         s.done.set()
 
 
 def safety_sink(core, parse_ctx: Callable[[], Any] | Any | None = None,
-                on_intent: Callable[[Any], Any] | None = None) -> Callable[[SessionResult], Any]:
-    """`on_final` for the D3b `SafetyCore`: every ASR line -> `core.on_voice_line` (the confirm
-    rule reads these, with the press SNR estimate for the L28 gate), then the D4 parse of the
-    joined text -> `core.on_intent`."""
+                on_intent: Callable[[Any], Any] | None = None, *,
+                parse: Callable[[SessionResult, Any], Any] | None = None,
+                on_dropped: Callable[[SessionResult, Any], Any] | None = None
+                ) -> Callable[..., Any]:
+    """`on_final` for the D3b `SafetyCore`, the one voice → core path (tests and wiring): every
+    ASR line -> `core.on_voice_line` (the confirm rule reads these, with the press SNR estimate
+    for the L28 gate), then the D4 parse of the joined text -> `core.on_intent`.
+
+    `sink(res, stop_only=False)`: an aborted press (`res.aborted`, GLS-2/L32) or a press from a
+    glasses session that is not the active one (`stop_only`, L33) feeds no lines and applies
+    only a `safety_stop`; any other intent goes to `on_dropped`. `parse(res, ctx)` replaces the
+    default D4 `interpret` (it may return None)."""
     from edith_companion.intent import interpret
 
-    def sink(res: SessionResult):
-        for ln in res.lines:
-            core.on_voice_line(res.session_id, ln, res.conf, snr_db=res.snr_db)
+    def sink(res: SessionResult, stop_only: bool = False):
+        stop_only = stop_only or res.aborted
+        if not stop_only:
+            for ln in res.lines:
+                core.on_voice_line(res.session_id, ln, res.conf, snr_db=res.snr_db)
         ctx = parse_ctx() if callable(parse_ctx) else parse_ctx
-        intent = interpret(res.text, res.profile, ctx, session_id=res.session_id,
-                           engine=res.engine, asr_conf=res.conf, model_sha=res.model_sha)
+        if parse is not None:
+            intent = parse(res, ctx)
+        else:
+            intent = interpret(res.text, res.profile, ctx, session_id=res.session_id,
+                               engine=res.engine, asr_conf=res.conf, model_sha=res.model_sha)
+        if intent is None:
+            return None
         if on_intent is not None:
             on_intent(intent)
+        if stop_only and intent.parsed.kind != "safety_stop":
+            if on_dropped is not None:
+                on_dropped(res, intent)
+            return intent
         core.on_intent(intent)
         return intent
 

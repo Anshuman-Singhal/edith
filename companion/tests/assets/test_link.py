@@ -26,3 +26,70 @@ def test_next_transition():
     lm.on_message(0.0)
     assert abs(lm.next_transition_s(1.0) - 0.5) < 1e-9
     assert abs(lm.next_transition_s(2.0) - 6.0) < 1e-9
+
+
+def test_dll_countdown_is_republished_while_the_link_is_silent():
+    """Dry run F1: during a jam nothing arrives, so the link loop republishes the AssetState
+    about once a sim second and `dll_countdown_s` counts down (panel and HUD)."""
+    import asyncio
+    import time
+
+    from edith_common.clock import ScaledClock
+    from edith_companion.assets import AssetAdapter
+    from edith_companion.bus import Bus
+    from edith_companion.config import AssetConfig
+
+    bus = Bus()
+    clock = ScaledClock(time.time_ns(), 10.0)
+    ad = AssetAdapter(AssetConfig(), clock=clock, bus=bus, dl_loss_t=20.0, fail_act_t=5.0)
+    ad.has_fix, ad.tsys, ad.armed, ad.landed = True, 1, True, False
+    ad.link.on_message(ad.now_s())
+    seen: list[float] = []
+    bus.subscribe("asset.state", lambda _t, st: st.failsafe.dll_countdown_s is not None
+                  and seen.append(st.failsafe.dll_countdown_s))
+
+    async def go():
+        t = asyncio.create_task(ad._link_loop())
+        await asyncio.sleep(1.2)                        # 12 sim s of silence
+        t.cancel()
+
+    asyncio.run(go())
+    assert len(seen) >= 8, seen                         # ~1 per sim s from 1.5 s on
+    assert seen == sorted(seen, reverse=True) and seen[0] - seen[-1] >= 8
+
+
+def test_adapter_loops_are_supervised(monkeypatch):
+    """RUN-1: one exception in the heartbeat or link loop restarts it (task.error), never kills
+    the asset's link monitoring."""
+    import asyncio
+    import time
+
+    from edith_common.clock import ScaledClock
+    from edith_companion.assets import AssetAdapter
+    from edith_companion.bus import Bus
+    from edith_companion.config import AssetConfig
+
+    bus = Bus()
+    errors = []
+    bus.subscribe("task.error", lambda _t, m: errors.append(m["task"]))
+    ad = AssetAdapter(AssetConfig(mav_port=0), clock=ScaledClock(time.time_ns(), 1.0), bus=bus)
+    n = {"link": 0}
+    orig = ad.link.update
+
+    def flaky(t):
+        n["link"] += 1
+        if n["link"] == 1:
+            raise ValueError("bad link sample")
+        return orig(t)
+
+    ad.link.update = flaky
+
+    async def go():
+        await ad.connect(timeout_s=None)
+        await asyncio.sleep(0.9)
+        alive = [not t.done() for t in ad._bg]
+        await ad.close()
+        return alive
+
+    alive = asyncio.run(go())
+    assert all(alive) and "drone1.link" in errors and n["link"] > 2

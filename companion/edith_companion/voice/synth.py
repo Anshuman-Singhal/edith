@@ -174,3 +174,42 @@ def mix_snr(speech: np.ndarray, snr_db: float | None, seed: int,
     y = speech + noise * speech_rms(speech) * 10 ** (-snr_db / 20)
     peak = float(np.max(np.abs(y)))
     return (y / peak * 0.98 if peak > 0.98 else y).astype(np.float32)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`python -m edith_companion.voice.synth "drone one scout nai one" -o runs/voice/scout.wav
+    [--voice af_heart] [--snr-db N]`: one padded 16 kHz WAV for the Mode C demo (`--wav`)."""
+    import argparse
+    import sys
+
+    ap = argparse.ArgumentParser(prog="python -m edith_companion.voice.synth",
+                                 description="Speak TEXT with Kokoro into a 16 kHz mono WAV "
+                                             "(300 ms lead and tail), optionally mixed with "
+                                             "pink+babble noise at --snr-db.")
+    ap.add_argument("text")
+    ap.add_argument("-o", "--out", required=True, type=Path)
+    ap.add_argument("--voice", default="af_heart", help="a Kokoro voice (af_heart, am_michael, "
+                                                         "bf_emma, ...)")
+    ap.add_argument("--snr-db", type=float, default=None, help="noise mix SNR (default clean)")
+    ap.add_argument("--seed", type=int, default=0, help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    try:
+        tts = Tts()
+    except FileNotFoundError as e:
+        print(f"synth: Kokoro is not available: {e}\nRun ./edith fetch voice first.",
+              file=sys.stderr)
+        return 1
+    try:
+        x = mix_snr(pad(tts.say(a.text, a.voice)), a.snr_db, a.seed)
+    except Exception as e:  # noqa: BLE001 - e.g. an unknown voice name
+        print(f"synth: {type(e).__name__}: {e}", file=sys.stderr)
+        return 1
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    write_wav(a.out, x)
+    snr = "clean" if a.snr_db is None else f"{a.snr_db:g} dB SNR"
+    print(f"wrote {a.out} ({len(x) / SR:.2f} s, {a.voice}, {snr})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

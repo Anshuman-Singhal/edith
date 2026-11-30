@@ -41,6 +41,11 @@ class AssetPort(Protocol):
         command retries). Returns the cancelled task ids. Called BEFORE `hold` (I7, L16)."""
         ...
 
+    def begin_task(self, asset_id: str, proposal_id: str, steps: list[str]) -> None:
+        """Optional: a confirmed proposal's step verbs, before its first action, so the asset's
+        `AssetState.task.steps` is known without reading the proposal (task_active)."""
+        ...
+
     def hold(self, asset_id: str, *, stop_id: str) -> Execution: ...       # SAFE (AUTO.LOITER)
     def arm(self, asset_id: str, *, proposal_id: str, step_idx: int) -> Execution: ...
     def takeoff(self, asset_id: str, alt_agl_m: float, *, proposal_id: str,

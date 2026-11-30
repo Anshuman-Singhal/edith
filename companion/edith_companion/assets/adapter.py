@@ -8,7 +8,8 @@ Primitives: `arm()`, `takeoff(alt_agl_m)`, `goto(lat, lon, alt_agl_m)`,
 `orbit(lat, lon, radius_m, alt_agl_m, vel_mps=5)`, `search(polygon, alt_agl_m, overlap=0.3)`,
 `follow(...)` (P2, not implemented), `hold()`, `rtl()`, `land()`, `configure(fence, gf_params)`.
 There is no generic `send_command`. Every outbound message passes `OutboundGate.check`; MOTION
-primitives take the `proposal_id` that `dispatch(proposal_id, confirmation_ts_ms)` authorised.
+primitives take a `proposal_id`, and the gate asks its `authorizer` (the safety core's
+`authorize_motion`, the one MOTION authority) before each send.
 
 `execute(proposal_id, steps)` runs a proposal's steps with the C09 composition for a landed
 asset and yields one `Execution` per step (plus the `arm` step), each published on
@@ -35,6 +36,7 @@ from pymavlink.dialects.v20 import common as mavlink
 from edith_companion.assets.link import LOST, OK, LinkMonitor
 from edith_companion.assets.outbound import OutboundGate
 from edith_companion.assets.px4 import E, M, plan_search
+from edith_companion.bus import supervised
 
 __all__ = ["AssetAdapter", "CommandFailed", "ConfigureAborted", "UdpIn"]
 
@@ -141,8 +143,9 @@ class AssetAdapter:
         loop = asyncio.get_running_loop()
         _, self.proto = await loop.create_datagram_endpoint(
             lambda: UdpIn(self._on_bytes), local_addr=(self.cfg.host, self.cfg.udpin_port()))
-        self._bg.append(asyncio.create_task(self._heartbeat_loop(), name=f"{self.asset_id}.hb"))
-        self._bg.append(asyncio.create_task(self._link_loop(), name=f"{self.asset_id}.link"))
+        for name, fn in ((f"{self.asset_id}.hb", self._heartbeat_loop),
+                         (f"{self.asset_id}.link", self._link_loop)):   # RUN-1: restart on error
+            self._bg.append(asyncio.create_task(supervised(name, fn, bus=self.bus), name=name))
         if timeout_s:
             await asyncio.wait_for(self._heard_hb.wait(), timeout_s)  # wall seconds
 
@@ -162,6 +165,7 @@ class AssetAdapter:
             await self.clock.asleep(1.0 / self.heartbeat_hz)
 
     async def _link_loop(self) -> None:
+        last_cd: int | None = None
         while True:
             t = self.now_s()
             ch = self.link.update(t)
@@ -172,6 +176,15 @@ class AssetAdapter:
                 self._pub("asset.link", {"asset_id": self.asset_id, "state": new,
                                          "prev": prev, "t_ms": self.clock.now_ms()})
                 self._pub_state()
+            cd = self.link.dll_countdown_s(t)
+            # Nothing arrives during a jam, so nothing else republishes the state: tick the
+            # DLL countdown once per whole sim second (dry run F1; panel and HUD read it).
+            if cd is not None and self.armed and self.in_air() and int(cd) != last_cd:
+                if last_cd is not None:
+                    self._pub_state()
+                last_cd = int(cd)
+            elif cd is None:
+                last_cd = None
             await self.clock.asleep(min(0.1, self.link.next_transition_s(t)))
 
     # ------------------------------------------------------------------ io
@@ -306,11 +319,7 @@ class AssetAdapter:
         if self.bus is not None and self.has_fix and self.tsys is not None:
             self.bus.publish("asset.state", self.telemetry())
 
-    # ------------------------------------------------------------------ authority
-    def dispatch(self, proposal_id: str, confirmation_ts_ms: int) -> None:
-        """The safety core hands over a DISPATCHED proposal and its Confirmation time."""
-        self.gate.dispatch(proposal_id, confirmation_ts_ms)
-
+    # ------------------------------------------------------------------ tasks
     def cancel_tasks(self) -> list[str]:
         """Cancel running tasks, follow loops and retries (I7). -> cancelled task ids."""
         out = []
@@ -383,7 +392,6 @@ class AssetAdapter:
     async def hold(self, stop_id: str | None = None, ts_ms: int | None = None) -> int | None:
         """Safety-stop hold (SAFE). Cancels tasks and retries first (I7); never queued for a
         lost link (returns None and sends nothing)."""
-        self.gate.note_stop(ts_ms if ts_ms is not None else self.clock.now_ms())
         self.cancel_tasks()
         if self.link.state(self.now_s()) == LOST:
             return None
