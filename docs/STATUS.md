@@ -44,7 +44,7 @@ P0 means needed before the first end-to-end demo; P1 and P2 come later (PLAN §5
 | D6 | End-to-end vignette (19/19 expects, `./edith test e2e`); live presenter mode `./edith up --demo [--mic\|--wav\|--glasses]` | ✅ | `tools/edith_tools/supervisor/`, `tests/e2e/` |
 | D7 | Synthetic camera: RTP H.264 + frame ids, NAIP or procedural basemap | ✅ | `sim/edith_sim/simd/` |
 | D8 | Perception: YOLOX, tiler, ground-plane tracker, geolocation, fusion, friendly filter | ✅ | `companion/edith_companion/perception/`, `ml/` |
-| D10a | Moonshine ASR, voice service, L28 noise gate (voice confirm refused below 10 dB → touch confirm); lure bar met: 0/286 lure confirms, 6.7 % false rejects | ✅ (L28 pending Om) | `companion/edith_companion/voice/` |
+| D10a | Moonshine ASR, voice service, L28 noise gate (voice confirm refused below 10 dB → touch confirm); lure bar met: 0/286 lure confirms, 6.7 % false rejects | ✅ | `companion/edith_companion/voice/` |
 | D11 | Kotlin HUD core + desktop emulator + goldens (provisional until Alisha approves) | ✅ | `glasses/hud-core/`, `glasses/emulator-desktop/` |
 | D12 | Glasses HUD app (input FSM, push-to-talk with pre-roll, stereo compositor); `rayneo` + `generic` APKs. Session, link and input code live in the shared `:hud-session` / `:input-fsm` modules that the emulator also runs | ✅ (unverified on device) | `glasses/app-android/`, `glasses/hud-session/`, `glasses/input-fsm/` |
 | D13a/b | Glasses bring-up kit and full self-test T5–T18 + voice/BT/luminance additions (selftest 0.2.0) | ✅ (unverified on device) | `glasses/selftest/`, `docs/bringup/` |
@@ -148,8 +148,6 @@ session; a newer glasses session closes the one it replaces) are in
 
 - Nothing on the glasses side (HUD app, self-test 0.2.0) has run on the real X3 Pro; device facts
   stay UNVERIFIED until session 1 results come back.
-- L28 (noise gate for voice confirm) is an interim ruling; Om to confirm the 10 dB threshold and
-  the estimator ([BACKLOG](BACKLOG.md) #2).
 - Peak CPU in the e2e is only reported on shared CI runners; the < 170 % gate needs
   `EDITH_STRICT_CPU=1` on the 2-CPU box.
 - PyAV's bundled FFmpeg may contain GPL parts, and the companion imports it at run time
@@ -158,8 +156,8 @@ session; a newer glasses session closes the one it replaces) are in
 
 ## What's next
 
-1. **Glasses session 1** (Arjun lead, Om T9, Alisha T5): run the CHECKLIST G0 tests and send the
-   results to Anshuman (`tools/bringup.sh --pull-only`). They answer the open hardware questions:
+1. **Glasses session 1** (Anshuman + Claude, step by step): run the CHECKLIST G0 tests and pull the
+   results (`tools/bringup.sh --pull-only`). They answer the open hardware questions:
    stereo layout, temple events, mic quality. Then the HUD app on the device (INSTALL.md §7).
 2. **PX4 approval:** approve PX4 in this workspace, or run D15 on a native-Linux team laptop
    (the Dec 12 gate); pin the .deb hash first ([BACKLOG](BACKLOG.md) #1).
@@ -175,6 +173,6 @@ session; a newer glasses session closes the one it replaces) are in
   [voice/manifest.csv](voice/manifest.csv).
 - **Purchases** (PLAN §7.1): router, power bank, USB-C data cable, SPL meter, speaker, IR
   thermometer, BT push-to-talk button, forearm phone mount.
-- **IRB** request draft (Alisha), and interviews (Simon, guardrails in PLAN §7.1).
+- **IRB** request draft and operator interviews (guardrails in PLAN §7.1).
 - **ATAK on the LAN:** an ATAK-CIV phone on the same Wi-Fi shows a multicast CoT point, a re-sent
   point moves, and a `t-x-d-d` delete removes it (interfaces §7 open question).

@@ -1,6 +1,6 @@
 # Voice, grammar and confirmation spec (PLAN v3)
 
-Normative detail for [PLAN.md §3.2–3.4](../PLAN.md#32-voice-pipeline). Owner: WS-C (Om).
+Normative detail for [PLAN.md §3.2–3.4](../PLAN.md#32-voice-pipeline).
 
 ## 1. Normalizer profiles (C66)
 
