@@ -23,10 +23,11 @@ Commands at the `say>` prompt:
     /help                          this list
     /quit                          (or Ctrl-C, Ctrl-D)
 With --glasses a typed "confirm" is refused: confirm on the glasses, or /touch.
-/status, /stop, /tap, /jam and /help answer at once, even while a /touch hold or a typed line
-is still in flight; typed lines, /touch and /wav run one after another in the order typed.
-In a terminal the panel prints above the `say>` line and redraws what you were typing.
+/stop and /status answer at once, even during a /touch hold.
 `--script` plays scenarios/demo_vignette.yaml through the scenario runner with narration.
+Typed lines, /touch and /wav run one after another in the order typed; /status, /stop, /tap,
+/jam and /help do not wait for them. In a terminal the panel prints above the `say>` line and
+redraws what was being typed.
 """
 
 from __future__ import annotations
@@ -87,7 +88,7 @@ SHOW = {"safety.proposal.transition", "safety.voice.outcome", "safety.safety_sto
         "voice.unavailable", "session.open", "session.closed", "gateway.refused"}
 GLASSES_ROLES = ("glasses", "emulator", "fake")
 _EXC_LINE = re.compile(r"^[A-Za-z_][\w.]*(Error|Exception)\b.*")
-_NO_ACK = re.compile(r"no COMMAND_ACK for \d+")
+_NO_ACK = re.compile(r"no COMMAND(_ACK for \d+|…)")
 # The core has one expiry reason, worded for the PTT grace case; say what the presenter saw (N1)
 EXPIRED = {"ptt_up not received in time": "not confirmed in time"}
 
@@ -203,7 +204,7 @@ class DemoPanel:
             msg = f"SAFETY STOP scope={b['scope']} hold sent to {b['asset_ids']}" + \
                 (f", NOT SENT (link lost): {ns}" if ns else "")
         elif k == "safety.toast":
-            msg = f"toast: {b['text']}"
+            msg = f"toast: {_NO_ACK.sub('no ACK (link?)', b['text'])}"
         elif k == "asset.link":
             msg = f"{b['asset_id']} link {b.get('prev')} -> {b['state']}"
         elif k == "asset.mode":
@@ -237,7 +238,7 @@ class DemoPanel:
             msg = f"GLASSES DISCONNECTED ({b.get('role')}, session {b.get('session_id')})"
         elif k == "gateway.refused":
             msg = (f"glasses connection REFUSED ({b.get('code')}): {b.get('reason')} "
-                   "(wrong token? re-run the adb line from the box)")
+                   "(wrong token? re-run the provisioning line from the box)")
         elif k == "safety.confirm.rejected":
             msg = f"confirm refused (rule {b.get('rule')}): {b.get('reason')}"
         else:

@@ -314,7 +314,9 @@ class Evaluator:
                     and _b(r).get("state") == "ok"), None)
         if rec is None:
             return False, "TAK link never recovered"
-        rec_ms = rec["t_ms"]
+        # The link change's own time: the outbox flushes before the record is logged, so the
+        # router can see flushed CoT a few ms before the eventlog stamp (expect 15 flake).
+        rec_ms = _b(rec).get("t_ms") or rec["t_ms"]
         late = []
         for r in self.cot:
             tm = _iso_ms(r.get("time"))

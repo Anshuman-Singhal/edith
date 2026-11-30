@@ -68,3 +68,4 @@ def test_video_on_headless_run_keeps_its_fake_glasses(tmp_path):
     assert set(video) == {"drone1", "drone2"} and all(v["encoded"] > 50 for v in video.values()), \
         video
     assert rc in (0, 1), up.text()[-3000:]          # 1: expects after t=20 s never ran
+    assert "events fired" in up.text()                # the headless progress tick (N10)
