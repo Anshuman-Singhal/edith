@@ -24,6 +24,7 @@ asset command needs an explicit human confirmation (safety stop excepted).
 - **Open work:** [docs/BACKLOG.md](docs/BACKLOG.md). **How changes land:** [CONTRIBUTING.md](CONTRIBUTING.md)
 
 The repo is maintained by Anshuman and Claude; the rest of the team follows along from these pages.
+Using Claude to follow along? Point it at [CLAUDE.md](CLAUDE.md) first.
 
 ## Layout
 
